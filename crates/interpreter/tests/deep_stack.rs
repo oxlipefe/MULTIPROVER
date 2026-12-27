@@ -38,10 +38,24 @@ fn halt(reason: Halt) -> InterpreterOutcome {
     }
 }
 
+#[track_caller]
+fn narrow(value: usize) -> u8 {
+    match u8::try_from(value) {
+        Ok(byte) => byte,
+        Err(e) => panic!("{value} no entra en un byte: {e}"),
+    }
+}
+
+/// Los dos bytes de un `PUSH2`.
+#[track_caller]
+fn be_bytes(value: usize) -> [u8; 2] {
+    [narrow(value >> 8), narrow(value & 0xFF)]
+}
+
 /// `encode_single` del EIP: 17..=235 → byte.
 fn encode_single(n: usize) -> u8 {
     let byte = if n <= 144 { n + 111 } else { n - 145 };
-    u8::try_from(byte).unwrap()
+    narrow(byte)
 }
 
 /// `encode_pair` del EIP: `1 <= n < m`, `n + m <= 30` → byte.
@@ -51,7 +65,7 @@ fn encode_pair(n: usize, m: usize) -> u8 {
     } else {
         (29 - m, n - 1)
     };
-    u8::try_from(16 * q + r).unwrap() ^ 143
+    narrow(16 * q + r) ^ 143
 }
 
 fn singles() -> BTreeMap<u8, usize> {
@@ -69,7 +83,7 @@ fn pairs() -> BTreeMap<u8, (usize, usize)> {
 fn push_ascending(height: usize) -> Vec<u8> {
     (1..=height)
         .flat_map(|i| {
-            let [hi, lo] = u16::try_from(i).unwrap().to_be_bytes();
+            let [hi, lo] = be_bytes(i);
             [PUSH2, hi, lo]
         })
         .collect()
@@ -86,7 +100,7 @@ fn ascending_from_top(height: usize) -> Vec<usize> {
 fn stack_after(op: u8, immediate: u8, height: usize, height_after: usize) -> Vec<usize> {
     let mut code = push_ascending(height);
     code.extend([op, immediate]);
-    let offset = |word: usize| u16::try_from(word * 32).unwrap().to_be_bytes();
+    let offset = |word: usize| be_bytes(word * 32);
     for word in 0..height_after {
         let [hi, lo] = offset(word);
         code.extend([PUSH2, hi, lo, MSTORE]);
@@ -96,7 +110,7 @@ fn stack_after(op: u8, immediate: u8, height: usize, height_after: usize) -> Vec
     match run(&code) {
         InterpreterOutcome::Success { output, .. } => output
             .chunks(32)
-            .map(|word| usize::try_from(U256::from_be_slice(word)).unwrap())
+            .map(|word| U256::from_be_slice(word).to::<usize>())
             .collect(),
         other => panic!("{op:#04x} {immediate:#04x} sobre {height}: {other:?}"),
     }

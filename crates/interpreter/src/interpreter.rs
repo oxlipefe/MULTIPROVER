@@ -1459,10 +1459,8 @@ const fn activation_fork(opcode: u8) -> Option<Spec> {
         }
         // EIP-7939.
         opcode::CLZ => Some(Spec::Osaka),
-        // EIP-7843.
-        opcode::SLOTNUM => Some(Spec::Amsterdam),
-        // EIP-8024.
-        opcode::DUPN | opcode::SWAPN | opcode::EXCHANGE => Some(Spec::Amsterdam),
+        // EIP-7843 (SLOTNUM) y EIP-8024 (DUPN, SWAPN, EXCHANGE).
+        opcode::SLOTNUM | opcode::DUPN | opcode::SWAPN | opcode::EXCHANGE => Some(Spec::Amsterdam),
         _ => None,
     }
 }

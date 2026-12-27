@@ -512,9 +512,10 @@ fn compare_root(actual: u32, previo: u32) -> Result<(), String> {
 
 /// **El piso del juez de `Mode::StateTest`**: casos que el guest juzgó contra
 /// el fixture (root igual o rechazo por la razón esperada). Medido sobre
-/// `tests@v20.0.2`; si baja, el eje falla — un juez que deja de juzgar casos en
+/// `tests@v21.0.3` (45 338 coinciden + 2 797 rechazos por la razón del fixture);
+/// si baja, el eje falla — un juez que deja de juzgar casos en
 /// silencio es un gate que mide una fracción.
-pub const GUEST_JUDGED_MIN: u32 = 47_013;
+pub const GUEST_JUDGED_MIN: u32 = 48_135;
 
 /// El techo de casos sin input para el guest. Ver `GuestJudgement::Unjudged`.
 /// Cero: los 80 casos sin `secretKey` del corpus (`test_bad_v_r_s`, cuya firma

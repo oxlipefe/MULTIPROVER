@@ -49,7 +49,7 @@ const TOP_CLUSTERS: usize = 25;
 
 /// El tag pineado — el mismo release que consume `--eest`, y lo pinea un test
 /// del otro eje (`eest::pin_tests`).
-pub(crate) const PINNED_TAG: &str = "tests@v20.0.2";
+pub(crate) const PINNED_TAG: &str = "tests@v21.0.3";
 
 fn cache_root() -> PathBuf {
     std::env::var("EEST_CACHE_DIR").map_or_else(
@@ -80,6 +80,10 @@ pub struct Report {
     /// la nomenclatura del generador, no consenso. Se registra porque es lo
     /// único capaz de delatar un rechazo producido por la razón equivocada.
     pub rejected: BTreeMap<(String, FailKind), u32>,
+    /// Pasan/fallan por red del caso.
+    pub per_fork: crate::eest::ForkTally,
+    /// Una línea por caso fallido (ver `eest::write_failures`).
+    pub failures: Vec<String>,
 }
 
 impl Report {
@@ -167,6 +171,13 @@ pub fn run_with(witness: bool) -> Result<Report, String> {
             Err(e) => {
                 report.files_unparsed = report.files_unparsed.saturating_add(1);
                 report.failing = report.failing.saturating_add(1);
+                report.failures.push(crate::eest::failure_line(
+                    "?",
+                    "parse",
+                    "io",
+                    &label,
+                    &e.to_string(),
+                ));
                 report.record(
                     (FailKind::Parse, "io".to_owned()),
                     &label,
@@ -180,6 +191,13 @@ pub fn run_with(witness: bool) -> Result<Report, String> {
             Err(e) => {
                 report.files_unparsed = report.files_unparsed.saturating_add(1);
                 report.failing = report.failing.saturating_add(1);
+                report.failures.push(crate::eest::failure_line(
+                    "?",
+                    "parse",
+                    &head(&e),
+                    &label,
+                    &e,
+                ));
                 report.record((FailKind::Parse, head(&e)), &label, &e);
                 continue;
             }
@@ -195,6 +213,7 @@ pub fn run_with(witness: bool) -> Result<Report, String> {
             match driver::run_case_with(test, witness) {
                 CaseOutcome::Pass(rejected) => {
                     report.passing = report.passing.saturating_add(1);
+                    crate::eest::tally(&mut report.per_fork, &test.network, true);
                     for block in rejected {
                         let entry = report
                             .rejected
@@ -205,7 +224,15 @@ pub fn run_with(witness: bool) -> Result<Report, String> {
                 }
                 CaseOutcome::Fail(failure) => {
                     report.failing = report.failing.saturating_add(1);
+                    crate::eest::tally(&mut report.per_fork, &test.network, false);
                     let (kind, detail) = failure.signature();
+                    report.failures.push(crate::eest::failure_line(
+                        &test.network,
+                        kind.as_str(),
+                        detail,
+                        &case_label,
+                        &failure.message,
+                    ));
                     report.record((kind, detail.to_owned()), &case_label, &failure.message);
                 }
             }
@@ -241,6 +268,7 @@ pub fn print_report(report: &Report) {
         "PASS {} | FAIL {} | fuera del scope de 2.9c-4 {}",
         report.passing, report.failing, report.out_of_scope
     );
+    crate::eest::print_fork_tally(&report.per_fork);
 
     if !report.rejected.is_empty() {
         let total: u32 = report.rejected.values().copied().sum();

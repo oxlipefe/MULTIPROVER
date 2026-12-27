@@ -457,6 +457,10 @@ fn run_witness_blocks() -> ExitCode {
         }
     };
     blockchain::eest::print_report(&report);
+    if let Err(e) = eest::write_failures(&report.failures) {
+        eprintln!("[FAIL] {e}");
+        return ExitCode::FAILURE;
+    }
     let bloques = WITNESS_BLOCKS.load(Ordering::Relaxed);
     let bytes = WITNESS_BYTES.load(Ordering::Relaxed);
     eprintln!(
@@ -723,6 +727,10 @@ fn run_eest() -> ExitCode {
         }
     };
     eest::print_report(&report);
+    if let Err(e) = eest::write_failures(&report.failures) {
+        eprintln!("[FAIL] {e}");
+        return ExitCode::FAILURE;
+    }
     match eest::check_ratchet(&report) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -747,6 +755,10 @@ fn run_eest_blockchain() -> ExitCode {
         }
     };
     blockchain::eest::print_report(&report);
+    if let Err(e) = eest::write_failures(&report.failures) {
+        eprintln!("[FAIL] {e}");
+        return ExitCode::FAILURE;
+    }
     match blockchain::eest::check_ratchet(&report) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

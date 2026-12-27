@@ -33,7 +33,7 @@ use repo_b_common::primitives::B256;
 /// `scripts/fetch-eest.sh` y con `eest.rs`**: si tres lugares distintos
 /// apuntaran a releases distintos, el número de un eje no hablaría del mismo
 /// corpus que el otro. Lo pinea un test (`eest::pin_tests`).
-pub const PINNED_TAG: &str = "tests@v20.0.2";
+pub const PINNED_TAG: &str = "tests@v21.0.3";
 
 /// Cuántos ancestros se sintetizan para `BLOCKHASH`. La ventana del protocolo
 /// es `[number-256, number-1]`; acotarla acá es lo que impide que un fixture
@@ -70,7 +70,7 @@ impl SeedCorpus {
     }
 
     /// Carga los `state_test` de EEST desde `root` (el directorio del release,
-    /// p. ej. `.eest-cache/tests@v20.0.2`).
+    /// p. ej. `.eest-cache/tests@v21.0.3`).
     ///
     /// `Err` cuando el cache no está o cuando el corpus quedaría vacío: las dos
     /// son la misma regla. Un generador de mutación sin corpus no genera nada

@@ -37,7 +37,7 @@ use serde_json::{Value, json};
 /// La versión de revm que juzga. Pineada acá y **cruzada por un test** contra
 /// el `Cargo.toml` del workspace: un bump que no toque esta constante deja el
 /// libro mayor mintiendo sobre quién fue el juez, y el test lo caza.
-pub const REVM_PINNED_VERSION: &str = "38.0.0";
+pub const REVM_PINNED_VERSION: &str = "43.0.3";
 
 /// Lo que identifica a una corrida entera.
 #[derive(Debug, Clone)]
@@ -247,6 +247,26 @@ mod tests {
         assert!(
             manifest.contains(&expected),
             "el Cargo.toml del workspace no pinea revm ={REVM_PINNED_VERSION}"
+        );
+    }
+
+    /// Y es la que el lockfile **resolvió**, una sola vez. Un bump de oráculo
+    /// que se lee en el `Cargo.toml` y no en el lockfile (o al revés) deja al
+    /// diferencial juzgado por otro revm que el declarado.
+    #[test]
+    fn the_lockfile_resolves_exactly_the_pinned_revm() {
+        let lock = include_str!("../../../../Cargo.lock");
+        let mut lines = lock.lines();
+        let mut resolved = Vec::new();
+        while let Some(line) = lines.next() {
+            if line == "name = \"revm\"" {
+                resolved.extend(lines.next());
+            }
+        }
+        assert_eq!(
+            resolved,
+            [format!("version = \"{REVM_PINNED_VERSION}\"")],
+            "el lockfile no resolvió exactamente una revm {REVM_PINNED_VERSION}"
         );
     }
 

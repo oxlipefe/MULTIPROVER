@@ -1,6 +1,6 @@
 //! Bridge diferencial **bit-idéntico vs `revm`**.
 //!
-//! Ejecuta la MISMA tx en `OwnVm` y en `revm` (=38.0.0, in-process: un caso
+//! Ejecuta la MISMA tx en `OwnVm` y en `revm` (versión pineada, in-process: un caso
 //! son microsegundos, nunca subproceso) y compara byte a byte: status,
 //! `gas_used`, refund, output y **post-state completo**. Cuando divergen,
 //! imprime el PRIMER paso divergente (EIP-3155 de los dos lados vía

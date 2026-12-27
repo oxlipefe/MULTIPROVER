@@ -158,6 +158,17 @@ pub const CALLCODE: u8 = 0xF2;
 /// `DELEGATECALL` (EIP-7) — código del target sobre el storage propio,
 /// heredando `CALLER` y `CALLVALUE`.
 pub const DELEGATECALL: u8 = 0xF4;
+/// EIP-8024 (Amsterdam): los tres llevan un byte inmediato, y **ninguno lo salta
+/// en el análisis de JUMPDEST**: `push_immediate_len` les da 0 a propósito. Los
+/// inmediatos `0x5B` y `0x60..=0x7F` son inválidos justamente para que ese
+/// análisis no cambie.
+///
+/// `DUPN`: duplica el elemento `n` contado desde el tope, `n` en 17..=235.
+pub const DUPN: u8 = 0xE6;
+/// `SWAPN`: intercambia el tope con el elemento `n + 1`, `n` en 17..=235.
+pub const SWAPN: u8 = 0xE7;
+/// `EXCHANGE`: intercambia los elementos `n + 1` y `m + 1`, sin mover el tope.
+pub const EXCHANGE: u8 = 0xE8;
 /// `STATICCALL` (EIP-214) — como CALL con value 0 y `is_static` propagado a
 /// TODA la sub-ejecución.
 pub const STATICCALL: u8 = 0xFA;

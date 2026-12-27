@@ -18,6 +18,9 @@ pub enum Halt {
     OpcodeNotFound,
     /// El opcode designado inválido (`0xFE`, EIP-141).
     InvalidFEOpcode,
+    /// EIP-8024: el byte inmediato de DUPN/SWAPN/EXCHANGE cae en el rango
+    /// prohibido.
+    InvalidImmediateEncoding,
     /// Offset/longitud de memoria irrepresentable tras la expansión (defensa
     /// fail-closed; en la práctica el gas agota antes).
     OutOfOffset,

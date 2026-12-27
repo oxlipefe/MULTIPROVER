@@ -12,7 +12,8 @@ pub mod cost {
     pub const ZERO: u64 = 0;
     /// `G_base` — POP, PUSH0 (EIP-3855).
     pub const BASE: u64 = 2;
-    /// `G_verylow` — ADD, SUB, PUSH*, DUP*, SWAP*, MLOAD, MSTORE.
+    /// `G_verylow` — ADD, SUB, PUSH*, DUP*, SWAP*, MLOAD, MSTORE,
+    /// DUPN, SWAPN, EXCHANGE.
     pub const VERYLOW: u64 = 3;
     /// `G_low` — MUL, DIV, SDIV, MOD, SMOD, SIGNEXTEND.
     pub const LOW: u64 = 5;

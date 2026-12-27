@@ -554,6 +554,9 @@ pub(crate) fn halt_reason(reason: Halt) -> HaltReason {
         Halt::InvalidJump => HaltReason::InvalidJump,
         Halt::OpcodeNotFound => HaltReason::OpcodeNotFound,
         Halt::InvalidFEOpcode => HaltReason::InvalidFEOpcode,
+        // El seam no tiene una razón para el inmediato prohibido de EIP-8024: el
+        // byte no codifica una instrucción, que es lo más cercano que sí nombra.
+        Halt::InvalidImmediateEncoding => HaltReason::OpcodeNotFound,
         Halt::OutOfOffset => HaltReason::OutOfOffset,
         Halt::StateChangeDuringStaticCall => HaltReason::StateChangeDuringStaticCall,
         Halt::CreateInitCodeSizeLimit => HaltReason::CreateInitCodeSizeLimit,

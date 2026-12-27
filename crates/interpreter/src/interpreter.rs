@@ -27,7 +27,7 @@ use crate::host::{AccountLoad, Host, SStoreResult, SelfDestructResult};
 use crate::memory::Memory;
 use crate::opcode;
 use crate::result::{Halt, InterpreterOutcome};
-use crate::stack::Stack;
+use crate::stack::{Stack, decode_pair, decode_single};
 
 /// `BLOCKHASH` (EIP-2935 aparte): ancestros válidos = `[number-256, number-1]`.
 const BLOCKHASH_WINDOW: u64 = 256;
@@ -495,6 +495,25 @@ impl Interpreter {
                 self.stack.swap(n)?;
                 Ok(Control::Advance(1))
             }
+            // --- EIP-8024: un byte inmediato, que se decodifica después de cobrar ---
+            opcode::DUPN => {
+                self.gas.consume(cost::VERYLOW)?;
+                let n = decode_single(self.read_immediate_byte())?;
+                self.stack.dup(n)?;
+                Ok(Control::Advance(2))
+            }
+            opcode::SWAPN => {
+                self.gas.consume(cost::VERYLOW)?;
+                let n = decode_single(self.read_immediate_byte())?;
+                self.stack.swap(n)?;
+                Ok(Control::Advance(2))
+            }
+            opcode::EXCHANGE => {
+                self.gas.consume(cost::VERYLOW)?;
+                let (n, m) = decode_pair(self.read_immediate_byte())?;
+                self.stack.exchange(n, m)?;
+                Ok(Control::Advance(2))
+            }
             opcode::KECCAK256 => self.keccak256_op(),
             opcode::ADDRESS => self.push_context_word(word_from_address(self.context.address)),
             // --- account access ajeno ---
@@ -684,6 +703,15 @@ impl Interpreter {
             slot.copy_from_slice(available);
         }
         U256::from_be_bytes(buf)
+    }
+
+    /// El byte que sigue al opcode; cero si el código termina antes.
+    fn read_immediate_byte(&self) -> u8 {
+        self.bytecode
+            .code()
+            .get(self.pc.saturating_add(1))
+            .copied()
+            .unwrap_or(0)
     }
 
     fn jump_dest(&mut self) -> Result<usize, Halt> {
@@ -1433,6 +1461,8 @@ const fn activation_fork(opcode: u8) -> Option<Spec> {
         opcode::CLZ => Some(Spec::Osaka),
         // EIP-7843.
         opcode::SLOTNUM => Some(Spec::Amsterdam),
+        // EIP-8024.
+        opcode::DUPN | opcode::SWAPN | opcode::EXCHANGE => Some(Spec::Amsterdam),
         _ => None,
     }
 }

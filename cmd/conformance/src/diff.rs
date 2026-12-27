@@ -37,6 +37,8 @@ use crate::oracle::{
 use crate::runner::{MemoryState, apply_updates};
 use crate::trace_diff::first_divergence;
 
+#[cfg(test)]
+mod deep_stack_tests;
 pub mod trace_source;
 pub mod tx_signature;
 

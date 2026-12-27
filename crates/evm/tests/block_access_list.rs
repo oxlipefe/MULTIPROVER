@@ -973,6 +973,30 @@ fn a_withdrawal_to_a_system_contract_survives_the_call_that_follows() {
     assert_eq!(contract.storage_changes, [slot_changes(0, &[(1, 1)])]);
 }
 
+/// Cerrar el bloque sin haber liquidado antes los withdrawals los pone en el mismo
+/// índice que liquidarlos aparte: el que sigue a las system calls de apertura.
+#[test]
+fn closing_the_block_settles_the_withdrawals_under_their_own_index() -> Result<(), VmError> {
+    let state = base_state().with_contract(SYSTEM_A, &[0x00], 0);
+    let list = |settle_apart: bool| {
+        let mut vm = OwnVm::new();
+        vm.begin_block_with_withdrawals(&env(Spec::Amsterdam), &state, vec![withdrawal(FRESH, 1)])?;
+        vm.system_call_in_block(SYSTEM_A, Bytes::new())?;
+        if settle_apart {
+            vm.settle_withdrawals_in_block()?;
+        }
+        vm.finish_block()?;
+        Ok::<_, VmError>(vm.block_access_list().cloned().unwrap_or_default())
+    };
+    let at_the_end = list(false)?;
+    assert_eq!(
+        expect_entry(&at_the_end, FRESH).balance_changes,
+        balances(&[(1, 1_000_000_000)])
+    );
+    assert_eq!(at_the_end, list(true)?);
+    Ok(())
+}
+
 /// Dos llamadas del mismo índice que se anulan no dejan un cambio: la primera mueve un
 /// slot y la segunda lo repone.
 #[test]

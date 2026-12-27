@@ -30,7 +30,7 @@ use crate::error::{ConsensusError, InternalError, VmError};
 use crate::execution;
 use crate::result::{ExecutionOutcome, ExecutionResult, StateChanges};
 use crate::state::State;
-use crate::tx_gas::IntrinsicGas;
+use crate::tx_gas::{BlockGas, IntrinsicGas};
 use crate::types::{AccountInfo, BlockEnv, CallRequest, Spec, StateOverrides};
 use crate::vm::Vm;
 
@@ -93,6 +93,7 @@ struct BlockContext {
     /// acredita ANTES de las system calls de EIP-7002/7251, que no son el
     /// cierre del bloque: ver `settle_withdrawals_in_block`.
     withdrawals_settled: bool,
+    /// Lo que pagaron los senders: el acumulado de los receipts.
     cumulative_gas_used: u64,
 }
 
@@ -106,6 +107,9 @@ pub struct OwnVm {
     /// devuelve `StateChanges` en `finish_block` y no hay dónde ponerlos.
     /// `begin_block` los limpia.
     receipts: Vec<Receipt>,
+    /// Gas consumido por el bloque en curso o el último cerrado, igual que
+    /// `receipts`.
+    block_gas: BlockGas,
 }
 
 impl OwnVm {
@@ -129,6 +133,7 @@ impl OwnVm {
             return Err(internal("begin_block con un bloque todavía abierto"));
         }
         self.receipts.clear();
+        self.block_gas = BlockGas::default();
         self.block = Some(BlockContext {
             env: env.clone(),
             state: BlockState::new(state.clone_state()),
@@ -202,6 +207,14 @@ impl OwnVm {
     #[must_use]
     pub fn receipts(&self) -> &[Receipt] {
         &self.receipts
+    }
+
+    /// El `gasUsed` que le toca al header. Hasta Osaka es el acumulado del último
+    /// receipt; desde Amsterdam no se puede leer de ahí (EIP-7778 y EIP-8037).
+    /// Válido mientras los `receipts()` lo son.
+    #[must_use]
+    pub fn block_gas_used(&self) -> u64 {
+        self.block_gas.header_gas_used()
     }
 }
 
@@ -392,7 +405,7 @@ fn invalid_tx(msg: &str) -> VmError {
 
 /// Regla de inclusión del bloque, vigente desde Frontier y sin gating por
 /// fork: la tx entra solo si su `gas_limit` cabe en el gas que las txs
-/// anteriores dejaron libre (`block.gas_limit - cumulative_gas_used`). El
+/// anteriores dejaron libre (`block.gas_limit` menos lo consumido). El
 /// borde es inclusivo: igual al remanente pasa, uno más invalida el bloque.
 ///
 /// Se mide contra el `gas_limit` declarado, no contra lo que la tx termine
@@ -400,15 +413,35 @@ fn invalid_tx(msg: &str) -> VmError {
 /// desbordar mientras esta misma regla se haya cumplido para cada tx previa
 /// (cada una gasta a lo sumo su `gas_limit`); si aun así lo hiciera, el
 /// estado del bloque ya está corrupto y se corta con error interno.
-fn check_block_gas_available(tx: &Transaction, block: &BlockContext) -> Result<(), VmError> {
-    let available = block
-        .env
-        .gas_limit
-        .checked_sub(block.cumulative_gas_used)
-        .ok_or_else(|| internal("el gas acumulado del bloque supera su gas limit"))?;
-    if tx.gas_limit > available {
+///
+/// Desde Amsterdam (EIP-8037) cada dimensión tiene su propio remanente, y de
+/// ejecución una tx no puede consumir más que su tope aunque declare más.
+fn check_block_gas_available(
+    tx: &Transaction,
+    block: &BlockContext,
+    used: BlockGas,
+) -> Result<(), VmError> {
+    let available = |used: u64| {
+        block
+            .env
+            .gas_limit
+            .checked_sub(used)
+            .ok_or_else(|| internal("el gas acumulado del bloque supera su gas limit"))
+    };
+    let is_amsterdam = block.env.spec.is_enabled(Spec::Amsterdam);
+    let execution = if is_amsterdam {
+        tx.gas_limit.min(amsterdam::TX_MAX_GAS_LIMIT)
+    } else {
+        tx.gas_limit
+    };
+    if execution > available(used.execution)? {
         return Err(invalid_tx(
             "gas limit de la tx excede el gas que le queda al bloque",
+        ));
+    }
+    if is_amsterdam && tx.gas_limit > available(used.state)? {
+        return Err(invalid_tx(
+            "gas limit de la tx excede el gas de estado que le queda al bloque",
         ));
     }
     Ok(())
@@ -592,160 +625,171 @@ fn validate_blob_tx(
     })
 }
 
+/// Valida la tx (consenso) y delega la ejecución..
+fn validate_and_execute(
+    tx: &Transaction,
+    env: &BlockEnv,
+    state: &dyn State,
+) -> Result<execution::TxOutcome, VmError> {
+    let sender = tx.sender;
+    let is_create = tx.to.is_none();
+    // EIP-3860 a nivel tx: un initcode por encima del tope invalida la tx
+    // ENTERA (no es un halt del frame, como sí lo es en el opcode).
+    // EIP-3860 (Shanghai): antes no hay tope de initcode a nivel tx.
+    if is_create && env.spec.is_enabled(Spec::Shanghai) && tx.input.len() > MAX_INITCODE_SIZE {
+        return Err(invalid_tx(
+            "initcode de la tx por encima de MAX_INITCODE_SIZE (EIP-3860)",
+        ));
+    }
+    // --- Validación de consenso de la tx ---
+    // Primero lo que no depende de la cuenta (orden del oráculo:
+    // `validate_tx_env` corre antes que `validate_tx_against_account`).
+    validate_tx_type(tx, env.spec, is_create)?;
+    // EIP-7825: techo por TRANSACCIÓN, independiente del gas limit del
+    // bloque. El borde es inclusivo; solo `2^24 + 1` en adelante falla.
+    // Desde Amsterdam (EIP-8037) el techo es del gas de EJECUCIÓN: el límite
+    // declarado también paga estado y lo acota otro número.
+    if env.spec.is_enabled(Spec::Amsterdam) {
+        if tx.gas_limit > amsterdam::TX_MAX_TOTAL_GAS_LIMIT {
+            return Err(invalid_tx("gas limit de la tx excede 2^32 - 1 (EIP-8037)"));
+        }
+    } else if env.spec.is_enabled(Spec::Osaka) && tx.gas_limit > TX_GAS_LIMIT_CAP {
+        return Err(invalid_tx("gas limit de la tx excede 2^24 (EIP-7825)"));
+    }
+    // EIP-2681: `nonce == u64::MAX` invalida la tx — bumpearlo desbordaría.
+    // Sin esto la tx pasa la validación y revienta más adentro con un error
+    // INTERNO, que es una falla de otra clase: un motor que no sabe
+    // rechazar dice "estoy roto" en vez de "tu tx es inválida".
+    if tx.nonce == u64::MAX {
+        return Err(invalid_tx("nonce en el máximo de u64 (EIP-2681)"));
+    }
+    let sender_account = state.account(sender)?.unwrap_or(AccountInfo {
+        balance: U256::ZERO,
+        nonce: 0,
+        code_hash: KECCAK256_EMPTY,
+    });
+    // EIP-3607: un sender con código no puede originar txs — **salvo que
+    // ese código sea un designator de delegación EIP-7702** (verificado
+    // contra revm, `validate_account_nonce_and_code`: `!bytecode.is_empty()
+    // && !bytecode.is_eip7702()`). Sin esta excepción, el caso canónico de
+    // 7702 —una EOA delegada que manda una tx— se rechazaría entero.
+    if sender_account.code_hash != KECCAK256_EMPTY {
+        let code = state.code(sender_account.code_hash)?;
+        if delegation_target(&code).is_none() {
+            return Err(invalid_tx("el sender tiene código (EIP-3607)"));
+        }
+    }
+    if tx.nonce != sender_account.nonce {
+        return Err(consensus(ConsensusError::NonceInvalid {
+            expected: sender_account.nonce,
+            actual: tx.nonce,
+        }));
+    }
+    if tx.gas_limit > env.gas_limit {
+        return Err(invalid_tx("gas limit de la tx excede el del bloque"));
+    }
+    // EIP-7623 (Prague): la tx debe cubrir el MAYOR del intrínseco y el
+    // floor. revm hace dos chequeos con dos variantes de error; acá es un
+    // solo máximo porque `a > L || b > L ⟺ max(a,b) > L`: el resultado
+    // observable (tx válida o no) es idéntico.
+    let intrinsic = IntrinsicGas::of(tx, env.spec)?;
+    let effective_minimum = intrinsic.minimum();
+    if tx.gas_limit < effective_minimum {
+        return Err(consensus(ConsensusError::IntrinsicGasTooLow {
+            required: effective_minimum,
+            available: tx.gas_limit,
+        }));
+    }
+    // EIP-8037: ni el intrínseco ni el floor pueden superar por sí solos el
+    // techo de gas de ejecución, aunque el límite declarado los cubra.
+    if env.spec.is_enabled(Spec::Amsterdam) && effective_minimum > amsterdam::TX_MAX_GAS_LIMIT {
+        return Err(invalid_tx(
+            "gas intrínseco o floor por encima de 2^24 (EIP-7825)",
+        ));
+    }
+    let (effective_price, balance_check_price) = gas_prices(tx, env)?;
+    // EIP-4844: blob gas — SIEMPRE separado del gas de
+    // ejecución (nunca mezclado con intrinsic_gas/gas_limit/refunds).
+    // Verificado contra revm (`Transaction::max_balance_spending` suma el
+    // término de blob APARTE del término de ejecución, nunca dentro de
+    // `effective_gas_price`).
+    let blob = if tx.tx_type == TxType::Eip4844 {
+        Some(validate_blob_tx(tx, env, is_create)?)
+    } else {
+        None
+    };
+    // EIP-7702: la ÚNICA validación de runtime propia del
+    // tipo 4 — lista vacía ⇒ tx inválida (verificado contra revm:
+    // `InvalidTransaction::EmptyAuthorizationList`). **`to == None` NO se
+    // rechaza**: revm no lo chequea (igual que 4844 ) y ejecuta un
+    // CREATE normal; acá pasa exactamente lo mismo.
+    if tx.tx_type == TxType::Eip7702 && tx.authorization_list.is_empty() {
+        return Err(invalid_tx(
+            "authorization_list vacía: una tx EIP-7702 debe declarar al menos 1 tupla",
+        ));
+    }
+    let max_gas_cost = U256::from(tx.gas_limit)
+        .checked_mul(U256::from(balance_check_price))
+        .ok_or_else(|| internal("overflow en el costo máximo de gas"))?;
+    let required_balance = max_gas_cost
+        .checked_add(tx.value)
+        .ok_or_else(|| internal("overflow en el balance requerido"))?;
+    let required_balance = match &blob {
+        Some(charge) => {
+            let max_blob_cost = U256::from(charge.gas_used)
+                .checked_mul(U256::from(charge.max_fee_per_blob_gas))
+                .ok_or_else(|| internal("overflow en el costo máximo del blob gas"))?;
+            required_balance
+                .checked_add(max_blob_cost)
+                .ok_or_else(|| internal("overflow sumando el blob gas al balance requerido"))?
+        }
+        None => required_balance,
+    };
+    if sender_account.balance < required_balance {
+        return Err(consensus(ConsensusError::InsufficientBalance {
+            required: format!("{required_balance}"),
+            available: format!("{}", sender_account.balance),
+        }));
+    }
+    // --- Ejecución ---
+    // NO hay gate por "el destino no tiene código". Mandar calldata a una
+    // cuenta sin código es una tx PERFECTAMENTE VÁLIDA del protocolo: el
+    // frame raíz corre bytecode vacío, ejecuta cero opcodes y devuelve
+    // `Success` con `gas_used == intrinsic`; la calldata simplemente no la
+    // lee nadie. El gate que vivía acá era un resto de la Fase 1 (cuando
+    // `OwnVm` solo hacía transferencias puras) y, contra el set real de
+    // EEST, era el cluster `execute_error/internal error` de **907 casos**.
+    // `execution::prepare` ya resuelve este camino sin ayuda:
+    // `code_to_execute(to)` devuelve `Bytes::new()`.
+    execution::execute_tx(&execution::TxRequest {
+        tx,
+        env,
+        state,
+        to: tx.to,
+        intrinsic_gas: intrinsic.execution,
+        effective_price,
+        floor_gas: intrinsic.floor,
+        blob_gas_used: blob.as_ref().map_or(0, |charge| charge.gas_used),
+    })
+}
+
+/// Lo que el seam `Vm` expone de una tx ejecutada.
+fn into_outcome(outcome: execution::TxOutcome) -> ExecutionOutcome {
+    ExecutionOutcome {
+        result: outcome.result,
+        state_changes: outcome.state_changes,
+        witness: None,
+    }
+}
+
 impl Vm for OwnVm {
-    /// Valida la tx (consenso) y delega la ejecución..
     fn execute_tx(
         &mut self,
         tx: &Transaction,
         env: &BlockEnv,
         state: &dyn State,
     ) -> Result<ExecutionOutcome, VmError> {
-        let sender = tx.sender;
-        let is_create = tx.to.is_none();
-        // EIP-3860 a nivel tx: un initcode por encima del tope invalida la tx
-        // ENTERA (no es un halt del frame, como sí lo es en el opcode).
-        // EIP-3860 (Shanghai): antes no hay tope de initcode a nivel tx.
-        if is_create && env.spec.is_enabled(Spec::Shanghai) && tx.input.len() > MAX_INITCODE_SIZE {
-            return Err(invalid_tx(
-                "initcode de la tx por encima de MAX_INITCODE_SIZE (EIP-3860)",
-            ));
-        }
-        // --- Validación de consenso de la tx ---
-        // Primero lo que no depende de la cuenta (orden del oráculo:
-        // `validate_tx_env` corre antes que `validate_tx_against_account`).
-        validate_tx_type(tx, env.spec, is_create)?;
-        // EIP-7825: techo por TRANSACCIÓN, independiente del gas limit del
-        // bloque. El borde es inclusivo; solo `2^24 + 1` en adelante falla.
-        // Desde Amsterdam (EIP-8037) el techo es del gas de EJECUCIÓN: el límite
-        // declarado también paga estado y lo acota otro número.
-        if env.spec.is_enabled(Spec::Amsterdam) {
-            if tx.gas_limit > amsterdam::TX_MAX_TOTAL_GAS_LIMIT {
-                return Err(invalid_tx("gas limit de la tx excede 2^32 - 1 (EIP-8037)"));
-            }
-        } else if env.spec.is_enabled(Spec::Osaka) && tx.gas_limit > TX_GAS_LIMIT_CAP {
-            return Err(invalid_tx("gas limit de la tx excede 2^24 (EIP-7825)"));
-        }
-        // EIP-2681: `nonce == u64::MAX` invalida la tx — bumpearlo desbordaría.
-        // Sin esto la tx pasa la validación y revienta más adentro con un error
-        // INTERNO, que es una falla de otra clase: un motor que no sabe
-        // rechazar dice "estoy roto" en vez de "tu tx es inválida".
-        if tx.nonce == u64::MAX {
-            return Err(invalid_tx("nonce en el máximo de u64 (EIP-2681)"));
-        }
-        let sender_account = state.account(sender)?.unwrap_or(AccountInfo {
-            balance: U256::ZERO,
-            nonce: 0,
-            code_hash: KECCAK256_EMPTY,
-        });
-        // EIP-3607: un sender con código no puede originar txs — **salvo que
-        // ese código sea un designator de delegación EIP-7702** (verificado
-        // contra revm, `validate_account_nonce_and_code`: `!bytecode.is_empty()
-        // && !bytecode.is_eip7702()`). Sin esta excepción, el caso canónico de
-        // 7702 —una EOA delegada que manda una tx— se rechazaría entero.
-        if sender_account.code_hash != KECCAK256_EMPTY {
-            let code = state.code(sender_account.code_hash)?;
-            if delegation_target(&code).is_none() {
-                return Err(invalid_tx("el sender tiene código (EIP-3607)"));
-            }
-        }
-        if tx.nonce != sender_account.nonce {
-            return Err(consensus(ConsensusError::NonceInvalid {
-                expected: sender_account.nonce,
-                actual: tx.nonce,
-            }));
-        }
-        if tx.gas_limit > env.gas_limit {
-            return Err(invalid_tx("gas limit de la tx excede el del bloque"));
-        }
-        // EIP-7623 (Prague): la tx debe cubrir el MAYOR del intrínseco y el
-        // floor. revm hace dos chequeos con dos variantes de error; acá es un
-        // solo máximo porque `a > L || b > L ⟺ max(a,b) > L`: el resultado
-        // observable (tx válida o no) es idéntico.
-        let intrinsic = IntrinsicGas::of(tx, env.spec)?;
-        let effective_minimum = intrinsic.minimum();
-        if tx.gas_limit < effective_minimum {
-            return Err(consensus(ConsensusError::IntrinsicGasTooLow {
-                required: effective_minimum,
-                available: tx.gas_limit,
-            }));
-        }
-        // EIP-8037: ni el intrínseco ni el floor pueden superar por sí solos el
-        // techo de gas de ejecución, aunque el límite declarado los cubra.
-        if env.spec.is_enabled(Spec::Amsterdam) && effective_minimum > amsterdam::TX_MAX_GAS_LIMIT {
-            return Err(invalid_tx(
-                "gas intrínseco o floor por encima de 2^24 (EIP-7825)",
-            ));
-        }
-        let (effective_price, balance_check_price) = gas_prices(tx, env)?;
-        // EIP-4844: blob gas — SIEMPRE separado del gas de
-        // ejecución (nunca mezclado con intrinsic_gas/gas_limit/refunds).
-        // Verificado contra revm (`Transaction::max_balance_spending` suma el
-        // término de blob APARTE del término de ejecución, nunca dentro de
-        // `effective_gas_price`).
-        let blob = if tx.tx_type == TxType::Eip4844 {
-            Some(validate_blob_tx(tx, env, is_create)?)
-        } else {
-            None
-        };
-        // EIP-7702: la ÚNICA validación de runtime propia del
-        // tipo 4 — lista vacía ⇒ tx inválida (verificado contra revm:
-        // `InvalidTransaction::EmptyAuthorizationList`). **`to == None` NO se
-        // rechaza**: revm no lo chequea (igual que 4844 ) y ejecuta un
-        // CREATE normal; acá pasa exactamente lo mismo.
-        if tx.tx_type == TxType::Eip7702 && tx.authorization_list.is_empty() {
-            return Err(invalid_tx(
-                "authorization_list vacía: una tx EIP-7702 debe declarar al menos 1 tupla",
-            ));
-        }
-        let max_gas_cost = U256::from(tx.gas_limit)
-            .checked_mul(U256::from(balance_check_price))
-            .ok_or_else(|| internal("overflow en el costo máximo de gas"))?;
-        let required_balance = max_gas_cost
-            .checked_add(tx.value)
-            .ok_or_else(|| internal("overflow en el balance requerido"))?;
-        let required_balance = match &blob {
-            Some(charge) => {
-                let max_blob_cost = U256::from(charge.gas_used)
-                    .checked_mul(U256::from(charge.max_fee_per_blob_gas))
-                    .ok_or_else(|| internal("overflow en el costo máximo del blob gas"))?;
-                required_balance
-                    .checked_add(max_blob_cost)
-                    .ok_or_else(|| internal("overflow sumando el blob gas al balance requerido"))?
-            }
-            None => required_balance,
-        };
-        if sender_account.balance < required_balance {
-            return Err(consensus(ConsensusError::InsufficientBalance {
-                required: format!("{required_balance}"),
-                available: format!("{}", sender_account.balance),
-            }));
-        }
-        // --- Ejecución ---
-        // NO hay gate por "el destino no tiene código". Mandar calldata a una
-        // cuenta sin código es una tx PERFECTAMENTE VÁLIDA del protocolo: el
-        // frame raíz corre bytecode vacío, ejecuta cero opcodes y devuelve
-        // `Success` con `gas_used == intrinsic`; la calldata simplemente no la
-        // lee nadie. El gate que vivía acá era un resto de la Fase 1 (cuando
-        // `OwnVm` solo hacía transferencias puras) y, contra el set real de
-        // EEST, era el cluster `execute_error/internal error` de **907 casos**.
-        // `execution::prepare` ya resuelve este camino sin ayuda:
-        // `code_to_execute(to)` devuelve `Bytes::new()`.
-        let outcome = execution::execute_tx(&execution::TxRequest {
-            tx,
-            env,
-            state,
-            to: tx.to,
-            intrinsic_gas: intrinsic.execution,
-            effective_price,
-            floor_gas: intrinsic.floor,
-            blob_gas_used: blob.as_ref().map_or(0, |charge| charge.gas_used),
-        })?;
-
-        Ok(ExecutionOutcome {
-            result: outcome.result,
-            state_changes: outcome.state_changes,
-            witness: None,
-        })
+        validate_and_execute(tx, env, state).map(into_outcome)
     }
 
     /// System call SUELTA (sin bloque abierto). Mismo camino que la variante
@@ -795,11 +839,11 @@ impl Vm for OwnVm {
         let Some(mut block) = self.block.take() else {
             return Err(internal("transact_in_block sin un bloque abierto"));
         };
-        if let Err(err) = check_block_gas_available(tx, &block) {
+        if let Err(err) = check_block_gas_available(tx, &block, self.block_gas) {
             self.block = Some(block);
             return Err(err);
         }
-        let executed = self.execute_tx(tx, &block.env, &block.state);
+        let executed = validate_and_execute(tx, &block.env, &block.state);
         let outcome = match executed {
             Ok(outcome) => outcome,
             Err(err) => {
@@ -810,14 +854,12 @@ impl Vm for OwnVm {
         let settled = block
             .cumulative_gas_used
             .checked_add(outcome.result.gas_used())
-            .ok_or_else(|| internal("overflow acumulando el gas del bloque"));
-        let cumulative_gas_used = match settled {
-            Ok(gas) => gas,
-            Err(err) => {
-                self.block = Some(block);
-                return Err(err);
-            }
+            .zip(self.block_gas.checked_add(outcome.block_gas));
+        let Some((cumulative_gas_used, block_gas)) = settled else {
+            self.block = Some(block);
+            return Err(internal("overflow acumulando el gas del bloque"));
         };
+        self.block_gas = block_gas;
         block.cumulative_gas_used = cumulative_gas_used;
         block.state.apply(&outcome.state_changes);
         self.receipts.push(Receipt {
@@ -830,7 +872,7 @@ impl Vm for OwnVm {
             },
         });
         self.block = Some(block);
-        Ok(outcome)
+        Ok(into_outcome(outcome))
     }
 
     /// System call dentro del bloque abierto: corre contra el estado que ya

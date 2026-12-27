@@ -163,6 +163,42 @@ impl EvmGas {
     }
 }
 
+/// Lo que una tx —o un bloque entero— le consume al gas del bloque.
+///
+/// No es lo que paga el sender: desde Amsterdam (EIP-7778) los refunds no hacen
+/// lugar en el bloque, y cada dimensión se cuenta por separado (EIP-8037).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct BlockGas {
+    /// Hasta Osaka, todo el gas cobrado.
+    pub execution: u64,
+    /// Cero hasta Osaka.
+    pub state: u64,
+}
+
+impl BlockGas {
+    /// Lo que una tx de Amsterdam consume: `spent` es su gas total antes del
+    /// refund. El floor es de la dimensión de ejecución.
+    pub(crate) fn of_amsterdam_tx(spent: u64, state: u64, floor: u64) -> Option<Self> {
+        Some(Self {
+            execution: spent.checked_sub(state)?.max(floor),
+            state,
+        })
+    }
+
+    pub(crate) fn checked_add(self, other: Self) -> Option<Self> {
+        Some(Self {
+            execution: self.execution.checked_add(other.execution)?,
+            state: self.state.checked_add(other.state)?,
+        })
+    }
+
+    /// El `gasUsed` del header: el bloque está tan lleno como su dimensión más
+    /// llena.
+    pub(crate) fn header_gas_used(self) -> u64 {
+        self.execution.max(self.state)
+    }
+}
+
 fn internal(msg: &str) -> VmError {
     VmError::Internal(InternalError::EvmInternal(msg.to_string()))
 }

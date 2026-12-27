@@ -41,7 +41,7 @@ use crate::frames::{self, CreateOpening, Frame, PlainRunner};
 use crate::journal::{Checkpoint, Journal};
 use crate::result::{ExecutionResult, StateChanges};
 use crate::state::State;
-use crate::tx_gas::EvmGas;
+use crate::tx_gas::{BlockGas, EvmGas};
 use crate::types::{BlockEnv, Spec};
 
 /// Lo que la ejecución de la tx le deja a `OwnVm`. El gas efectivamente
@@ -51,6 +51,8 @@ use crate::types::{BlockEnv, Spec};
 pub(crate) struct TxOutcome {
     pub result: ExecutionResult,
     pub state_changes: StateChanges,
+    /// Lo que la tx le consume al bloque. Cero en una system call.
+    pub block_gas: BlockGas,
 }
 
 /// Inputs de la ejecución de una tx. Agrupados en un struct para que
@@ -627,7 +629,8 @@ fn run_tx(journal: &mut Journal<'_>, request: &TxRequest<'_>) -> Result<TxOutcom
         .and_then(|left| left.checked_add(state_gas.left()))
         .and_then(|left| request.tx.gas_limit.checked_sub(left))
         .ok_or_else(|| internal("la tx devolvió más gas del que recibió"))?;
-    settle(journal, request, outcome, auth_refund, spent)
+    let state_used = state_gas.used_since(gas.reservoir);
+    settle(journal, request, outcome, auth_refund, spent, state_used)
 }
 
 /// Traduce el resultado del frame raíz a gas cobrado + diff, y liquida los
@@ -638,6 +641,7 @@ fn settle(
     outcome: InterpreterOutcome,
     auth_refund: u64,
     spent: u64,
+    state_used: u64,
 ) -> Result<TxOutcome, VmError> {
     let charge = |spent: u64, refund: u64| {
         spent
@@ -714,11 +718,21 @@ fn settle(
         (result, gas_charged)
     };
 
+    let block_gas = if request.env.spec.is_enabled(Spec::Amsterdam) {
+        BlockGas::of_amsterdam_tx(spent, state_used, request.floor_gas)
+            .ok_or_else(|| internal("gas de estado mayor que el gastado por la tx"))?
+    } else {
+        BlockGas {
+            execution: gas_charged,
+            state: 0,
+        }
+    };
     settle_fees(journal, request, gas_charged)?;
     let state_changes = journal.state_changes()?;
     Ok(TxOutcome {
         result,
         state_changes,
+        block_gas,
     })
 }
 

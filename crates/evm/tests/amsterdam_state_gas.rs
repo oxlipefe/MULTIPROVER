@@ -479,3 +479,21 @@ fn a_system_call_starts_with_its_own_addresses_warm_since_amsterdam() {
     // Resolver una delegación fría se paga, y solo desde Amsterdam.
     assert_eq!(gas(Spec::Amsterdam, FRESH), 12 + 3 * 100 + 3_000);
 }
+
+#[test]
+fn a_system_call_writes_sixteen_new_slots_without_spending_execution_gas_on_them() {
+    // PUSH1 1 PUSH1 k SSTORE: 6 + 2100 + 10000 de ejecución por slot.
+    let gas = |slots: u8| {
+        let code: Vec<u8> = (0..slots).flat_map(|k| [0x60, 1, 0x60, k, 0x55]).collect();
+        let mut vm = OwnVm::new();
+        let state = state(&code, 0);
+        assert!(vm.begin_block(&env(Spec::Amsterdam), &state).is_ok());
+        match vm.system_call_in_block(CONTRACT, Bytes::new()) {
+            Ok(outcome) => outcome.result.gas_used(),
+            Err(err) => panic!("la system call falló: {err}"),
+        }
+    };
+    assert_eq!(gas(16), 16 * 12_106);
+    // El que sigue ya sale del gas de ejecución: 64 bytes a 1530.
+    assert_eq!(gas(17), 17 * 12_106 + 97_920);
+}

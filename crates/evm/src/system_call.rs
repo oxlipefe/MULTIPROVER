@@ -39,6 +39,7 @@ use crate::frames::{self, Frame, PlainRunner};
 use crate::journal::Journal;
 use crate::result::ExecutionResult;
 use crate::state::State;
+use crate::tx_gas::BlockGas;
 use crate::types::{BlockEnv, SYSTEM_ADDRESS, SYSTEM_CALL_GAS_LIMIT, Spec};
 
 /// EIP-4788 — el contrato de beacon roots. Vive acá (motor) y no en el harness:
@@ -139,6 +140,7 @@ fn run_system_call(
                 output: Bytes::new(),
             },
             state_changes: Vec::new(),
+            block_gas: BlockGas::default(),
         });
     }
 
@@ -214,6 +216,7 @@ fn run_system_call(
     Ok(TxOutcome {
         result,
         state_changes,
+        block_gas: BlockGas::default(),
     })
 }
 

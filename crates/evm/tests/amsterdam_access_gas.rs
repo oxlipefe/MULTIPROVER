@@ -144,6 +144,16 @@ fn a_storage_write_is_paid_when_the_slot_leaves_its_original_value() {
 }
 
 #[test]
+fn clearing_a_slot_refunds_its_full_price_when_the_cap_leaves_room() {
+    // Vaciar el slot 0 y estrenar el 1, para que un quinto del gas alcance.
+    let code = [0x5F, 0x5F, 0x55, 0x60, 1, 0x60, 1, 0x55];
+    let (gas, refund) = measure(Spec::Amsterdam, &code, 0, 5);
+    assert_eq!(gas, 4 + 12_100 + 6 + 12_100 + NEW_SLOT);
+    // 12100 · 4800 / 5000.
+    assert_eq!(refund, 11_616);
+}
+
+#[test]
 fn a_storage_write_still_refuses_to_run_on_the_call_stipend() {
     // PUSH1 5, PUSH0, SSTORE sin cambio: cuesta 2100, pero exige más de 2300.
     let code = [0x60, 5, 0x5F, 0x55];

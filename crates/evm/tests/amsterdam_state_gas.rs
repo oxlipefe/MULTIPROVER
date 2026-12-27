@@ -178,6 +178,17 @@ fn a_creation_pays_for_its_account_and_its_code() {
         &state,
         24_070 + 9 + 6 + 1_530 + NEW_ACCOUNT,
     );
+    // Hasta Osaka el depósito son 200 por byte y nada más.
+    let gas_limit = 1_000_000;
+    let osaka = run(
+        Spec::Osaka,
+        &Transaction {
+            gas_limit,
+            ..deploy
+        },
+        &state,
+    );
+    assert_eq!(osaka.result.gas_used(), 53_070 + 9 + 200);
     // 33 bytes son dos palabras de hash y dos de memoria.
     let deploy = Transaction {
         input: Bytes::from_static(&[0x60, 0x21, 0x60, 0x00, 0xF3]),
@@ -309,8 +320,16 @@ fn an_authorization_survives_a_failing_call_but_not_a_failed_preparation() {
     assert!(touched(&halted, EXISTING));
     assert_eq!(halted.result.gas_used(), CAP + NEW_DELEGATION);
 
-    // No alcanza para la autorización: ni siquiera arranca, y no queda nada.
-    let aborted = run(Spec::Amsterdam, &tx(22_816 + 9_000 + 1), &failing);
+    // Alcanza para la primera autorización y no para la segunda: la tx no
+    // arranca y la que ya se había aplicado tampoco queda.
+    let two = [(EXISTING, CONTRACT, 0), (FRESH, CONTRACT, 0)];
+    let gas_limit = 22_816 + 7_816 + 9_000 + NEW_DELEGATION + 100_000;
+    let aborted = run(
+        Spec::Amsterdam,
+        &set_code_tx(CONTRACT, 0, gas_limit, &two),
+        &failing,
+    );
+    assert_eq!(aborted.result.gas_used(), gas_limit);
     assert!(is_halt(&aborted));
     assert!(!touched(&aborted, EXISTING));
 }
@@ -477,6 +496,7 @@ fn a_system_call_starts_with_its_own_addresses_warm_since_amsterdam() {
     assert_eq!(gas(Spec::Osaka, CONTRACT), 12 + 3 * 2_600);
     assert_eq!(gas(Spec::Amsterdam, CONTRACT), 12 + 3 * 100);
     // Resolver una delegación fría se paga, y solo desde Amsterdam.
+    assert_eq!(gas(Spec::Osaka, FRESH), 12 + 3 * 2_600);
     assert_eq!(gas(Spec::Amsterdam, FRESH), 12 + 3 * 100 + 3_000);
 }
 
@@ -496,4 +516,30 @@ fn a_system_call_writes_sixteen_new_slots_without_spending_execution_gas_on_them
     assert_eq!(gas(16), 16 * 12_106);
     // El que sigue ya sale del gas de ejecución: 64 bytes a 1530.
     assert_eq!(gas(17), 17 * 12_106 + 97_920);
+}
+
+#[test]
+fn a_creation_that_cannot_run_does_not_need_gas_for_its_account() {
+    // Sin fondos, o con el nonce agotado, la creación no se intenta: alcanza con
+    // un gas que jamás pagaría la cuenta nueva.
+    let run = |state: &MemState| run(Spec::Amsterdam, &tx(Some(CONTRACT), 0, 100_000), state);
+    let broke = state(&create_code(5, &[]), 4);
+    assert_eq!(run(&broke).result.gas_used(), 15_000 + 8 + 12_000);
+    let exhausted = state(&create_code(0, &[]), 0).with_nonce(CONTRACT, u64::MAX);
+    assert_eq!(run(&exhausted).result.gas_used(), 15_000 + 8 + 12_000);
+}
+
+#[test]
+fn a_collision_inside_a_frame_returns_the_reservoir_too() {
+    let target = CONTRACT.create(1);
+    let state = state(&create_code(0, &[]), 0).with_contract(target, STOP, 0);
+    let outcome = run(
+        Spec::Amsterdam,
+        &tx(Some(CONTRACT), 0, CAP + 500_000),
+        &state,
+    );
+    assert!(outcome.result.is_success());
+    // Se pierde el gas del hijo; al padre le queda su 64avo y el reservorio.
+    let before_split = CAP - 15_000 - 8 - 12_000;
+    assert_eq!(outcome.result.gas_used(), CAP - before_split / 64);
 }

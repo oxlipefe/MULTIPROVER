@@ -153,7 +153,8 @@ fn a_tx_must_fit_in_what_each_dimension_has_left() {
     let after_transfer = |block_limit| {
         let mut vm = block(Spec::Amsterdam, block_limit);
         assert!(send(&mut vm, &tx(0, EXISTING, 1, 0, 100_000)).is_ok());
-        send(&mut vm, &tx(1, EXISTING, 0, 0, CAP)).is_ok()
+        // Declara más que su tope de ejecución: el resto solo puede ser estado.
+        send(&mut vm, &tx(1, EXISTING, 0, 0, block_limit)).is_ok()
     };
     assert!(after_transfer(CAP + 21_000));
     assert!(!after_transfer(CAP + 20_999));

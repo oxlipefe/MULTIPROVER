@@ -2244,6 +2244,11 @@ mod tests {
     /// Una legacy EIP-155 firmada de verdad para `signed_for`, con el `sender`
     /// declarado igual a la dirección de la clave.
     fn signed_legacy(signed_for: u64) -> FixtureTx {
+        signed_legacy_with(signed_for, |_| ())
+    }
+
+    /// Lo mismo, con los campos que `edit` cambie antes de firmar.
+    fn signed_legacy_with(signed_for: u64, edit: impl FnOnce(&mut FixtureTx)) -> FixtureTx {
         let Ok(key) = k256::ecdsa::SigningKey::from_slice(&SECRET) else {
             panic!("la clave de prueba es una clave de secp256k1");
         };
@@ -2269,6 +2274,7 @@ mod tests {
             s: U256::from(1u8),
             fee_exceeds_u128: false,
         };
+        edit(&mut tx);
         let hash = match super::super::fixture::signed_transaction(&tx)
             .and_then(|f| f.signing_hash(signed_for).map_err(|e| e.0.to_owned()))
         {
@@ -2468,6 +2474,26 @@ mod tests {
         );
     }
 
+    fn published(fields: repo_b_block::Header) -> BlockHeader {
+        BlockHeader {
+            hash: fields.hash(),
+            fields,
+        }
+    }
+
+    /// La lista RLP de ítems ya encodeados.
+    fn list_of(items: &[Vec<u8>]) -> Vec<u8> {
+        let payload = items.concat();
+        let mut rlp = Vec::new();
+        alloy_rlp::Header {
+            list: true,
+            payload_length: payload.len(),
+        }
+        .encode(&mut rlp);
+        rlp.extend_from_slice(&payload);
+        rlp
+    }
+
     /// Un bloque de Paris sin txs sobre un estado vacío: lo ejecutado es
     /// trivial, así que lo único que puede invalidarlo es lo que `edit` le
     /// cambie al header.
@@ -2494,18 +2520,7 @@ mod tests {
         };
         edit(&mut fields);
         // [header, txs, ommers], con las dos listas vacías.
-        let payload = [fields.rlp(), vec![0xc0, 0xc0]].concat();
-        let mut rlp = Vec::new();
-        alloy_rlp::Header {
-            list: true,
-            payload_length: payload.len(),
-        }
-        .encode(&mut rlp);
-        rlp.extend_from_slice(&payload);
-        let published = |fields: repo_b_block::Header| BlockHeader {
-            hash: fields.hash(),
-            fields,
-        };
+        let rlp = list_of(&[fields.rlp(), vec![0xc0], vec![0xc0]]);
         BlockchainTest {
             name: "test".to_owned(),
             network: "Paris".to_owned(),
@@ -2602,5 +2617,161 @@ mod tests {
             )),
             Err(FailKind::AcceptedInvalidBlock)
         );
+    }
+
+    /// Un bloque de Amsterdam con una tx que estrena un slot, y su header con lo
+    /// que la ejecución produce salvo `gas_used`, que se declara.
+    struct AmsterdamBlock {
+        test: BlockchainTest,
+        witness: repo_b_common::witness::ExecutionWitness,
+    }
+
+    fn with_run<T>(test: &BlockchainTest, run: impl FnOnce(&RunBlock<'_>) -> T) -> T {
+        let parent = &test.genesis.fields;
+        let Some((block, header)) = test
+            .blocks
+            .first()
+            .and_then(|b| b.header.as_ref().map(|h| (b, h)))
+        else {
+            panic!("el caso tiene un bloque con header");
+        };
+        run(&RunBlock {
+            spec: Spec::Amsterdam,
+            test,
+            block,
+            header,
+            parent_hash: parent.hash(),
+            pre: &test.pre,
+            block_hashes: &BTreeMap::from([(0, parent.hash())]),
+            chain: &BTreeMap::from([(0, Bytes::from(parent.rlp()))]),
+            from_witness: None,
+            witness: false,
+            shape: "test",
+        })
+    }
+
+    fn amsterdam_block(gas_used: u64) -> AmsterdamBlock {
+        const CONTRACT: Address = Address::new([0xc0; 20]);
+        let account = |balance: u64, code: &[u8]| FixtureAccount {
+            balance: U256::from(balance),
+            nonce: 1,
+            code: Bytes::copy_from_slice(code),
+            storage: BTreeMap::new(),
+        };
+        let tx = signed_legacy_with(CHAIN, |tx| {
+            tx.gas_limit = 200_000;
+            tx.to = Some(CONTRACT);
+            tx.value = U256::ZERO;
+        });
+        let stop = &[0x00];
+        let pre = BTreeMap::from([
+            (
+                tx.sender,
+                FixtureAccount {
+                    nonce: 0,
+                    ..account(1_000_000_000, &[])
+                },
+            ),
+            // SSTORE(0, 1).
+            (CONTRACT, account(0, &[0x60, 0x01, 0x5f, 0x55])),
+            // Los dos contratos de cierre tienen que existir.
+            (repo_b_evm::WITHDRAWAL_REQUESTS_ADDRESS, account(0, stop)),
+            (repo_b_evm::CONSOLIDATION_REQUESTS_ADDRESS, account(0, stop)),
+        ]);
+        let empty_root = repo_b_common::primitives::EMPTY_ROOT_HASH;
+        let mut test = empty_block_case(None, |_| ());
+        let genesis = repo_b_block::Header {
+            state_root: compute_state_root(&pre),
+            withdrawals_root: Some(empty_root),
+            blob_gas_used: Some(0),
+            excess_blob_gas: Some(0),
+            parent_beacon_block_root: Some(B256::ZERO),
+            requests_hash: Some(block_requests::requests_hash(&[])),
+            block_access_list_hash: Some(B256::ZERO),
+            slot_number: Some(0),
+            ..test.genesis.fields.clone()
+        };
+        let Ok(encoded) = encoded_transactions(std::slice::from_ref(&tx)) else {
+            panic!("la tx de prueba se encodea");
+        };
+        let transactions_root = roots::transactions_root(&encoded);
+        let mut fields = repo_b_block::Header {
+            parent_hash: genesis.hash(),
+            number: 1,
+            timestamp: 12,
+            slot_number: Some(1),
+            transactions_root,
+            gas_used,
+            ..genesis.clone()
+        };
+        test.network = "Amsterdam".to_owned();
+        test.pre = pre;
+        test.genesis = published(genesis);
+        let publish = |test: &mut BlockchainTest, fields: &repo_b_block::Header| {
+            test.blocks = vec![TestBlock {
+                expect_exception: None,
+                header: Some(published(fields.clone())),
+                transactions: vec![tx.clone()],
+                withdrawals: Some(Vec::new()),
+                ommers: Some(0),
+                rlp: list_of(&[fields.rlp(), list_of(&encoded), vec![0xc0], vec![0xc0]]).into(),
+            }];
+        };
+        publish(&mut test, &fields);
+        let (executed, log) = with_run(&test, |args| {
+            let base = MemoryState::from_pre(args.pre).with_block_hashes(args.block_hashes.clone());
+            let recorder = repo_b_witness::RecordingState::new(Box::new(base));
+            match execute_block(args, &recorder) {
+                Ok(executed) => (executed, recorder.log()),
+                Err(e) => panic!("el bloque de prueba ejecuta: {e:?}"),
+            }
+        });
+        let tx_types = [repo_b_common::transaction::TxType::Legacy];
+        let Ok(receipts_root) = roots::receipts_root(&tx_types, &executed.receipts) else {
+            panic!("los receipts de prueba se encodean");
+        };
+        fields.state_root = compute_state_root(&executed.post);
+        fields.receipts_root = receipts_root;
+        fields.logs_bloom = roots::block_logs_bloom(&executed.receipts);
+        publish(&mut test, &fields);
+        let witness = with_run(&test, |args| {
+            let shape = crate::witness_build::ShapeChanges::of(&executed.changes, args.pre);
+            crate::witness_build::build_block(args.pre, &log, args.chain, 1, &shape)
+        });
+        AmsterdamBlock { test, witness }
+    }
+
+    /// EIP-8037: el `gasUsed` del header es la mayor de las dos dimensiones. El
+    /// guest rechaza cualquier otra cuenta POR EL GAS, antes de llegar a la lista
+    /// de accesos por la que rechaza todo bloque de Amsterdam.
+    #[test]
+    fn the_guest_rejects_an_amsterdam_block_by_its_two_dimensional_gas() {
+        // 12000 + 3000 de la tx, 5 de los PUSH y 12100 del SSTORE.
+        const EXECUTION: u64 = 27_105;
+        const STATE: u64 = 97_920;
+        let verdict = |gas_used| {
+            let AmsterdamBlock { test, witness } = amsterdam_block(gas_used);
+            let input = with_run(&test, |args| guest_input_of(args, &witness));
+            repo_b_guest::run_block_input(repo_b_guest::journal::Mode::Full, &input)
+        };
+        assert_eq!(
+            verdict(STATE),
+            Err(repo_b_guest::GuestError::Block(
+                BlockError::BlockAccessListUnverified {
+                    declared: B256::ZERO
+                }
+            )),
+            "con el gas bien, solo queda la lista de accesos"
+        );
+        for declared in [EXECUTION, EXECUTION + STATE, STATE - 1, STATE + 1] {
+            assert_eq!(
+                verdict(declared),
+                Err(repo_b_guest::GuestError::Block(BlockError::GasUsed {
+                    declared,
+                    computed: STATE,
+                })),
+                "{declared}"
+            );
+        }
     }
 }

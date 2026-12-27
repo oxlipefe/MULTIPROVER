@@ -30,6 +30,7 @@ use crate::eest::{
     PINNED_SHA256, PINNED_TAG, cache_root, collect_json, head, index_expected_count, short,
 };
 use crate::fixture::{self, spec_for_fork};
+use crate::ratchet::{self, ForkCounts, Kind, Measure};
 use crate::record::{GuestJudgement, WitnessOutcome, WitnessRun, witness_outcome};
 
 /// Cuántos clusters se listan. El reporte tiene que **caber en una pantalla**.
@@ -112,6 +113,11 @@ pub struct Report {
     /// Casos que pidieron una pieza que el witness todavía no lleva. Deuda con
     /// razón y conteo, no casos restados del denominador.
     pub deferred: u32,
+    /// Las mismas tres poblaciones, por fork del caso. Son lo que mira el
+    /// trinquete: en el total, un fork que gana casos taparía a otro que los pierde.
+    pub executed_by_fork: ForkCounts,
+    pub root_ok_by_fork: ForkCounts,
+    pub deferred_by_fork: ForkCounts,
     /// Fallas del guest en `Mode::StateTest` contra el fixture, por fork. No
     /// suman a `failing`: las juzga `compare_guest_failures` contra el pin del
     /// baseline, que para un fork sin entrada es cero.
@@ -175,16 +181,23 @@ impl Report {
             }
             Ok(_) => {}
         }
-        self.tally(run, case_label);
+        self.tally(run, case_label, fork);
     }
 
-    fn tally(&mut self, run: &WitnessRun, case_label: &str) {
+    fn record_deferred(&mut self, fork: &str) {
+        self.deferred = self.deferred.saturating_add(1);
+        ratchet::bump(&mut self.deferred_by_fork, fork, 1);
+    }
+
+    fn tally(&mut self, run: &WitnessRun, case_label: &str, fork: &str) {
         self.executed = self.executed.saturating_add(1);
+        ratchet::bump(&mut self.executed_by_fork, fork, 1);
         if run.executed_tx {
             self.executed_tx = self.executed_tx.saturating_add(1);
         }
         if run.root.is_ok() {
             self.root_ok = self.root_ok.saturating_add(1);
+            ratchet::bump(&mut self.root_ok_by_fork, fork, 1);
         }
         if run.codec.is_ok() {
             self.codec_ok = self.codec_ok.saturating_add(1);
@@ -281,7 +294,7 @@ pub fn run() -> Result<Report, String> {
                         report.record_executed(&run, &case_label, &case.fork);
                     }
                     WitnessOutcome::NeedsBlockHash => {
-                        report.deferred = report.deferred.saturating_add(1);
+                        report.record_deferred(&case.fork);
                     }
                     // Un caso en scope que el camino declara fuera de scope no
                     // se saltea en silencio: es una falla con cluster propio.
@@ -516,18 +529,6 @@ pub const DEFERRED_REASON_BLOCK_HASH: &str = "BLOCKHASH en un `state_test` se si
      `state_test_only`. La regla del opcode la prueba el eje de bloques, con \
      headers reales.";
 
-/// El trinquete del post-root: piso, y nunca retrocede.
-fn compare_root(actual: u32, previo: u32) -> Result<(), String> {
-    if actual < previo {
-        return Err(format!(
-            "REGRESIÓN en el post-state root: {actual} casos lo cierran desde el witness, el \
-             baseline es {previo} (−{}).",
-            previo.saturating_sub(actual)
-        ));
-    }
-    Ok(())
-}
-
 /// **El piso del juez de `Mode::StateTest`**: casos que el guest juzgó contra
 /// el fixture (root igual o rechazo por la razón esperada). Medido sobre
 /// `tests@v21.0.3` con Amsterdam en scope (46 470 coinciden + 3 558 rechazos
@@ -647,43 +648,21 @@ fn print_known_guest_failures(pinned: &GuestFailsByFork) {
 pub const DEUDA_POST_ROOT: &str = "el colapso de un branch al borrar necesita el hermano intacto, que el witness de los \
      caminos tocados no lleva";
 
-/// La comparación del trinquete, pura y sin IO — para que la regla se pueda
-/// probar sin tocar el baseline del repo.
-fn compare(current: (u32, u32), previous: (u32, u32)) -> Result<(), String> {
-    let ((executed, deferred), (prev_executed, prev_deferred)) = (current, previous);
-    if executed < prev_executed {
-        return Err(format!(
-            "REGRESIÓN: {executed} ejecutan desde el witness, el baseline es {prev_executed} \
-             (−{}). El trinquete no permite retroceder.",
-            prev_executed.saturating_sub(executed)
-        ));
-    }
-    if deferred > prev_deferred {
-        return Err(format!(
-            "DEUDA NUEVA SIN FIRMAR: {deferred} diferidos, el baseline declara {prev_deferred} \
-             (+{}). Un diferido nuevo se declara con su razón, no se descubre en una corrida.",
-            deferred.saturating_sub(prev_deferred)
-        ));
-    }
-    Ok(())
-}
-
 fn baseline_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("witness-eest-baseline.json")
 }
 
-/// El trinquete, **bidireccional**.
+/// El trinquete: cada población, fork por fork y exacta en los dos sentidos
+/// (ver [`ratchet`]).
 ///
-/// - `executed` es un piso: retroceder es falla dura.
-/// - `deferred` es un **techo**: que la deuda crezca es falla dura también. Un
-///   diferido nuevo hay que firmarlo, igual que en el subset vendoreado hay que
-///   escribirle el nombre. Sin esto, "N ejecutan" taparía al próximo caso que
-///   deje de ejecutar por un motivo nuevo.
-/// - Mejorar NO actualiza el archivo solo: subirlo es un acto explícito y
-///   commiteado, porque si no una regresión posterior se mediría contra un piso
-///   que se movió sin que nadie lo revisara.
+/// Que la deuda crezca rompe igual que perder un ejecutado: sin esto, "N ejecutan"
+/// taparía al próximo caso que se declare diferido por un motivo nuevo. Y mejorar
+/// también pide firma, o una regresión posterior se mediría contra un piso viejo.
+///
+/// # Errors
+/// El baseline no se puede leer, le falta un campo, o algún conteo difiere.
 pub fn check_ratchet(report: &Report) -> Result<(), String> {
-    check_against(report, &crate::ratchet::read_baseline(&baseline_path())?)
+    check_against(report, &ratchet::read_baseline(&baseline_path())?)
 }
 
 fn check_against(report: &Report, baseline: &serde_json::Value) -> Result<(), String> {
@@ -691,38 +670,27 @@ fn check_against(report: &Report, baseline: &serde_json::Value) -> Result<(), St
     compare_guest_failures(&report.guest_failing_by_fork, &pinned_guest_failures)?;
     print_known_guest_failures(&pinned_guest_failures);
 
-    let field = |name: &str| {
-        baseline
-            .get(name)
-            .and_then(serde_json::Value::as_u64)
-            .and_then(|n| u32::try_from(n).ok())
-            .ok_or_else(|| format!("el baseline no trae el conteo `{name}`"))
-    };
-    let (prev_executed, prev_deferred, prev_root_ok) =
-        (field("executed")?, field("deferred")?, field("root_ok")?);
-
+    let measures = [
+        Measure {
+            field: "executed_by_fork",
+            kind: Kind::Passing,
+            observed: &report.executed_by_fork,
+        },
+        Measure {
+            field: "root_ok_by_fork",
+            kind: Kind::Passing,
+            observed: &report.root_ok_by_fork,
+        },
+        Measure {
+            field: "deferred_by_fork",
+            kind: Kind::Debt,
+            observed: &report.deferred_by_fork,
+        },
+    ];
     eprintln!();
-    compare(
-        (report.executed, report.deferred),
-        (prev_executed, prev_deferred),
-    )?;
-    compare_root(report.root_ok, prev_root_ok)?;
+    ratchet::check(baseline, &measures)?;
     compare_guest(report)?;
-    if report.executed > prev_executed
-        || report.deferred < prev_deferred
-        || report.root_ok > prev_root_ok
-    {
-        eprintln!(
-            "[baseline] {} ejecutando (baseline {prev_executed}) y {} diferidos \
-             (baseline {prev_deferred}). Subí el baseline en un commit explícito.",
-            report.executed, report.deferred
-        );
-    } else {
-        eprintln!(
-            "[baseline] {} ejecutando desde el witness y {} diferidos, sin cambio.",
-            report.executed, report.deferred
-        );
-    }
+    eprintln!("[baseline] cada fork coincide con su pin.");
     Ok(())
 }
 
@@ -818,6 +786,7 @@ mod tests {
                 executed_tx: false,
             },
             "caso",
+            "Osaka",
         );
         assert_eq!(r.executed, 1);
         assert_eq!(r.executed_tx, 0);
@@ -841,6 +810,7 @@ mod tests {
                     executed_tx: true,
                 },
                 name,
+                "Osaka",
             );
         }
         assert_eq!(r.heaviest, (900, "grande".to_owned()));
@@ -920,46 +890,16 @@ mod tests {
         assert_eq!(compare_guest_failures(&forks(&[]), &forks(&[])), Ok(()));
     }
 
-    /// Perder un caso que ejecutaba rompe el gate.
-    #[test]
-    fn the_ratchet_rejects_losing_an_executed_case() {
-        let Err(e) = compare((99, 2), (100, 2)) else {
-            panic!("perder un caso que ejecutaba tiene que romper el trinquete");
-        };
-        assert!(e.contains("REGRESIÓN"), "{e}");
-        assert!(e.contains("−1"), "{e}");
-    }
-
-    /// Y **también** rompe que la deuda crezca: es la mitad que un trinquete de
-    /// una sola dirección deja pasar. Sin esto, un caso que deja de ejecutar y
-    /// se auto-declara diferido saldría verde.
-    #[test]
-    fn the_ratchet_rejects_new_unsigned_debt() {
-        let Err(e) = compare((100, 3), (100, 2)) else {
-            panic!("una deuda nueva sin firmar tiene que romper el trinquete");
-        };
-        assert!(e.contains("DEUDA NUEVA SIN FIRMAR"), "{e}");
-    }
-
-    /// El caso que un trinquete tuerto dejaría pasar: mismo total, un caso que
-    /// pasó de ejecutar a diferido.
-    #[test]
-    fn a_case_moving_from_executed_to_deferred_is_caught() {
-        assert!(compare((99, 3), (100, 2)).is_err());
-    }
-
-    /// Mejorar no rompe nada: más ejecutados y menos deuda es verde.
-    #[test]
-    fn improving_in_both_directions_is_green() {
-        assert!(compare((101, 1), (100, 2)).is_ok());
-        assert!(compare((100, 2), (100, 2)).is_ok());
-    }
+    const JUDGED: u64 = GUEST_JUDGED_MIN as u64;
 
     /// Un reporte que cierra con [`healthy_baseline`].
     fn healthy() -> Report {
+        let executed =
+            || ForkCounts::from([("Osaka".to_owned(), JUDGED - 10), ("Prague".to_owned(), 11)]);
         Report {
-            executed: GUEST_JUDGED_MIN + 1,
-            root_ok: GUEST_JUDGED_MIN + 1,
+            executed_by_fork: executed(),
+            root_ok_by_fork: executed(),
+            deferred_by_fork: ForkCounts::from([("Osaka".to_owned(), 2)]),
             guest_ok: GUEST_JUDGED_MIN,
             guest_failing_by_fork: forks(&[(FUTURE, 1)]),
             ..Report::default()
@@ -968,11 +908,83 @@ mod tests {
 
     fn healthy_baseline() -> serde_json::Value {
         serde_json::json!({
-            "executed": GUEST_JUDGED_MIN + 1,
-            "deferred": 0,
-            "root_ok": GUEST_JUDGED_MIN + 1,
+            "executed_by_fork": {"Osaka": JUDGED - 10, "Prague": 11},
+            "root_ok_by_fork": {"Osaka": JUDGED - 10, "Prague": 11},
+            "deferred_by_fork": {"Osaka": 2},
             GUEST_FAILS_KEY: {FUTURE: 1},
         })
+    }
+
+    type Population = fn(&mut Report) -> &mut ForkCounts;
+    const POPULATIONS: [(&str, Population); 3] = [
+        ("executed_by_fork", |r| &mut r.executed_by_fork),
+        ("root_ok_by_fork", |r| &mut r.root_ok_by_fork),
+        ("deferred_by_fork", |r| &mut r.deferred_by_fork),
+    ];
+
+    /// Cada población se pinea exacta: uno de más o uno de menos en un fork rompe,
+    /// y el error nombra el campo.
+    #[test]
+    fn every_population_is_pinned_both_ways() {
+        for (field, population) in POPULATIONS {
+            for delta in [-1_i64, 1] {
+                let mut moved = healthy();
+                for count in population(&mut moved).values_mut().take(1) {
+                    *count = count.saturating_add_signed(delta);
+                }
+                let Err(e) = check_against(&moved, &healthy_baseline()) else {
+                    panic!("{field} {delta} tiene que romper");
+                };
+                assert!(e.contains(field) && e.contains("Osaka"), "{e}");
+            }
+        }
+    }
+
+    /// **La compensación**: el total no cambia, y un fork perdió un caso que otro
+    /// ganó.
+    #[test]
+    fn a_gain_in_one_fork_does_not_hide_a_loss_in_another() {
+        for (field, population) in POPULATIONS {
+            let mut crossed = healthy();
+            let counts = population(&mut crossed);
+            for count in counts.values_mut().take(1) {
+                *count = count.saturating_sub(1);
+            }
+            ratchet::bump(counts, "Prague", 1);
+            let Err(e) = check_against(&crossed, &healthy_baseline()) else {
+                panic!("{field}: dos forks se compensaron");
+            };
+            assert!(e.contains("Osaka") && e.contains("Prague"), "{e}");
+        }
+    }
+
+    /// Un caso que ejecuta y uno que se difiere suman al fork del caso, no solo al
+    /// total.
+    #[test]
+    fn a_case_is_counted_in_its_own_fork() {
+        let run = |root| WitnessRun {
+            bytes: 10,
+            nodes: 1,
+            root,
+            codec: Ok(()),
+            input: None,
+            guest: Ok(GuestJudgement::Matched),
+            sender: Ok(()),
+            executed_tx: true,
+        };
+        let mut r = Report::default();
+        r.record_executed(&run(Ok(())), "caso", "Osaka");
+        r.record_executed(&run(Err("otro root".to_owned())), "caso", "Prague");
+        r.record_deferred("Cancun");
+        let one = |fork: &str| ForkCounts::from([(fork.to_owned(), 1)]);
+        assert_eq!(r.executed_by_fork, {
+            let mut both = one("Osaka");
+            ratchet::bump(&mut both, "Prague", 1);
+            both
+        });
+        assert_eq!(r.root_ok_by_fork, one("Osaka"));
+        assert_eq!(r.deferred_by_fork, one("Cancun"));
+        assert_eq!((r.executed, r.root_ok, r.deferred), (2, 1, 1));
     }
 
     /// **El trinquete completo mira las fallas del guest**, no solo la función
@@ -997,7 +1009,12 @@ mod tests {
     /// archivo.
     #[test]
     fn a_baseline_without_a_field_is_an_error() {
-        for field in ["executed", "deferred", "root_ok", GUEST_FAILS_KEY] {
+        for field in [
+            "executed_by_fork",
+            "deferred_by_fork",
+            "root_ok_by_fork",
+            GUEST_FAILS_KEY,
+        ] {
             let mut without = healthy_baseline();
             if let Some(object) = without.as_object_mut() {
                 object.remove(field);

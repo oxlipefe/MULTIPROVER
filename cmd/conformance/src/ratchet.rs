@@ -50,6 +50,9 @@ pub enum Kind {
     Passing,
     /// Algo que falta o está mal. Cero en todo fork terminado.
     Gap,
+    /// Lo que no se pudo medir, con su razón escrita en el baseline. Un fork
+    /// terminado puede tenerlo; que crezca es deuda sin firmar.
+    Debt,
 }
 
 /// Un conteo por fork, con el campo del baseline que lo pinea.
@@ -129,7 +132,7 @@ fn compare(measure: &Measure<'_>, pinned: &ForkCounts, diffs: &mut Vec<String>) 
         }
         let worse = match measure.kind {
             Kind::Passing => got < pin,
-            Kind::Gap => got > pin,
+            Kind::Gap | Kind::Debt => got > pin,
         };
         let verdict = if worse {
             "REGRESIÓN"

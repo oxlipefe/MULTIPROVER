@@ -353,15 +353,18 @@ pub fn check_ratchet(report: &Report) -> Result<(), String> {
     let path = baseline_path();
     let current = report.passing;
 
-    let previous = match std::fs::read_to_string(&path) {
-        Ok(raw) => serde_json::from_str::<serde_json::Value>(&raw)
-            .ok()
-            .and_then(|v| v.get("passing").and_then(serde_json::Value::as_u64))
-            .and_then(|n| u32::try_from(n).ok()),
-        Err(_) => None,
+    let baseline = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok());
+    let count = |field: &str| {
+        baseline
+            .as_ref()
+            .and_then(|v| v.get(field))
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok())
     };
 
-    let Some(previous) = previous else {
+    let Some(previous) = count("passing") else {
         let body = serde_json::json!({
             "_comment": "Trinquete del eje blockchain_test (scope 2.9c-4: Paris..Prague). \
                          Subirlo es un acto EXPLÍCITO y commiteado.",
@@ -402,8 +405,25 @@ pub fn check_ratchet(report: &Report) -> Result<(), String> {
         );
     } else {
         eprintln!("[baseline] {current} pasando, sin cambio.");
+        check_bal_unverified(count("bal_unverified"), report.bal_unverified)?;
     }
     Ok(())
+}
+
+/// Con los mismos casos pasando, los bloques aceptados sin verificar su
+/// `blockAccessListHash` son un número fijo: si se mueve, el hueco cambió de
+/// tamaño sin que el trinquete lo viera. Un baseline sin el campo no lo mide.
+///
+/// # Errors
+/// Si el baseline trae el número y la corrida da otro.
+fn check_bal_unverified(previous: Option<u32>, current: u32) -> Result<(), String> {
+    match previous {
+        Some(previous) if previous != current => Err(format!(
+            "bal_unverified: {current} bloques aceptados sin verificar su lista de accesos, el \
+             baseline declara {previous} con los mismos casos pasando."
+        )),
+        _ => Ok(()),
+    }
 }
 
 fn short(name: &str) -> &str {
@@ -483,5 +503,15 @@ mod tests {
             spec_for_fork(ALIAS_DE_PARIS) == spec_for_fork("Paris"),
             "`Merge` tiene que resolver al mismo `Spec` que `Paris`"
         );
+    }
+
+    /// El hueco de la lista de accesos no cambia de tamaño en silencio, ni para
+    /// arriba ni para abajo.
+    #[test]
+    fn the_unverified_access_list_count_is_pinned() {
+        assert!(check_bal_unverified(Some(7), 7).is_ok());
+        assert!(check_bal_unverified(Some(7), 8).is_err());
+        assert!(check_bal_unverified(Some(7), 6).is_err());
+        assert!(check_bal_unverified(None, 7).is_ok());
     }
 }

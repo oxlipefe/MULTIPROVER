@@ -974,17 +974,16 @@ mod tests {
         };
         let mut r = Report::default();
         r.record_executed(&run(Ok(())), "caso", "Osaka");
-        r.record_executed(&run(Err("otro root".to_owned())), "caso", "Prague");
+        r.record_executed(&run(Ok(())), "caso", "Prague");
+        r.record_executed(&run(Err("otro root".to_owned())), "caso", "Paris");
         r.record_deferred("Cancun");
-        let one = |fork: &str| ForkCounts::from([(fork.to_owned(), 1)]);
-        assert_eq!(r.executed_by_fork, {
-            let mut both = one("Osaka");
-            ratchet::bump(&mut both, "Prague", 1);
-            both
-        });
-        assert_eq!(r.root_ok_by_fork, one("Osaka"));
-        assert_eq!(r.deferred_by_fork, one("Cancun"));
-        assert_eq!((r.executed, r.root_ok, r.deferred), (2, 1, 1));
+        let ones = |forks: &[&str]| -> ForkCounts {
+            forks.iter().map(|fork| ((*fork).to_owned(), 1)).collect()
+        };
+        assert_eq!(r.executed_by_fork, ones(&["Osaka", "Paris", "Prague"]));
+        assert_eq!(r.root_ok_by_fork, ones(&["Osaka", "Prague"]));
+        assert_eq!(r.deferred_by_fork, ones(&["Cancun"]));
+        assert_eq!((r.executed, r.root_ok, r.deferred), (3, 2, 1));
     }
 
     /// **El trinquete completo mira las fallas del guest**, no solo la función

@@ -252,6 +252,26 @@ mod tests {
         );
     }
 
+    /// Lo que no se pudo medir se admite en un fork terminado, y que crezca es la
+    /// regresión: al revés que lo que pasa.
+    #[test]
+    fn a_growing_debt_is_a_regression_and_a_finished_fork_may_have_one() {
+        let pinned = serde_json::json!({"diferidos": {"Osaka": 2}});
+        let measured = |count| {
+            check(
+                &pinned,
+                &[Measure {
+                    field: "diferidos",
+                    kind: Kind::Debt,
+                    observed: &counts(&[("Osaka", count)]),
+                }],
+            )
+        };
+        assert_eq!(measured(2), Ok(()));
+        rejects(measured(3), &["REGRESIÓN", "Osaka"]);
+        rejects(measured(1), &["mejora sin firmar", "Osaka"]);
+    }
+
     /// Un campo que falta no se lee como cero ni como exención: sin él, el
     /// conteo dejaría de medirse en silencio.
     #[test]

@@ -149,7 +149,7 @@ pub fn revm_capped(
         .with_db(db)
         .modify_cfg_chained(|cfg| {
             cfg.chain_id = env.chain_id;
-            cfg.spec = spec_id(spec);
+            cfg.set_spec_and_mainnet_gas_params(spec_id(spec));
         })
         .modify_block_chained(|block| apply_block_env(block, &env))
         .build_mainnet_with_inspector(

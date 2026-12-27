@@ -1231,9 +1231,7 @@ fn execute_block(
     }
 
     let receipts = vm.receipts().to_vec();
-    let gas_used = receipts
-        .last()
-        .map_or(0, |receipt| receipt.cumulative_gas_used);
+    let gas_used = vm.block_gas_used();
 
     // EIP-7685: los requests se derivan DESPUÉS de las withdrawals, que por eso
     // se acreditan acá y no en `finish_block` — las dos system calls de abajo
@@ -1419,6 +1417,7 @@ fn journal_esperado(
         changes: completo.changes.clone(),
         closing_outputs: completo.closing_outputs.clone(),
         receipts: completo.receipts.clone(),
+        gas_used: completo.gas_used,
     };
     Journal {
         mode: Mode::Full,

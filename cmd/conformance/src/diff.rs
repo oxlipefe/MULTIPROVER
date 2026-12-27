@@ -469,7 +469,7 @@ fn revm_summary(test: &StateTest, case: &PostCase, spec: Spec) -> Result<Summary
         .with_db(db)
         .modify_cfg_chained(|cfg| {
             cfg.chain_id = env.chain_id;
-            cfg.spec = spec_id(spec);
+            cfg.set_spec_and_mainnet_gas_params(spec_id(spec));
         })
         .modify_block_chained(|block| apply_block_env(block, &env))
         .build_mainnet();
@@ -713,6 +713,28 @@ mod tests {
         let mut block = revm::context::BlockEnv::default();
         apply_block_env(&mut block, &env);
         assert_eq!(block.slot_num, 0x00c0_ffee);
+    }
+
+    /// revm cobra con la tabla de gas del MISMO fork: elegir el `SpecId` no la
+    /// elige, y con la de Osaka esta tx costaría 21000 y no 204600 (EIP-2780 más
+    /// la cuenta nueva de EIP-8037).
+    #[test]
+    fn the_oracle_prices_amsterdam_with_its_own_gas_table() {
+        let mut case = generate_case(0x1234, 1);
+        case.accounts.clear();
+        case.to = Some(Address::new([0x77; 20]));
+        let mut test = case.to_state_test();
+        test.env.slot_number = Some(1);
+        test.tx.value = vec![U256::from(1)];
+        test.tx.data = vec![Bytes::new()];
+        let mut post = case.post_case();
+        post.fork = "Amsterdam".into();
+        for summary in [
+            revm_summary(&test, &post, Spec::Amsterdam),
+            ours_summary(&test, &post, Spec::Amsterdam).map_err(|e| format!("{e:?}")),
+        ] {
+            assert_eq!(summary.map(|s| s.gas_used), Ok(204_600));
+        }
     }
 
     /// **Punto ciego 4 — la razón del rechazo de una tx inválida.**

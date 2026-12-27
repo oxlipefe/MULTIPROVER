@@ -130,9 +130,12 @@ pub struct BlockOutput {
     /// Los outputs crudos de `closing_system_calls`, **en el mismo orden**. Son
     /// la fuente de dos de los tres tipos de request de EIP-7685.
     pub closing_outputs: Vec<Bytes>,
-    /// Un receipt por tx ejecutada: de acá salen `gasUsed`, `receiptsRoot`, el
-    /// bloom y los depósitos de EIP-6110.
+    /// Un receipt por tx ejecutada: de acá salen `receiptsRoot`, el bloom y los
+    /// depósitos de EIP-6110.
     pub receipts: Vec<Receipt>,
+    /// El `gasUsed` del bloque. No es el acumulado de los receipts: desde
+    /// Amsterdam los refunds no lo bajan y el gas de estado se cuenta aparte.
+    pub gas_used: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -380,10 +383,7 @@ fn check_post(
     let tx_types: Vec<TxType> = txs.iter().map(|tx| tx.tx_type).collect();
     let executed = PostExecution {
         state_root,
-        gas_used: salida
-            .receipts
-            .last()
-            .map_or(0, |receipt| receipt.cumulative_gas_used),
+        gas_used: salida.gas_used,
         receipts_root: receipts_root(&tx_types, &salida.receipts).map_err(GuestError::Block)?,
         logs_bloom: block_logs_bloom(&salida.receipts),
     };
@@ -559,6 +559,7 @@ fn run_on(
         }
     }
     let receipts = vm.receipts().to_vec();
+    let gas_used = vm.block_gas_used();
     // Antes de las de cierre: el protocolo acredita las withdrawals después de
     // las txs, y las system calls de EIP-7685 tienen que ver ese estado.
     vm.settle_withdrawals_in_block().map_err(fail)?;
@@ -571,6 +572,7 @@ fn run_on(
         changes,
         closing_outputs,
         receipts,
+        gas_used,
     })
 }
 

@@ -19,7 +19,7 @@ use repo_b_interpreter::opcode::{
     CALL, CALLCODE, DELEGATECALL, MLOAD, MSTORE, POP, PUSH1, RETURN, RETURNDATACOPY,
     RETURNDATASIZE, SSTORE, STATICCALL,
 };
-use repo_b_interpreter::{CallContext, Halt, Host, Interpreter, InterpreterOutcome};
+use repo_b_interpreter::{CallContext, Halt, Host, Interpreter, InterpreterOutcome, StateGas};
 
 mod support;
 use support::run_frame;
@@ -415,6 +415,7 @@ fn resume_writes_the_output_into_the_window_without_padding_the_rest() {
         success: true,
         output: Bytes::from_static(&[0xAA, 0xBB]),
         gas_remaining: 0,
+        state_gas: StateGas::default(),
     });
     let outcome = run_to_end(&mut interpreter, &mut host);
 
@@ -447,6 +448,7 @@ fn resume_pushes_one_on_success_and_zero_otherwise() {
             success,
             output: Bytes::new(),
             gas_remaining: 0,
+            state_gas: StateGas::default(),
         });
         let outcome = run_to_end(&mut interpreter, &mut host);
 
@@ -466,7 +468,7 @@ fn resume_gives_back_the_unused_gas_of_the_subframe() {
     let (mut interpreter, inputs) = run_until_call(caller_context(&code), &mut host);
 
     // El sub-frame no gastó nada: vuelve todo lo reenviado.
-    interpreter.resume(SubcallOutcome::not_executed(inputs.gas_limit));
+    interpreter.resume(SubcallOutcome::not_executed(inputs.gas_limit, 0));
     let outcome = run_to_end(&mut interpreter, &mut host);
 
     // Gas del frame = 7 PUSH + cold access + el epílogo (PUSH,MSTORE con 3 de
@@ -528,6 +530,7 @@ fn returndatacopy_within_the_buffer_copies_the_bytes() {
         success: true,
         output: Bytes::from_static(&[0xAA, 0xBB]),
         gas_remaining: GAS,
+        state_gas: StateGas::default(),
     });
 
     let outcome = run_to_end(&mut interpreter, &mut host);
@@ -551,6 +554,7 @@ fn returndatacopy_past_the_end_of_the_buffer_halts() {
         success: true,
         output: Bytes::from_static(&[0xAA, 0xBB]),
         gas_remaining: GAS,
+        state_gas: StateGas::default(),
     });
 
     let outcome = run_to_end(&mut interpreter, &mut host);
@@ -575,6 +579,7 @@ fn returndatacopy_of_zero_bytes_past_the_end_still_halts() {
         success: true,
         output: Bytes::from_static(&[0xAA, 0xBB]),
         gas_remaining: GAS,
+        state_gas: StateGas::default(),
     });
 
     let outcome = run_to_end(&mut interpreter, &mut host);
@@ -601,6 +606,7 @@ fn returndata_is_reset_by_a_new_call_even_before_it_resumes() {
         success: true,
         output: Bytes::from_static(&[0xAA, 0xBB]),
         gas_remaining: GAS,
+        state_gas: StateGas::default(),
     });
 
     // El segundo CALL suspende de nuevo; lo que importa es lo que dejó atrás.
@@ -612,6 +618,7 @@ fn returndata_is_reset_by_a_new_call_even_before_it_resumes() {
         success: false,
         output: Bytes::new(),
         gas_remaining: 0,
+        state_gas: StateGas::default(),
     });
     let outcome = run_to_end(&mut interpreter, &mut host);
 
@@ -646,6 +653,7 @@ fn returndatasize_reports_the_full_output_even_beyond_the_window() {
         success: true,
         output: Bytes::from_static(&[0u8; 40]),
         gas_remaining: GAS,
+        state_gas: StateGas::default(),
     });
 
     let outcome = run_to_end(&mut interpreter, &mut host);

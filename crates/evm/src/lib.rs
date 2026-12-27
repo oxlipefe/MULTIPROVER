@@ -29,6 +29,7 @@ pub mod precompiles;
 pub mod result;
 pub mod state;
 pub mod system_call;
+pub mod tx_gas;
 pub mod types;
 pub mod vm;
 pub mod witness;

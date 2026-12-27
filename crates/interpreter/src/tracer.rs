@@ -11,8 +11,9 @@ use alloc::vec::Vec;
 use repo_b_common::primitives::{Address, B256, Bytes, U256};
 use repo_b_common::receipt::Log;
 
+use crate::call::CreateKind;
 use crate::host::{
-    AccountLoad, BlockEnv, Host, SStoreResult, SelfDestructResult, StateLoad, TxEnv,
+    AccountLoad, BlockEnv, CreateTarget, Host, SStoreResult, SelfDestructResult, StateLoad, TxEnv,
 };
 use crate::opcode;
 use crate::result::Halt;
@@ -118,6 +119,16 @@ impl Host for RefundTrackingHost<'_> {
 
     fn load_account(&mut self, addr: Address) -> StateLoad<AccountLoad> {
         self.inner.load_account(addr)
+    }
+
+    fn create_target(
+        &mut self,
+        creator: Address,
+        kind: CreateKind,
+        init_code: &Bytes,
+        value: U256,
+    ) -> Option<CreateTarget> {
+        self.inner.create_target(creator, kind, init_code, value)
     }
 
     fn code_by_address(&mut self, addr: Address) -> StateLoad<Bytes> {

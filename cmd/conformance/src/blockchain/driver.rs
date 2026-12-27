@@ -2560,14 +2560,14 @@ mod tests {
         const WRONG: B256 = B256::repeat_byte(1);
         let cases: [(&str, FailKind, Edit); 5] = [
             ("INVALID_STATE_ROOT", FailKind::StateRoot, |h| {
-                h.state_root = WRONG
+                h.state_root = WRONG;
             }),
             ("INVALID_GAS_USED", FailKind::GasUsed, |h| h.gas_used = 1),
             ("INVALID_RECEIPTS_ROOT", FailKind::ReceiptTrie, |h| {
-                h.receipts_root = WRONG
+                h.receipts_root = WRONG;
             }),
             ("INVALID_LOG_BLOOM", FailKind::Bloom, |h| {
-                h.logs_bloom.0[0] = 1
+                h.logs_bloom.0[0] = 1;
             }),
             (
                 "INVALID_TRANSACTIONS_ROOT",

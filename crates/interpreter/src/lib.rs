@@ -24,6 +24,7 @@ pub mod interpreter;
 pub mod memory;
 pub mod opcode;
 pub mod result;
+pub mod schedule;
 pub mod stack;
 pub mod state_gas;
 #[cfg(feature = "tracer")]

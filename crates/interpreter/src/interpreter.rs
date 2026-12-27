@@ -29,6 +29,7 @@ use crate::host::{AccountLoad, Host, SStoreResult, SelfDestructResult};
 use crate::memory::Memory;
 use crate::opcode;
 use crate::result::{Halt, InterpreterOutcome};
+use crate::schedule::AccessCosts;
 use crate::stack::Stack;
 use crate::state_gas::StateGas;
 
@@ -83,6 +84,8 @@ pub struct Interpreter {
     /// EIP-3860. Un fork por omisión sería una regla de consenso equivocada
     /// contestada en silencio.
     spec: Spec,
+    /// Los precios de `spec`, resueltos una vez por frame.
+    costs: &'static AccessCosts,
     bytecode: Bytecode,
     stack: Stack,
     memory: Memory,
@@ -119,6 +122,7 @@ impl Interpreter {
         Self {
             context,
             spec,
+            costs: AccessCosts::for_spec(spec),
             bytecode,
             stack: Stack::new(),
             memory: Memory::new(),
@@ -619,6 +623,7 @@ impl Interpreter {
                 let addr = address_from_word(self.stack.pop()?);
                 let code = host.code_by_address(addr);
                 self.charge_account_access(code.is_cold)?;
+                self.gas.consume(self.costs.code_read)?;
                 self.stack.push(len_as_word(code.data.len()))?;
                 Ok(Control::Advance(1))
             }
@@ -872,9 +877,8 @@ impl Interpreter {
     /// la escritura cada vez que el slot se aleja de su valor original, y estrenar
     /// un slot es gas de estado.
     ///
-    /// El crédito de estado va **antes** del cobro de ejecución y puede
-    /// financiarlo; el cobro de estado va después, para que quedarse sin gas de
-    /// ejecución no toque el reservorio.
+    /// El gas de ejecución se cobra antes que el de estado: quedarse corto no toca
+    /// el reservorio.
     fn sstore_amsterdam(&mut self, host: &mut dyn Host) -> Result<Control, Halt> {
         if self.gas.remaining() <= cost::SSTORE_SENTRY {
             return Err(Halt::OutOfGas);
@@ -887,13 +891,17 @@ impl Interpreter {
             current,
             new,
         } = load.data;
-        let access = if load.is_cold { cost::COLD_SLOAD } else { 0 };
+        let access = if load.is_cold {
+            amsterdam::COLD_STORAGE_ACCESS
+        } else {
+            cost::WARM_ACCESS
+        };
         let leaves_original = original == current && current != new;
         let returns_to_original = current != new && original == new;
         let write = if leaves_original {
-            cost::SSTORE_RESET
+            amsterdam::STORAGE_WRITE
         } else {
-            cost::WARM_ACCESS
+            0
         };
 
         if returns_to_original && original.is_zero() {
@@ -909,9 +917,9 @@ impl Interpreter {
         sstore_refund(
             host,
             load.data,
-            refund::SSTORE_CLEARS,
-            refund::SSTORE_RESET_UNDO,
-            refund::SSTORE_RESET_UNDO,
+            amsterdam::REFUND_STORAGE_CLEAR,
+            amsterdam::REFUND_STORAGE_WRITE,
+            amsterdam::REFUND_STORAGE_WRITE,
         );
         Ok(Control::Advance(1))
     }
@@ -980,12 +988,7 @@ impl Interpreter {
     /// EIP-2929: costo de un acceso a CUENTA (BALANCE/EXTCODESIZE/
     /// EXTCODECOPY/EXTCODEHASH) — distinto del de storage (`(addr, slot)`).
     fn charge_account_access(&mut self, is_cold: bool) -> Result<(), Halt> {
-        let gas_cost = if is_cold {
-            cost::COLD_ACCOUNT_ACCESS
-        } else {
-            cost::WARM_ACCOUNT_ACCESS
-        };
-        self.gas.consume(gas_cost)
+        self.gas.consume(self.costs.account(is_cold))
     }
 
     /// EXTCODECOPY(address, destOffset, offset, length): access cost de la
@@ -995,6 +998,7 @@ impl Interpreter {
         let addr = address_from_word(self.stack.pop()?);
         let code = host.code_by_address(addr);
         self.charge_account_access(code.is_cold)?;
+        self.gas.consume(self.costs.code_read)?;
         let dest = self.stack.pop()?;
         let src_offset = self.stack.pop()?;
         let len = self.stack.pop()?;
@@ -1064,7 +1068,7 @@ impl Interpreter {
         self.charge_account_access(target_account.is_cold)?;
         // (2) surcharge por mover value.
         if moves_value {
-            self.gas.consume(cost::CALL_VALUE)?;
+            self.gas.consume(self.costs.call_value)?;
         }
         // (3) creación de cuenta: SOLO CALL, solo con value, solo si está
         // muerta (EIP-161: inexistente o vacía). Desde Amsterdam es gas de
@@ -1075,15 +1079,12 @@ impl Interpreter {
             self.gas.consume(cost::NEW_ACCOUNT)?;
         }
         // (4) EIP-7702: resolver la delegación es un acceso a cuenta PROPIO,
-        // cobrado ADEMÁS del de `code_address` — 100 fijos + 2500 si la
-        // dirección delegada está fría (revm: `load_account_delegated`). Una
+        // cobrado ADEMÁS del de `code_address`, al precio que le toque a la
+        // dirección delegada (revm: `load_account_delegated`). Una
         // cuenta vacía nunca tiene designator, así que el early-return de revm
         // para `is_empty` no cambia nada acá.
         if let Some(delegated) = host.load_delegated_account(code_address) {
-            self.gas.consume(cost::WARM_ACCOUNT_ACCESS)?;
-            if delegated.is_cold {
-                self.gas.consume(cost::COLD_ACCOUNT_ADDITIONAL)?;
-            }
+            self.charge_account_access(delegated.is_cold)?;
         }
         // (5) las dos ventanas de memoria.
         let (in_offset, in_len) = self.memory_window(in_offset_raw, in_len_raw)?;
@@ -1171,22 +1172,17 @@ impl Interpreter {
         };
 
         let is_amsterdam = self.spec.is_enabled(Spec::Amsterdam);
-        let create_cost = if is_amsterdam {
-            amsterdam::CREATE_ACCESS
-        } else {
-            cost::CREATE
-        };
         let kind = if is_create2 {
             let salt = self.stack.pop()?;
             let hash_cost = len
                 .div_ceil(32)
                 .checked_mul(cost::KECCAK256_WORD)
                 .ok_or(Halt::OutOfGas)?;
-            self.gas.consume(create_cost)?;
+            self.gas.consume(self.costs.create)?;
             self.gas.consume(hash_cost)?;
             CreateKind::Create2 { salt }
         } else {
-            self.gas.consume(create_cost)?;
+            self.gas.consume(self.costs.create)?;
             CreateKind::Create
         };
 
@@ -1261,7 +1257,7 @@ impl Interpreter {
             self.gas.consume(cost::NEW_ACCOUNT)?;
         }
         if load.is_cold {
-            self.gas.consume(cost::SELFDESTRUCT_COLD)?;
+            self.gas.consume(self.costs.selfdestruct_cold)?;
         }
         if creates_account && is_amsterdam {
             self.gas.consume(amsterdam::ACCOUNT_WRITE)?;

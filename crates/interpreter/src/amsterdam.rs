@@ -61,7 +61,10 @@ pub const STATE_AUTH_BASE: u64 = 23 * COST_PER_STATE_BYTE;
 pub const STORAGE_WRITE: u64 = 10_000;
 /// EIP-3529 con los precios de EIP-8038: lo que devuelve vaciar un slot, la
 /// misma proporción (4800 de 5000) de lo que cuesta escribirlo en frío.
-pub const REFUND_STORAGE_CLEAR: u64 = (STORAGE_WRITE + COLD_STORAGE_ACCESS) * 4_800 / 5_000;
+pub const REFUND_STORAGE_CLEAR: i64 =
+    ((STORAGE_WRITE + COLD_STORAGE_ACCESS) * 4_800 / 5_000) as i64;
+/// EIP-8038: el slot volvió al valor con el que arrancó la tx.
+pub const REFUND_STORAGE_WRITE: i64 = STORAGE_WRITE as i64;
 
 /// EIP-7825: tope del gas de **ejecución** de una tx, intrínseco incluido.
 pub const TX_MAX_GAS_LIMIT: u64 = 1 << 24;

@@ -26,10 +26,11 @@ use alloc::vec::Vec;
 
 use repo_b_common::primitives::{Address, Bytes, U256};
 use repo_b_interpreter::context::CallContext;
-use repo_b_interpreter::gas::{Gas, cost};
+use repo_b_interpreter::gas::Gas;
 use repo_b_interpreter::host::{Host, TxEnv as HostTxEnv};
 use repo_b_interpreter::interpreter::Interpreter;
 use repo_b_interpreter::result::InterpreterOutcome;
+use repo_b_interpreter::schedule::AccessCosts;
 use repo_b_interpreter::{StateGas, amsterdam};
 
 use crate::error::{InternalError, VmError};
@@ -154,12 +155,9 @@ fn run_system_call(
     if let Some(delegated) = journal.load_delegated_account(to)
         && is_amsterdam
     {
-        gas.consume(if delegated.is_cold {
-            amsterdam::COLD_ACCOUNT_ACCESS
-        } else {
-            cost::WARM_ACCOUNT_ACCESS
-        })
-        .map_err(|_| internal("una system call sin gas para resolver su delegación"))?;
+        let costs = AccessCosts::for_spec(env.spec);
+        gas.consume(costs.account(delegated.is_cold))
+            .map_err(|_| internal("una system call sin gas para resolver su delegación"))?;
     }
     // EIP-8037: el estado que escribe el protocolo no compite con su gas de
     // ejecución.

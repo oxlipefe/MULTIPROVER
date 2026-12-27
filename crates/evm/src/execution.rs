@@ -29,10 +29,11 @@ use repo_b_common::primitives::{Address, U256};
 use repo_b_common::transaction::{Transaction, TxType};
 use repo_b_interpreter::call::{CreateInputs, CreateKind};
 use repo_b_interpreter::context::CallContext;
-use repo_b_interpreter::gas::{Gas, cost};
+use repo_b_interpreter::gas::Gas;
 use repo_b_interpreter::host::{BlockEnv as HostBlockEnv, CreateTarget, Host, TxEnv as HostTxEnv};
 use repo_b_interpreter::interpreter::Interpreter;
 use repo_b_interpreter::result::{Halt, InterpreterOutcome};
+use repo_b_interpreter::schedule::AccessCosts;
 use repo_b_interpreter::{StateGas, amsterdam};
 
 use crate::error::{ConsensusError, HaltReason, InternalError, VmError};
@@ -441,11 +442,8 @@ fn charge_dispatch(
             .charge(&mut meter.gas, amsterdam::STATE_NEW_ACCOUNT)?;
     }
     if let Some(delegated) = request.to.and_then(|to| journal.load_delegated_account(to)) {
-        meter.gas.consume(if delegated.is_cold {
-            amsterdam::COLD_ACCOUNT_ACCESS
-        } else {
-            cost::WARM_ACCOUNT_ACCESS
-        })?;
+        let costs = AccessCosts::for_spec(request.env.spec);
+        meter.gas.consume(costs.account(delegated.is_cold))?;
     }
     Ok(())
 }

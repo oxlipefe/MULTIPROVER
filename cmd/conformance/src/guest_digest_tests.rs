@@ -163,11 +163,90 @@ fn inheriting_an_excluded_entry_moves_the_digest() {
     assert!(dos.as_ref().is_ok_and(|t| t.contains("suelto")), "{dos:?}");
 }
 
-/// Una forma de heredar que el script no reconoce (la tabla
-/// `[dependencies.x]` con `workspace = true` adentro) no excluye nada: la raíz
-/// entra entera.
+/// Formas válidas de heredar que el script no clasifica: ninguna excluye nada, la
+/// raíz entra entera. Leerlas como "no hereda" dejaría afuera del digest algo que
+/// el guest usa.
 #[test]
 fn an_unknown_inheritance_form_hashes_the_whole_root() {
-    let tabla = format!("{CRATE_A}\n[dependencies.oraculo]\nworkspace = true\n");
-    assert_eq!(heredado("tabla", RAIZ, &[&tabla]), Ok(RAIZ.to_owned()));
+    let formas = [
+        ("tabla", "[dependencies.oraculo]\nworkspace = true\n"),
+        (
+            "tabla-target",
+            "[target.'cfg(unix)'.dependencies.oraculo]\nworkspace = true\n",
+        ),
+        (
+            "clave-citada",
+            "[build-dependencies]\n\"oraculo\".workspace = true\n",
+        ),
+        (
+            "tabla-inline-citada",
+            "[build-dependencies]\n\"oraculo\" = { workspace = true }\n",
+        ),
+        (
+            "tabla-inline-partida",
+            "[build-dependencies]\noraculo = { features = [\n    \"x\",\n], workspace = true }\n",
+        ),
+        (
+            "clave-interna-citada",
+            "[build-dependencies]\noraculo = { \"workspace\" = true }\n",
+        ),
+        (
+            "fin-de-linea-dos",
+            "[build-dependencies]\r\noraculo.workspace = true\r\n",
+        ),
+    ];
+    for (nombre, forma) in formas {
+        let manifiesto = format!("{CRATE_A}\n{forma}");
+        assert_eq!(
+            heredado(nombre, RAIZ, &[&manifiesto]),
+            Ok(RAIZ.to_owned()),
+            "{nombre}"
+        );
+    }
+    // La clave punteada desde la raíz del manifiesto va antes de toda tabla.
+    let punteada = format!("dependencies.oraculo.workspace = true\n{CRATE_A}");
+    assert_eq!(
+        heredado("punteada", RAIZ, &[CRATE_A, &punteada]),
+        Ok(RAIZ.to_owned()),
+        "basta un manifiesto que no se reconoce"
+    );
+}
+
+/// Del lado de la raíz, una entrada de `[workspace.dependencies]` escrita de una
+/// forma que el script no reconoce se hashea aunque nadie la herede.
+#[test]
+fn an_unknown_root_entry_form_is_hashed() {
+    let suelto = r#"suelto = "2.0""#;
+    for (i, forma) in [
+        r#""suelto" = "2.0""#,
+        "suelto = '2.0'",
+        r#"suelto.version = "2.0""#,
+        "suelto = { version = \"2.0\", features = [\n    \"x\",\n] }",
+        r#"suelto = { version = "2.0", metadata = { a = "b" } }"#,
+    ]
+    .iter()
+    .enumerate()
+    {
+        let raiz = RAIZ.replace(suelto, forma);
+        assert_ne!(raiz, RAIZ);
+        let r = heredado(&format!("raiz-{i}"), &raiz, &[CRATE_A]);
+        assert!(
+            r.as_ref().is_ok_and(|t| t.contains(forma)),
+            "{forma}\n{r:?}"
+        );
+        // Lo reconocido se sigue excluyendo: no entró por hashear todo.
+        assert!(r.is_ok_and(|t| !t.contains("oraculo")), "{forma}");
+    }
+}
+
+/// Una cabecera de `[workspace.dependencies]` que el script no reconoce tampoco
+/// excluye nada.
+#[test]
+fn an_unknown_root_header_form_hashes_the_whole_root() {
+    let raiz = RAIZ.replace(
+        "[workspace.dependencies]",
+        "[workspace.\"dependencies\"] # versiones",
+    );
+    assert_ne!(raiz, RAIZ);
+    assert_eq!(heredado("cabecera", &raiz, &[CRATE_A]), Ok(raiz.clone()));
 }

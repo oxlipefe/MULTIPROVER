@@ -624,19 +624,13 @@ mod scope_tests {
         );
     }
 
-    /// Lo que el motor llama Amsterdam es lo que juzgan estos fixtures: el mismo
-    /// tag, y los EIPs que el fork declara ahí (`forks/amsterdam/__init__.py`).
+    /// La revisión de Amsterdam es la del release que corren los dos ejes. Esto fija
+    /// el tag; el commit y los EIPs los contrasta `--eest-blockchain` contra los
+    /// fixtures, que acá no están (ver [`crate::revision`]).
     #[test]
-    fn the_amsterdam_revision_is_the_one_of_the_fixtures() {
-        let revision = repo_b_common::spec::AMSTERDAM_REVISION;
-        assert_eq!(revision.tag, super::PINNED_TAG);
-        assert_eq!(revision.tag, crate::blockchain::eest::PINNED_TAG);
-        assert_eq!(revision.commit.len(), 40);
-        assert_eq!(
-            revision.eips,
-            [
-                2780, 7708, 7778, 7843, 7928, 7954, 7976, 7981, 7997, 8024, 8037, 8038, 8246, 8282
-            ]
-        );
+    fn the_amsterdam_revision_names_the_pinned_release() {
+        let tag = repo_b_common::spec::AMSTERDAM_REVISION.tag;
+        assert_eq!(tag, super::PINNED_TAG);
+        assert_eq!(tag, crate::blockchain::eest::PINNED_TAG);
     }
 }

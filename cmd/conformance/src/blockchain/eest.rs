@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use super::driver::{self, CaseOutcome, FailKind};
 use super::fixture;
 use crate::ratchet::{self, ForkCounts, Kind, Measure};
+use crate::revision::Observed;
 
 /// Los forks en scope: todos los de mainnet desde el Merge, más **Amsterdam** desde
 /// el primer release estable que trae sus fixtures. BPO1 y BPO2 solo cambian el
@@ -102,6 +103,8 @@ pub struct Report {
     /// la lista de accesos van aparte.
     pub accepted_invalid: ForkCounts,
     pub accepted_invalid_access_list: ForkCounts,
+    /// De qué revisión de la especificación salieron los fixtures.
+    pub revision: Observed,
     /// Pasan/fallan por red del caso.
     pub per_fork: crate::eest::ForkTally,
     /// Una línea por caso fallido (ver `eest::write_failures`).
@@ -208,6 +211,7 @@ pub fn run_with(witness: bool) -> Result<Report, String> {
                 continue;
             }
         };
+        report.revision.file(&label, &raw);
         let tests = match fixture::parse_file(&raw) {
             Ok(tests) => tests,
             Err(e) => {
@@ -390,6 +394,7 @@ fn baseline_path() -> PathBuf {
 /// # Errors
 /// El baseline no se puede leer, le falta un campo, o algún conteo difiere.
 pub fn check_ratchet(report: &Report) -> Result<(), String> {
+    report.revision.check()?;
     let (passing, failing) = crate::eest::split_tally(&report.per_fork, report.files_unparsed);
     let gap = |field, observed| Measure {
         field,

@@ -23,6 +23,7 @@ mod level3_known;
 mod oracle;
 mod ratchet;
 mod record;
+mod revision;
 mod runner;
 mod trace_diff;
 mod witness_build;

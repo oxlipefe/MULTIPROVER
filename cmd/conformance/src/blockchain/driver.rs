@@ -1622,20 +1622,7 @@ fn verify_roundtrip(
     )
     .map(|(Rejection::Protocol(failure) | Rejection::Internal(failure))| failure);
     let guest = repo_b_guest::run_block_input(Mode::Full, &vuelto);
-    // A un fork incompleto el guest TIENE que rechazarle todo bloque, y por esa
-    // razón exacta. Es su última regla: que rechace por ella dice que todo lo
-    // demás cerró.
-    let incompleto = repo_b_block::require_complete_fork(args.spec).err();
     match (veredicto, guest) {
-        (None, Err(repo_b_guest::GuestError::Block(e))) if Some(&e) == incompleto.as_ref() => {
-            if let Ok(mut judgement) = super::guest_verdict::JUDGEMENT.lock() {
-                crate::ratchet::bump(&mut judgement.fork_refused, &args.test.network, 1);
-            }
-            Ok(())
-        }
-        (None, Ok(journal)) if incompleto.is_some() => Err(fail(format!(
-            "bloque {number}: el guest aceptó un bloque de un fork incompleto: {journal:?}"
-        ))),
         (None, Ok(journal)) => {
             let debido = journal_esperado(args, root, esperado, completo);
             if journal != debido {
@@ -2970,8 +2957,7 @@ pub(super) mod tests {
     }
 
     /// EIP-8037: el `gasUsed` del header es la mayor de las dos dimensiones. El
-    /// guest rechaza cualquier otra cuenta POR EL GAS, antes de llegar a la regla
-    /// por la que rechaza todo bloque de un fork incompleto.
+    /// guest rechaza cualquier otra cuenta POR EL GAS.
     #[test]
     fn the_guest_rejects_an_amsterdam_block_by_its_two_dimensional_gas() {
         // 12000 + 3000 de la tx, 5 de los PUSH y 12100 del SSTORE.
@@ -2982,14 +2968,10 @@ pub(super) mod tests {
             let input = with_run(&test, |args| guest_input_of(args, &witness));
             repo_b_guest::run_block_input(repo_b_guest::journal::Mode::Full, &input)
         };
-        assert_eq!(
-            verdict(STATE),
-            Err(repo_b_guest::GuestError::Block(
-                BlockError::ForkUnderConstruction {
-                    spec: Spec::Amsterdam
-                }
-            )),
-            "con el gas bien, solo queda el fork incompleto"
+        assert!(
+            verdict(STATE).is_ok(),
+            "con el gas bien no queda nada: {:?}",
+            verdict(STATE)
         );
         for declared in [EXECUTION, EXECUTION + STATE, STATE - 1, STATE + 1] {
             assert_eq!(

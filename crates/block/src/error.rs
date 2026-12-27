@@ -167,9 +167,6 @@ pub enum BlockError {
     /// ninguna. **No dice que el bloque sea inválido**: dice que su validez no se
     /// verificó, y por eso no se acepta.
     BlockAccessListUnverified { declared: B256 },
-    /// Al fork le faltan reglas en este motor: aunque todo lo que se evaluó
-    /// cierre, afirmar que el bloque es válido sería afirmar lo que nadie miró.
-    ForkUnderConstruction { spec: Spec },
     /// EIP-6110: un log del contrato de depósito con un layout que no es el
     /// canónico.
     DepositLayout { reason: &'static str },
@@ -331,10 +328,6 @@ impl fmt::Display for BlockError {
             Self::BlockAccessListHash { declared, computed } => write!(
                 f,
                 "blockAccessListHash declarado {declared}, la lista de accesos del bloque da {computed}"
-            ),
-            Self::ForkUnderConstruction { spec } => write!(
-                f,
-                "al fork {spec:?} le faltan reglas en este motor: sus bloques no se aceptan"
             ),
             Self::DepositLayout { reason } => {
                 write!(f, "layout del DepositEvent: {reason}")

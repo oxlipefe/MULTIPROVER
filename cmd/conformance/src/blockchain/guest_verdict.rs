@@ -153,7 +153,6 @@ pub static JUDGEMENT: Mutex<Judgement> = Mutex::new(Judgement {
     seen: BTreeMap::new(),
     registered: ForkCounts::new(),
     header: ForkCounts::new(),
-    fork_refused: ForkCounts::new(),
 });
 
 /// **Un bloque que el driver rechaza durante la ejecución, el guest también.**
@@ -296,9 +295,6 @@ pub struct Judgement {
     pub registered: ForkCounts,
     /// Los rechazados por su header o su cuerpo.
     pub header: ForkCounts,
-    /// Los que el driver acepta y el guest rechaza solo porque a su fork le faltan
-    /// reglas.
-    pub fork_refused: ForkCounts,
 }
 
 /// Los conteos de un grupo de forks, en la forma del baseline.
@@ -396,13 +392,6 @@ impl Judgement {
                 ));
             }
         }
-        for (fork, count) in &self.fork_refused {
-            if !is_under_construction(fork) && *count > 0 {
-                diffs.push(format!(
-                    "{fork}: el guest rechazó {count} bloques por fork incompleto"
-                ));
-            }
-        }
         ratchet_diff(
             "Paris..BPO2",
             &read_pin(baseline)?,
@@ -426,15 +415,12 @@ impl Judgement {
             .and_then(|v| v.get(fork))
             .ok_or_else(|| format!("el baseline no trae `under_construction.{fork}`"))?;
         ratchet_diff(fork, &read_pin(pinned)?, &self.pin_of(|f| f == fork), diffs);
-        for (field, counts) in [
-            ("registered_mid_execution", &self.registered),
-            ("fork_refused", &self.fork_refused),
-        ] {
-            let want = read_count(pinned, field)?;
-            let got = counts.get(fork).copied().unwrap_or_default();
-            if want != got {
-                diffs.push(format!("{fork}: `{field}`: baseline {want}, medido {got}"));
-            }
+        let want = read_count(pinned, "registered_mid_execution")?;
+        let got = self.registered.get(fork).copied().unwrap_or_default();
+        if want != got {
+            diffs.push(format!(
+                "{fork}: `registered_mid_execution`: baseline {want}, medido {got}"
+            ));
         }
         Ok(())
     }
@@ -474,10 +460,8 @@ impl Judgement {
             if building {
                 eprintln!(
                     "[KNOWN] fork en construcción: {} rechazos son de casos que fallan y el eje \
-                     no registra; el guest rechaza además {} bloques que el driver acepta, solo \
-                     porque nadie verifica su `blockAccessListHash` (EIP-7928)",
-                    seen.saturating_sub(registered),
-                    sum(&self.fork_refused)
+                     no registra",
+                    seen.saturating_sub(registered)
                 );
             }
         }
@@ -779,7 +763,6 @@ mod tests {
             ]),
             registered: forks(osaka, 1),
             header: forks(5, 6),
-            fork_refused: ForkCounts::from([("Amsterdam".to_owned(), 9)]),
         }
     }
 
@@ -791,7 +774,6 @@ mod tests {
                 "guest_mid_execution": {"requests ⇒ atribuido": 4},
                 "guest_header_rejected": 6,
                 "registered_mid_execution": 1,
-                "fork_refused": 9,
             }},
         })
     }
@@ -816,11 +798,7 @@ mod tests {
             assert!(new_verdict.check(&pinned()).is_err(), "{fork}");
             assert_eq!(new_verdict.unattributed(), 1);
             type Field = fn(&mut Judgement) -> &mut ForkCounts;
-            let fields: [Field; 3] = [
-                |j| &mut j.header,
-                |j| &mut j.registered,
-                |j| &mut j.fork_refused,
-            ];
+            let fields: [Field; 2] = [|j| &mut j.header, |j| &mut j.registered];
             for change in fields {
                 let mut moved = judgement(2, 4);
                 crate::ratchet::bump(change(&mut moved), fork, 1);
@@ -868,7 +846,6 @@ mod tests {
             "guest_mid_execution",
             "guest_header_rejected",
             "registered_mid_execution",
-            "fork_refused",
         ] {
             let mut without = pinned();
             if let Some(object) = without["under_construction"]["Amsterdam"].as_object_mut() {

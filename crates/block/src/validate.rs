@@ -493,18 +493,6 @@ fn committed_access_list<'a>(
     Ok(Some((list, declared)))
 }
 
-/// Un fork al que le faltan reglas no se afirma: se ejecuta y se contrasta, y el
-/// bloque no se acepta. Hoy es Amsterdam.
-///
-/// Corre después de todo lo demás: que un bloque llegue acá dice que lo que sí
-/// está implementado cierra.
-pub fn require_complete_fork(spec: Spec) -> Result<(), BlockError> {
-    if spec.is_enabled(Spec::Amsterdam) {
-        return Err(BlockError::ForkUnderConstruction { spec });
-    }
-    Ok(())
-}
-
 /// Lo que produjo la ejecución del bloque, ya reducido a lo que el header
 /// compromete.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1466,18 +1454,11 @@ mod tests {
     }
 
     #[test]
-    fn only_amsterdam_has_an_access_list_and_is_still_incomplete() {
+    fn before_amsterdam_there_is_nothing_to_check() {
         for spec in [Spec::Paris, Spec::Prague, Spec::Osaka, Spec::Bpo2] {
             for rule in ACCESS_LIST_RULES {
                 assert_eq!(rule(&genesis_of(spec), None, spec), Ok(()), "{spec:?}");
             }
-            assert_eq!(require_complete_fork(spec), Ok(()), "{spec:?}");
         }
-        assert_eq!(
-            require_complete_fork(Spec::Amsterdam),
-            Err(BlockError::ForkUnderConstruction {
-                spec: Spec::Amsterdam
-            })
-        );
     }
 }

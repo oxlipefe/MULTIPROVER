@@ -898,7 +898,7 @@ fn every_header_field_is_bound() {
 const EXPECTED_FREE_HEADER_FIELDS: [&str; 3] = ["gasLimit", "extraData", "mixHash"];
 
 // ---------------------------------------------------------------------------
-// Amsterdam: la lista de accesos y el fork incompleto.
+// Amsterdam: la lista de accesos.
 // ---------------------------------------------------------------------------
 
 /// El slot del bloque de Amsterdam de estos tests.
@@ -1041,21 +1041,18 @@ fn an_amsterdam_block_is_refused_when_its_access_list_is_not_the_one_built() {
     }
 }
 
-/// Con la lista correcta tampoco hay journal: al fork le faltan reglas, y el guest
-/// lo dice con ese error.
+/// La recíproca: con el hash de la lista que construye, el bloque se acepta y el
+/// journal lo nombra.
 #[test]
-fn an_amsterdam_block_that_checks_out_is_still_refused() {
+fn an_amsterdam_block_with_the_list_that_was_built_is_accepted() {
     let bueno = de_amsterdam(lista_del_guest());
-    assert_eq!(
-        correr(&bueno),
-        Err(GuestError::Block(BlockError::ForkUnderConstruction {
-            spec: Spec::Amsterdam
-        }))
-    );
-    // Por el camino de bytes del zkVM: sin journal, no hay prueba.
-    let mut buf = vec![Mode::Full.as_byte()];
-    buf.extend_from_slice(&repo_b_guest::codec::encode_block_input(&bueno));
-    assert!(run_bytes(&buf).is_err());
+    let Ok(journal) = correr(&bueno) else {
+        panic!("el bloque es válido: {:?}", correr(&bueno));
+    };
+    let header = partes(&bueno).header;
+    assert_eq!(journal.fork, Some(Spec::Amsterdam));
+    assert_eq!(journal.block_hash, header.hash());
+    assert_eq!(journal.post_state_root, header.state_root);
 }
 
 /// La regla corre última: un bloque de Amsterdam que además viola otra se

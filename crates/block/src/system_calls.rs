@@ -12,7 +12,8 @@
 //!   completion"*, pero la especificación ejecutable no lo enforcea, y el
 //!   veredicto que manda es el de la especificación ejecutable.
 //! - **Cierre, *checked*** (`process_checked_system_transaction`): EIP-7002 y
-//!   EIP-7251 desde Prague, sin calldata, **después** de las withdrawals. Dos
+//!   EIP-7251 desde Prague, y los dos de EIP-8282 desde Amsterdam, sin calldata,
+//!   **después** de las withdrawals. Dos
 //!   cosas invalidan el bloque, en este orden:
 //!   1. que el predeploy **no tenga código** en el estado del bloque a esa
 //!      altura (una tx anterior del mismo bloque puede haberlo desplegado). Una
@@ -22,7 +23,7 @@
 //!      MUST be marked invalid"*;
 //!   2. que la llamada no termine en éxito (revert, halt, OOG).
 //!
-//!   Su output es el dato de los requests de tipo 1 y 2 de EIP-7685.
+//!   Su output es el dato de los requests de EIP-7685, menos los depósitos.
 //!
 //! El chequeo de código vive acá y no en el motor porque el seam `Vm` fija que
 //! una system call a una cuenta sin código es un éxito no-op: el resultado de
@@ -37,6 +38,7 @@ use repo_b_evm::{ExecutionResult, OwnVm, Vm, VmError};
 
 use crate::error::{BlockError, HeaderField};
 use crate::header::Header;
+use crate::requests::request_sources;
 
 /// Lo que la política le pide al motor además del seam `Vm`, que está
 /// vendoreado y no se redefine.
@@ -90,7 +92,6 @@ pub struct SystemCalls {
 /// fork es inalcanzable.
 pub fn system_calls(header: &Header, spec: Spec) -> Result<SystemCalls, BlockError> {
     let mut opening = Vec::new();
-    let mut closing = Vec::new();
     if spec.is_enabled(Spec::Cancun) {
         let beacon_root = header
             .parent_beacon_block_root
@@ -110,17 +111,14 @@ pub fn system_calls(header: &Header, spec: Spec) -> Result<SystemCalls, BlockErr
             calldata: Bytes::copy_from_slice(header.parent_hash.as_slice()),
             check: Check::Unchecked,
         });
-        for address in [
-            repo_b_evm::WITHDRAWAL_REQUESTS_ADDRESS,
-            repo_b_evm::CONSOLIDATION_REQUESTS_ADDRESS,
-        ] {
-            closing.push(SystemCall {
-                address,
-                calldata: Bytes::new(),
-                check: Check::Checked,
-            });
-        }
     }
+    let closing = request_sources(spec)
+        .map(|source| SystemCall {
+            address: source.address,
+            calldata: Bytes::new(),
+            check: Check::Checked,
+        })
+        .collect();
     Ok(SystemCalls { opening, closing })
 }
 
@@ -185,6 +183,7 @@ pub fn run_system_calls<V: SystemCallHost + ?Sized>(
 #[cfg(test)]
 mod tests {
     use alloc::vec;
+    use alloc::vec::Vec;
 
     use super::{Check, SystemCall, system_calls};
     use crate::error::{BlockError, HeaderField};
@@ -224,7 +223,7 @@ mod tests {
         };
         assert_eq!(cancun.opening, vec![beacon.clone()]);
         assert!(cancun.closing.is_empty());
-        for spec in [Spec::Prague, Spec::Osaka] {
+        for spec in [Spec::Prague, Spec::Osaka, Spec::Bpo2] {
             let Ok(calls) = system_calls(&h, spec) else {
                 panic!("un header de {spec:?} con su raíz");
             };
@@ -250,6 +249,30 @@ mod tests {
                 "{spec:?}"
             );
         }
+        let Ok(amsterdam) = system_calls(&h, Spec::Amsterdam) else {
+            panic!("un header de Amsterdam con su raíz");
+        };
+        assert_eq!(amsterdam.opening.len(), 2);
+        let addresses: Vec<_> = amsterdam
+            .closing
+            .iter()
+            .map(|call| alloc::format!("{:?}", call.address))
+            .collect();
+        assert_eq!(
+            addresses,
+            [
+                "0x00000961ef480eb55e80d19ad83579a64c007002",
+                "0x0000bbddc7ce488642fb579f8b00f3a590007251",
+                "0x0000bff46984e3725691fa540a8c7589300d8282",
+                "0x000064d678505ad48f8ccb093bc65613800e8282",
+            ]
+        );
+        assert!(
+            amsterdam
+                .closing
+                .iter()
+                .all(|call| call.check == Check::Checked && call.calldata.is_empty())
+        );
     }
 
     #[test]

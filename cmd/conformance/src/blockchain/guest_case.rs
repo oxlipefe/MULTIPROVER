@@ -11,19 +11,27 @@
 //! - cada campo del header, alterado, hace fallar el bloque o cambia el hash;
 //! - **todo** byte del input, invertido, da un error o un journal distinto.
 
-use alloy_primitives::Bloom;
+use std::collections::BTreeMap;
+
 use alloy_rlp::Encodable;
-use repo_b_common::primitives::{Address, B256, Bytes, U256};
+use repo_b_common::primitives::{Address, B256, Bytes, U256, keccak256};
 use repo_b_common::spec::Spec;
+use repo_b_common::transaction::Transaction;
 use repo_b_common::withdrawal::Withdrawal;
+use repo_b_common::witness::ExecutionWitness;
+use repo_b_guest::block::requests::request_sources;
 use repo_b_guest::block::roots::{block_logs_bloom, receipts_root};
 use repo_b_guest::block::{BlockError, Check, HeaderField, SystemCall, decode_block, encode_block};
 use repo_b_guest::codec::{BlockInput, decode_block_input};
 use repo_b_guest::journal::{Journal, Mode, fork_from_id};
 use repo_b_guest::signature::{Signature, SignedTransaction, decode_2718};
 use repo_b_guest::{GuestError, Header, check_block, run_block, run_block_input, run_bytes};
+use repo_b_witness::{AccessLog, WitnessState};
 
 use super::dump::{CASE_INPUT, CASE_JOURNAL};
+use crate::fixture::FixtureAccount;
+use crate::runner::compute_state_root;
+use crate::witness_build::{ShapeChanges, build_with};
 
 fn fixture(name: &str) -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -896,37 +904,105 @@ const EXPECTED_FREE_HEADER_FIELDS: [&str; 3] = ["gasLimit", "extraData", "mixHas
 /// El slot del bloque de Amsterdam de estos tests.
 const SLOT: u64 = 0x00c0_ffee;
 
-/// El bloque del caso declarado de Amsterdam, con los dos campos que ese header
-/// exige: el primer bloque del fork, sobre su padre de Osaka. Sus receipts son los
-/// que el fork produce (las transferencias dejan logs) y el resto queda igual, así que **lo único** que lo separa de un bloque aceptado es su lista de
-/// accesos.
-fn de_amsterdam(lista: B256) -> BlockInput {
-    let con = |receipts: Option<(B256, Bloom)>| BlockInput {
-        fork: Spec::Amsterdam,
-        ..con_header(|h| {
-            h.block_access_list_hash = Some(lista);
-            h.slot_number = Some(SLOT);
-            if let Some((root, bloom)) = receipts {
-                h.receipts_root = root;
-                h.logs_bloom = bloom;
-            }
-        })
+/// Un predeploy que no hace nada y termina en éxito: `STOP`.
+const PREDEPLOY: &[u8] = &[0x00];
+
+/// El pre-state de un bloque de Amsterdam con las txs del caso: los remitentes
+/// con fondos y el nonce que firman, y los cuatro predeploys que el cierre llama.
+/// El estado congelado no sirve: es de Osaka y no tiene los dos de builders.
+fn pre_de_amsterdam(senders: &[Transaction]) -> BTreeMap<Address, FixtureAccount> {
+    let cuenta = |balance: u64, nonce: u64, code: &'static [u8]| FixtureAccount {
+        balance: U256::from(balance),
+        nonce,
+        code: Bytes::from_static(code),
+        storage: BTreeMap::new(),
     };
-    con(Some(receipts_de(&con(None))))
+    let mut pre: BTreeMap<_, _> = request_sources(Spec::Amsterdam)
+        .map(|source| (source.address, cuenta(0, 1, PREDEPLOY)))
+        .collect();
+    for tx in senders {
+        pre.entry(tx.sender)
+            .or_insert_with(|| cuenta(u64::MAX, tx.nonce, &[]));
+    }
+    pre
 }
 
-/// El `receiptsRoot` y el bloom de lo que el bloque ejecuta.
-fn receipts_de(input: &BlockInput) -> (B256, Bloom) {
-    let resultado = check_block(input).and_then(|checked| {
-        let calls = checked.system_calls()?;
-        let salida = run_block(&checked.lifecycle(&input.witness, &calls)?)?;
-        let types: Vec<_> = checked.txs.iter().map(|t| t.payload().tx_type).collect();
-        let root = receipts_root(&types, &salida.receipts).map_err(GuestError::Block)?;
-        Ok((root, block_logs_bloom(&salida.receipts)))
-    });
-    match resultado {
-        Ok(receipts) => receipts,
+/// Un bloque de Amsterdam con las txs del caso, sobre un pre-state propio y con
+/// los dos campos que ese header exige. Lo que el header declara de la ejecución
+/// es lo que el bloque produce, así que **lo único** que lo separa de un bloque
+/// aceptado es su lista de accesos.
+fn de_amsterdam(lista: B256) -> BlockInput {
+    match armar_de_amsterdam(lista) {
+        Ok(input) => input,
         Err(e) => panic!("el bloque tiene que ejecutar: {e:?}"),
+    }
+}
+
+fn armar_de_amsterdam(lista: B256) -> Result<BlockInput, GuestError> {
+    let congelado = check_block(&input())?;
+    let mut txs = Vec::new();
+    for tx in &congelado.txs {
+        let tx = tx
+            .recover(congelado.chain_id)
+            .map_err(|e| GuestError::Signature(e.0.to_string()))?;
+        txs.push(tx);
+    }
+    let pre = pre_de_amsterdam(&txs);
+    let log = AccessLog {
+        accounts: pre
+            .keys()
+            .copied()
+            .chain(txs.iter().filter_map(|tx| tx.to))
+            .chain([
+                congelado.header.beneficiary,
+                repo_b_evm::BEACON_ROOTS_ADDRESS,
+                repo_b_evm::HISTORY_STORAGE_ADDRESS,
+            ])
+            // El armador mira qué se tocó, no qué se leyó ahí.
+            .map(|address| (address, None))
+            .collect(),
+        code: BTreeMap::from([(keccak256(PREDEPLOY), Bytes::from_static(PREDEPLOY))]),
+        ..AccessLog::default()
+    };
+    let padre = Header {
+        state_root: compute_state_root(&pre),
+        ..congelado.parent.clone()
+    };
+    let witness = ExecutionWitness {
+        headers: vec![padre.rlp().into()],
+        keys: Vec::new(),
+        ..build_with(&pre, &log, &ShapeChanges::default())
+    };
+
+    let mut p = partes(&input());
+    p.header.parent_hash = padre.hash();
+    p.header.block_access_list_hash = Some(lista);
+    p.header.slot_number = Some(SLOT);
+    let base = BlockInput {
+        fork: Spec::Amsterdam,
+        witness,
+        ..input()
+    };
+    let abierto = con_partes(&base, &p);
+
+    let checked = check_block(&abierto)?;
+    let calls = checked.system_calls()?;
+    let salida = run_block(&checked.lifecycle(&abierto.witness, &calls)?)?;
+    let types: Vec<_> = txs.iter().map(|tx| tx.tx_type).collect();
+    p.header.state_root = WitnessState::new(&abierto.witness, padre.state_root)
+        .post_state_root(&salida.changes)
+        .map_err(|e| GuestError::Witness(e.to_string()))?;
+    p.header.gas_used = salida.gas_used;
+    p.header.receipts_root = receipts_root(&types, &salida.receipts).map_err(GuestError::Block)?;
+    p.header.logs_bloom = block_logs_bloom(&salida.receipts);
+    Ok(con_partes(&base, &p))
+}
+
+/// `base` con el bloque rearmado desde estas partes. El resto queda igual.
+fn con_partes(base: &BlockInput, partes: &Partes) -> BlockInput {
+    BlockInput {
+        block: encode_block(&partes.header, &partes.txs, partes.withdrawals.as_deref()).into(),
+        ..base.clone()
     }
 }
 
@@ -959,12 +1035,10 @@ fn an_amsterdam_block_is_refused_because_its_access_list_is_unverified() {
 /// rechaza por esa otra, que es lo que un cliente diría de él.
 #[test]
 fn an_amsterdam_block_with_another_defect_is_refused_by_that_defect() {
-    let mut p = partes(&de_amsterdam(B256::ZERO));
+    let base = de_amsterdam(B256::ZERO);
+    let mut p = partes(&base);
     p.header.state_root.0[0] ^= 1;
-    let roto = BlockInput {
-        fork: Spec::Amsterdam,
-        ..armar(&p)
-    };
+    let roto = con_partes(&base, &p);
     assert!(matches!(rechazo(&roto), BlockError::StateRoot { .. }));
 }
 
@@ -980,12 +1054,10 @@ fn the_guest_enforces_the_amsterdam_header_fields() {
         (HeaderField::SlotNumber, |h| h.slot_number = None),
     ];
     for (field, quitar) in faltantes {
-        let mut p = partes(&de_amsterdam(B256::ZERO));
+        let base = de_amsterdam(B256::ZERO);
+        let mut p = partes(&base);
         quitar(&mut p.header);
-        let input = BlockInput {
-            fork: Spec::Amsterdam,
-            ..armar(&p)
-        };
+        let input = con_partes(&base, &p);
         assert_eq!(
             rechazo(&input),
             BlockError::MissingField {

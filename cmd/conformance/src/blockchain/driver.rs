@@ -1241,7 +1241,7 @@ fn execute_block(
         vm.settle_withdrawals_in_block()
             .map_err(|e| Rejection::from_vm(&e, None, "acreditando las withdrawals"))?;
         let (requests_hash, outputs) =
-            block_requests_hash(&mut vm, &receipts, &calls.closing, header, shape)?;
+            block_requests_hash(&mut vm, &receipts, &calls.closing, header, spec, shape)?;
         closing_outputs = outputs;
         // Post-Prague el campo es parte del header: un bloque sin él es
         // inválido, no un bloque sin requests.
@@ -1576,11 +1576,7 @@ fn verify_roundtrip(
 fn congelar_caso(args: &RunBlock<'_>, bytes: &[u8], journal: &Journal) {
     let opening = usize::from(args.spec.is_enabled(Spec::Cancun))
         .saturating_add(usize::from(args.spec.is_enabled(Spec::Prague)));
-    let closing = if args.spec.is_enabled(Spec::Prague) {
-        2
-    } else {
-        0
-    };
+    let closing = block_requests::request_sources(args.spec).count();
     let txs = args.block.transactions.len();
     if !crate::blockchain::dump::califica(txs, closing, opening) {
         return;
@@ -1642,10 +1638,10 @@ pub static WITNESS_CHAIN_MAX: AtomicU64 = AtomicU64::new(0);
 pub static WITNESS_HEADERS: AtomicU64 = AtomicU64::new(0);
 pub static WITNESS_HEADER_BYTES: AtomicU64 = AtomicU64::new(0);
 
-/// EIP-7685: dispara las dos system calls de cierre de bloque y devuelve el
-/// commitment de los tres tipos de request.
+/// EIP-7685: dispara las system calls de cierre de bloque y devuelve el
+/// commitment de todos los tipos de request.
 ///
-/// A diferencia de 4788 y 2935, estas dos son **checked**: un predeploy sin
+/// A diferencia de 4788 y 2935, estas son **checked**: un predeploy sin
 /// código, o un revert, un halt o un OOG de la llamada, invalida el bloque
 /// (`execution-specs`: `process_checked_system_transaction`). El corpus SÍ lo
 /// ejercita: los vectores de `SYSTEM_CONTRACT_CALL_FAILED` del set son de 7002
@@ -1656,33 +1652,30 @@ fn block_requests_hash(
     receipts: &[Receipt],
     closing: &[repo_b_block::SystemCall],
     header: &BlockHeader,
+    spec: Spec,
     shape: &'static str,
 ) -> Result<(B256, Vec<Bytes>), Rejection> {
     let outputs = repo_b_block::run_system_calls(vm, closing)
         .map_err(|e| system_call_rejection(e, header, shape))?;
-    let [withdrawal, consolidation] = outputs.as_slice() else {
-        return Err(Rejection::Internal(Failure::new(
-            FailKind::SystemCall,
-            shape,
-            format!(
-                "bloque {}: un bloque de Prague sin las dos system calls de cierre",
-                header.fields.number
-            ),
-        )));
-    };
     // El layout del evento de depósito es consenso: un log mal formado del
     // contrato de depósito invalida el bloque, no se saltea.
-    let collected =
-        block_requests::collect_requests(receipts, withdrawal, consolidation).map_err(|e| {
-            Rejection::Protocol(
-                Failure::new(
-                    FailKind::DepositLayout,
-                    shape,
-                    format!("bloque {}: {e}", header.fields.number),
-                )
-                .judged_by(GuestRule::Exact(repo_b_guest::GuestError::Block(e))),
+    let collected = block_requests::collect_requests(receipts, &outputs, spec).map_err(|e| {
+        if matches!(e, BlockError::RequestSources { .. }) {
+            return Rejection::Internal(Failure::new(
+                FailKind::SystemCall,
+                shape,
+                format!("bloque {}: {e}", header.fields.number),
+            ));
+        }
+        Rejection::Protocol(
+            Failure::new(
+                FailKind::DepositLayout,
+                shape,
+                format!("bloque {}: {e}", header.fields.number),
             )
-        })?;
+            .judged_by(GuestRule::Exact(repo_b_guest::GuestError::Block(e))),
+        )
+    })?;
     Ok((block_requests::requests_hash(&collected), outputs))
 }
 

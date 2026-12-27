@@ -19,12 +19,18 @@ cargo install --locked kani-verifier --version 0.69.0 && cargo kani setup
 bash scripts/verify-kani.sh
 ```
 
-The script refuses to run with any other Kani version, runs one harness per
-invocation with a timeout, and exits non-zero if any proof fails.
+The script refuses to run with any other Kani version, refuses to run if its
+harness list and the `#[kani::proof]` functions in the code differ, runs one
+harness per invocation with a timeout, and exits non-zero if any proof fails
+or if any `kani::cover!` is not satisfied. The covers make non-vacuity
+mechanical: each one names a case (an expansion that grows and charges, one
+that spends exactly all the gas, one that fails) that the solver must show
+is reachable under the proof's assumptions.
 
 Every proof below was checked against at least one deliberate mutation of the
 engine code (for example, the memory divisor `512 → 511`, the EIP-150 divisor
-`64 → 63`, charging gas after resizing memory) and fails under it. A proof
+`64 → 63`, charging gas after resizing memory, failing with out-of-gas when
+the gas is exactly enough) and fails under it. A proof
 that no mutation can break proves nothing.
 
 ## What is proven
@@ -37,7 +43,7 @@ Interpreter crate, `crates/interpreter/src/{memory,gas}.rs`.
 | Unrepresentable memory cost | The cost is unrepresentable exactly when `w ≥ 2³²`, and then the true cost is at least `2⁵⁵ + 3·2³²`. | All `u64` word counts. |
 | Representable costs are prefix-closed | `w₁ ≤ w₂` and a representable `cost(w₂)` imply a representable `cost(w₁)`. | All pairs of `u64` word counts. |
 | Memory cost is monotone | `w₁ ≤ w₂` with both costs representable implies `cost(w₁) ≤ cost(w₂)`. | **Bounded:** `w₂ < 2¹⁸`, which covers every memory affordable with less than 135,004,160 gas. See below. |
-| `Memory::expand` charges the exact delta | A growing expansion charges exactly `cost(new) − cost(current)`; a non-growing one charges nothing; on error neither gas nor memory size changes; a zero-length range touches nothing. | **Bounded:** gas limit ≤ 12, so any successful expansion ends at ≤ 4 words; the current size is any 0–4 words. Offset and length are any `u64`. |
+| `Memory::expand` matches its specification | It succeeds exactly when the specification (written independently, in 128-bit arithmetic) says so. On success it charges exactly `cost(new) − cost(current)` (nothing when the memory does not grow or the range is empty) and leaves exactly the needed size. It fails exactly when `offset + len` overflows, the cost is unrepresentable, or the delta exceeds the gas available before the call — and then neither gas nor memory size changes. | **Bounded:** gas limit ≤ 12, so any successful expansion ends at ≤ 4 words; the current size is any 0–4 words. Offset and length are any `u64`. At this size `⌊w²/512⌋ = 0`: this proof checks the linear term and the accounting, and the quadratic term is covered only by the exactness proof above (raising the bound to 23 words, the first with a non-zero quadratic term, ran 15 minutes and 8 GB without a verdict). |
 | `Gas::consume` is atomic | On error, remaining gas is unchanged; on success it decreases by exactly the amount, and success happens iff the amount fits. | All `u64` states and amounts. |
 | `remaining ≤ limit` | Holds after every step of any sequence of `consume`, `consume_all` and `restore`. | **Bounded:** sequences of up to 8 operations, operands any `u64`. |
 | EIP-150 forwarding | `max_forwardable(r) ≤ r` and `r − max_forwardable(r) = ⌊r/64⌋`. | All `u64`. |
@@ -58,13 +64,25 @@ The memory-cost function reports "unrepresentable" (and the engine halts with
 out-of-gas) from `w = 2³²` words on, where the true cost is
 `2⁵⁵ + 3·2³²` gas — far below `u64::MAX`. So "unrepresentable ⇒ unaffordable"
 holds only while no frame can hold that much gas. From Osaka on, EIP-7825
-caps a transaction at `2²⁴` gas, and system calls run with 30 M, so the
-assumption holds there. For earlier forks the engine does not bound a
-transaction's gas below the block gas limit (a `u64`); the regime needs
-`> 3.6·10¹⁶` gas and a 128 GiB memory, so it is unreachable on any real chain,
-but it is an assumption, not a proven fact. `revm` saturates the cost instead of
-rejecting it, so in that regime the two engines would disagree. A dedicated harness pins the
-counterexample to the stronger claim.
+caps a transaction at `2²⁴` gas, and system calls run with 30 M, so the case
+is unreachable there. For earlier forks the engine has no such cap in code: a
+transaction's gas is bounded only by the block gas limit (a `u64`).
+
+What the other engines do at that boundary:
+
+- **go-ethereum** cuts at the same place:
+  [`memoryGasCost`](https://github.com/ethereum/go-ethereum/blob/7d452b5f542cfa4a874a0126dfae6d3bdf3fc94e/core/vm/gas_table.go#L29-L56)
+  returns `ErrGasUintOverflow` once the size exceeds `0xFFFFFFFF` words, and
+  the frame fails, as it does here.
+- **`revm`** saturates the cost to a finite value (about `2⁵⁵`), and with
+  enough gas would then try to allocate about 128 GiB of memory.
+
+So no engine completes such an execution, it needs more than `3.6·10¹⁶` gas,
+and we know of no official fixture that exercises it. It stays a documented limit, not a
+proven fact. The harness `total_cost_none_does_not_imply_cost_above_u64_max`
+pins the counterexample to the stronger claim with positive statements (a
+concrete witness plus a satisfied cover), not with an expected panic, so an
+unrelated panic cannot make it pass.
 
 ## What this does not guarantee
 

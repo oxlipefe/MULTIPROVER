@@ -1,7 +1,9 @@
 {
-  "_comment": "Trinquete: el piso de casos EEST pasando. Subirlo es un acto EXPLÍCITO y commiteado. Release tests@v21.0.3 (ethereum/execution-specs, estable, 2026-11-20). Scope Paris..Osaka: 33 474 (Paris 3 889 + Shanghai 4 088 + Cancun 11 578 + Prague 13 919) + 14 664 (Osaka) = 48 138; pasan los 48 138. Contra tests@v20.0.2 (47 016) el scope sube +1 122 y la auditoría por id lo explica caso por caso: 7 408 ids salen y 8 530 entran, ninguno cambia de fork. Lo que sale es reorganización upstream: el colapso de cadenas de llamadas de stCallCodes/stCallDelegateCodes* en test_call_chain.py (las 27 combinaciones CALL/CALLCODE/DELEGATECALL), los casos simples de ECRECOVER plegados en frontier/precompiles/test_ecrecover.py, la parametrización de base fee que eip4844_blobs dejó de duplicar, y test_gas_cost(_berlin) de stEIP150singleCodeGasPrices reemplazados por los chequeos de gas de frontier/opcodes y stTransactionTest/test_opcodes_transaction_init. Lo que entra además es cobertura nueva (eip161 +312, eip6780 +225, eip2929 +136, mpt +55, entre otros).",
-  "in_scope": 48138,
-  "passing": 48138,
+  "_comment": "Trinquete: el piso de casos EEST pasando. Subirlo es un acto EXPLÍCITO y commiteado. Release tests@v21.0.3. Scope Paris..Amsterdam: 33 474 (Paris..Prague) + 14 664 (Osaka) + 16 907 (Amsterdam) = 65 045. Paris..Osaka pasa entero (48 138/48 138). Amsterdam es RED medido, sin implementar ningún EIP del fork: pasan 1 815 de 16 907 y fallan 15 092. Las fallas, por causa: 8 254 txs rechazadas por el tope de 2^24 de EIP-7825, que en Amsterdam pasa a 2^32-1 con el reservorio de gas de estado de EIP-8037 (los fixtures de Amsterdam usan 120 M de gas por tx y este rechazo tapa todo lo demás de esos casos); 5 418 + 244 de state root y 78 de logs por el schedule de gas y las reglas nuevas (2780, 7976, 7981, 8037, 8038, 7708, 7954); 782 txs válidas rechazadas por gas intrínseco; y 274 `accepted_invalid_tx` (192 INTRINSIC_GAS_TOO_LOW + 82 INTRINSIC_GAS_BELOW_FLOOR_GAS_COST), la dirección peligrosa. El piso no puede bajar.",
+  "accepted_invalid_tx_amsterdam": 274,
+  "in_scope": 65045,
+  "passing": 49953,
+  "passing_amsterdam": 1815,
   "passing_osaka": 14664,
   "passing_paris_prague": 33474,
   "sha256": "46bd48fb71a23da084218fe856fe442ab0c8d00c85c1c1aead0d2a965804fd24",

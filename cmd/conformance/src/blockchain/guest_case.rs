@@ -11,15 +11,17 @@
 //! - cada campo del header, alterado, hace fallar el bloque o cambia el hash;
 //! - **todo** byte del input, invertido, da un error o un journal distinto.
 
+use alloy_primitives::Bloom;
 use alloy_rlp::Encodable;
 use repo_b_common::primitives::{Address, B256, Bytes, U256};
 use repo_b_common::spec::Spec;
 use repo_b_common::withdrawal::Withdrawal;
+use repo_b_guest::block::roots::{block_logs_bloom, receipts_root};
 use repo_b_guest::block::{BlockError, Check, HeaderField, SystemCall, decode_block, encode_block};
 use repo_b_guest::codec::{BlockInput, decode_block_input};
 use repo_b_guest::journal::{Journal, Mode, fork_from_id};
 use repo_b_guest::signature::{Signature, SignedTransaction, decode_2718};
-use repo_b_guest::{GuestError, Header, check_block, run_block_input, run_bytes};
+use repo_b_guest::{GuestError, Header, check_block, run_block, run_block_input, run_bytes};
 
 use super::dump::{CASE_INPUT, CASE_JOURNAL};
 
@@ -895,16 +897,36 @@ const EXPECTED_FREE_HEADER_FIELDS: [&str; 3] = ["gasLimit", "extraData", "mixHas
 const SLOT: u64 = 0x00c0_ffee;
 
 /// El bloque del caso declarado de Amsterdam, con los dos campos que ese header
-/// exige: el primer bloque del fork, sobre su padre de Osaka. El resto queda
-/// igual, así que **lo único** que lo separa de un bloque aceptado es su lista de
+/// exige: el primer bloque del fork, sobre su padre de Osaka. Sus receipts son los
+/// que el fork produce (las transferencias dejan logs) y el resto queda igual, así que **lo único** que lo separa de un bloque aceptado es su lista de
 /// accesos.
 fn de_amsterdam(lista: B256) -> BlockInput {
-    BlockInput {
+    let con = |receipts: Option<(B256, Bloom)>| BlockInput {
         fork: Spec::Amsterdam,
         ..con_header(|h| {
             h.block_access_list_hash = Some(lista);
             h.slot_number = Some(SLOT);
+            if let Some((root, bloom)) = receipts {
+                h.receipts_root = root;
+                h.logs_bloom = bloom;
+            }
         })
+    };
+    con(Some(receipts_de(&con(None))))
+}
+
+/// El `receiptsRoot` y el bloom de lo que el bloque ejecuta.
+fn receipts_de(input: &BlockInput) -> (B256, Bloom) {
+    let resultado = check_block(input).and_then(|checked| {
+        let calls = checked.system_calls()?;
+        let salida = run_block(&checked.lifecycle(&input.witness, &calls)?)?;
+        let types: Vec<_> = checked.txs.iter().map(|t| t.payload().tx_type).collect();
+        let root = receipts_root(&types, &salida.receipts).map_err(GuestError::Block)?;
+        Ok((root, block_logs_bloom(&salida.receipts)))
+    });
+    match resultado {
+        Ok(receipts) => receipts,
+        Err(e) => panic!("el bloque tiene que ejecutar: {e:?}"),
     }
 }
 

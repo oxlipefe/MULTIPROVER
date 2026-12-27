@@ -36,10 +36,17 @@ use repo_b_interpreter::host::{
 use crate::error::{InternalError, StateError, VmError};
 use crate::result::StateChanges;
 use crate::state::State;
-use crate::types::{BlockEnv, Spec};
+use crate::types::{BlockEnv, SYSTEM_ADDRESS, Spec};
 
 /// EIP-3529: el refund liquidable es a lo sumo `gas_used / REFUND_QUOTIENT`.
 pub const REFUND_QUOTIENT: u64 = 5;
+
+/// EIP-7708: `keccak256("Transfer(address,address,uint256)")`, el primer topic
+/// del log que deja cada movimiento de ETH.
+pub const TRANSFER_TOPIC: B256 = B256::new([
+    0xdd, 0xf2, 0x52, 0xad, 0x1b, 0xe2, 0xc8, 0x9b, 0x69, 0xc2, 0xb0, 0x68, 0xfc, 0x37, 0x8d, 0xaa,
+    0x95, 0x2b, 0xa7, 0xf1, 0x63, 0xc4, 0xa1, 0x16, 0x28, 0xf5, 0x5a, 0x4d, 0xf5, 0x23, 0xb3, 0xef,
+]);
 
 /// Por qué un movimiento de balance no se pudo hacer. **No es un halt**: una
 /// call sin fondos pushea 0 al caller y le devuelve el gas reenviado
@@ -383,6 +390,9 @@ impl<'a> Journal<'a> {
     ///   implícito: leer el balance mete la cuenta en el overlay, y el diff
     ///   solo emite lo que DIFIERE del `State`, así que un touch de cero no
     ///   crea una cuenta vacía (EIP-161).
+    ///
+    /// Desde Amsterdam (EIP-7708), mover algo a otra cuenta deja un log. Es
+    /// journaled como cualquier otro: si el frame falla, se va con el value.
     pub fn transfer(
         &mut self,
         from: Address,
@@ -409,6 +419,12 @@ impl<'a> Journal<'a> {
             .ok_or(TransferError::BalanceOverflow)?;
         self.set_balance(from, from_balance, from_next);
         self.set_balance(to, to_balance, to_next);
+        if self
+            .spec
+            .is_some_and(|spec| spec.is_enabled(Spec::Amsterdam))
+        {
+            self.push_log(transfer_log(from, to, amount));
+        }
         Ok(())
     }
 
@@ -1094,6 +1110,20 @@ impl Host for Journal<'_> {
             },
             is_cold,
         }
+    }
+}
+
+/// EIP-7708: el log de un movimiento de ETH. Lo emite la dirección de sistema,
+/// así que ningún contrato puede falsificarlo.
+fn transfer_log(from: Address, to: Address, amount: U256) -> Log {
+    Log {
+        address: SYSTEM_ADDRESS,
+        topics: alloc::vec![
+            TRANSFER_TOPIC,
+            B256::left_padding_from(from.as_slice()),
+            B256::left_padding_from(to.as_slice()),
+        ],
+        data: Bytes::copy_from_slice(&amount.to_be_bytes::<32>()),
     }
 }
 

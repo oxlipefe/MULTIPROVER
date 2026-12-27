@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Fetch pineado y verificado del release de execution-spec-tests (EEST).
 #
-# El artefacto NO se vendorea (~945 MB): vive en un cache gitignoreado. Este
-# script es la materialización de la higiene de content-addressing de
-# §1 — el harness consume un artefacto cuyo hash está FIJADO acá, no "lo que
+# El artefacto NO se vendorea (~945 MB): vive en un cache gitignoreado. El
+# harness consume un artefacto cuyo hash está FIJADO acá, no "lo que
 # haya en el release hoy".
 #
 # Fail-closed: si el sha256 no coincide, aborta. Nunca sigue con un artefacto

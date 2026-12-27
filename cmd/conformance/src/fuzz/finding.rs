@@ -28,16 +28,16 @@ pub struct Finding {
     pub occurrences: u64,
     /// Todos los conjuntos de campos distintos que aparecieron en el cluster.
     ///
-    /// **Es la evidencia contra la fusión**, y está acá por la lección de M4
-    /// de 029: una regla que se traga a otra queda invisible si el reporte no
-    /// tiene granularidad propia para mostrarlo. Si un cluster junta doce
+    /// **Es la evidencia contra la fusión**: una regla que se traga a otra queda
+    /// invisible si el reporte no tiene granularidad propia para mostrarlo. Si un
+    /// cluster junta doce
     /// sub-firmas, se ve; si junta dos bugs, hay dónde mirarlo.
     pub sub_signatures: Vec<String>,
     /// Contra qué regla ya explicada cae, si cae contra alguna. `None` =
     /// **nuevo**, y lo nuevo es lo único que hace fallar la campaña.
     pub known: Option<&'static str>,
     /// La hipótesis del LLM sobre la causa raíz. **Anotación al costado**: no
-    /// decide el cluster, no cambia el exit code, no filtra nada (§3.4). Se
+    /// decide el cluster, no cambia el exit code, no filtra nada. Se
     /// escribe DESPUÉS de que el veredicto está cerrado, y eso es estructura,
     /// no disciplina.
     pub llm_root_cause: Option<String>,
@@ -119,7 +119,8 @@ pub struct CampaignReport {
     /// los tres generadores.
     pub themes: ThemeTally,
     pub elapsed_secs: f64,
-    /// Índice del PRIMER caso que divergió. Es el número de M4/M1.
+    /// Índice del PRIMER caso que divergió: cuánto tarda un generador en encontrar
+    /// un bug plantado.
     pub first_divergent_index: Option<u64>,
     /// **Todos** los índices que divergieron, acotados.
     ///
@@ -136,7 +137,7 @@ pub struct CampaignReport {
     pub seed_source: Option<SeedSource>,
     /// **Métrica de vecindad**: cuántos casos quedaron estructuralmente
     /// distintos de su semilla. En el modo pass-through tiene que dar 0, y si
-    /// no da 0 la métrica no está midiendo nada (§5, M2).
+    /// no da 0 la métrica no está midiendo nada.
     pub mutated_cases: u64,
     /// Cuántos casos se construyeron sobre semillas (denominador de la
     /// vecindad).
@@ -150,9 +151,8 @@ pub struct CampaignReport {
     pub jumps_before: u64,
     pub jumps_after: u64,
     /// Cuánto costó el triage (trazar los dos motores por divergencia y
-    /// minimizar los representantes). Va aparte del tiempo de la campaña
-    /// porque el §6.4 pregunta exactamente esto: si el triage hunde el lazo,
-    /// va fuera del lazo caliente.
+    /// minimizar los representantes). Va aparte del tiempo de la campaña porque si
+    /// el triage hunde el lazo, va fuera del lazo caliente.
     pub triage_secs: f64,
 }
 
@@ -173,7 +173,7 @@ impl CampaignReport {
     /// **Cada divergencia cruda cae en exactamente un cluster.**
     ///
     /// Es el auto-chequeo que hace imposible *suprimir* una divergencia
-    /// conocida en vez de etiquetarla (§3.2): el que la suprima parte la
+    /// conocida en vez de etiquetarla: el que la suprima parte la
     /// cuenta, y la campaña lo dice. Un triage que se guarda hallazgos en el
     /// bolsillo produce exactamente el mismo reporte que uno que no encontró
     /// nada, y esa ambigüedad es la que este chequeo cierra.
@@ -201,8 +201,8 @@ impl CampaignReport {
     /// toca. Cerca de 0 = la mutación es LOCAL (la que se pidió); cerca de 1 =
     /// re-encuadró el programa entero.
     /// De los saltos que aterrizaban en un `JUMPDEST` antes de la mutación,
-    /// cuántos siguen aterrizando después. **Es la trampa del §4.1 medida**:
-    /// los saltos de la EVM son absolutos y mutar bytes corre los `JUMPDEST`.
+    /// cuántos siguen aterrizando después. Los saltos de la EVM son absolutos y
+    /// mutar bytes corre los `JUMPDEST`.
     pub fn fraction_jumps_kept(&self) -> f64 {
         if self.jumps_before == 0 {
             return 1.0;

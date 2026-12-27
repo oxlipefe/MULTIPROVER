@@ -204,7 +204,7 @@ pub fn default_seed_root() -> PathBuf {
 mod tests {
     use super::*;
 
-    /// La regla del §4.3, y la que M5 mide: **sin cache no se corre en vacío**.
+    /// **Sin cache no se corre en vacío.**
     /// El mensaje trae el comando, porque un fail-closed que no dice cómo
     /// arreglarlo se rodea con `--force` a los diez minutos.
     #[test]

@@ -1,9 +1,9 @@
-//! Transacción (mínimo vendoreado; reconciliar con zeth en Fase 5).
+//! Transacción (mínimo vendoreado; a reconciliar con zeth).
 //!
 //! En zeth `Transaction` es un enum con variantes Legacy/2930/1559/4844/7702.
-//! Acá se mantiene una struct plana mínima con los campos que el slice de
-//! Fase 1 necesita; el layout final por variante se
-//! reconcilia contra el `Transaction` de zeth en Fase 5. El sender se
+//! Acá se mantiene una struct plana mínima con los campos que el motor
+//! necesita; el layout por variante se reconcilia contra el `Transaction` de
+//! zeth al integrar. El sender se
 //! pre-recupera FUERA del EVM (contrato del seam `Vm`).
 
 use alloc::vec::Vec;
@@ -22,7 +22,7 @@ pub enum TxType {
     Eip7702 = 4,
 }
 
-/// Transacción mínima del slice de Fase 1.
+/// Transacción, con los campos de todos los tipos en una struct plana.
 ///
 /// Precios de gas en `u128` (alineado a revm). Una tx legacy usa `gas_price`;
 /// una 1559 usa `max_fee_per_gas`/`max_priority_fee_per_gas`. El validador
@@ -32,10 +32,10 @@ pub struct Transaction {
     pub tx_type: TxType,
     /// Sender **pre-recuperado fuera del EVM** (el VM no llama a
     /// `recover_signer`; contrato del seam). En zeth el sender sale de la
-    /// firma; el placeholder lo carga directo hasta reconciliar en Fase 5.
+    /// firma; acá se carga directo hasta reconciliar los tipos.
     pub sender: Address,
     pub nonce: u64,
-    /// `None` = CREATE (no soportado en el slice de Fase 1; fail-closed).
+    /// `None` = CREATE.
     pub to: Option<Address>,
     pub value: U256,
     pub input: Bytes,

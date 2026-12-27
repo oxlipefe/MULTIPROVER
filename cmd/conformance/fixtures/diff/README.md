@@ -1,7 +1,7 @@
 # `fixtures/diff/` — sets del **diferencial vs revm**
 
 Estos fixtures NO son de la EF: los escribe este repo para ejercitar, caso por
-caso, la superficie de consenso del slice en curso. Los de `GeneralStateTests/`
+caso, una superficie de consenso concreta. Los de `GeneralStateTests/`
 (vendoreados, procedencia en su README) son otra cosa y **no se tocan**.
 
 ## Quién es el juez acá
@@ -48,7 +48,7 @@ Dos convenciones que hacen legible el set:
   registrar el status — el caso dejaría de probar que el frame de arriba
   SOBREVIVE al halt de abajo, que es justamente el punto.
 
-El set no es decorativo: al cerrar el slice se le corrieron 4 mutaciones
+El set no es decorativo: se le corrieron 4 mutaciones
 deliberadas al motor (63/64 → 63/63; commit en vez de revert del sub-frame;
 sin stipend; `G_newaccount` sin gatear por kind/value) y las cazó todas.
 
@@ -79,7 +79,7 @@ acotado), este set tiene una propia que **no es opcional**:
   probar. Seis casos de este set nacieron así y se arreglaron recién en la
   auditoría de post-state.
 
-El set no es decorativo: al cerrar el slice se le corrieron **18 mutaciones
+El set no es decorativo: se le corrieron **18 mutaciones
 deliberadas** al motor (orden bump-de-nonce/checkpoint, warm dentro vs fuera
 del checkpoint, las tres variantes de la regla de colisión, off-by-one de
 EIP-170 y EIP-3860, `G_newaccount` en CREATE, refund de SELFDESTRUCT,
@@ -129,13 +129,11 @@ romperlos al agregar casos nuevos:
   `over_an_account_that_exists_but_is_empty_gets_the_refund`: **12500 exactos**
   de diferencia. Es el borde de la condición `!(vacía ∧ inexistente)`.
 
-El set no es decorativo: al cerrar el slice se le corrieron **18 mutaciones
+El set no es decorativo: se le corrieron **18 mutaciones
 deliberadas** al motor y las cazó todas — pero **17 a la primera**: la que
 permitía pisar el código real de una cuenta salió en 0 divergencias y destapó
 que ese caso declaraba un nonce que no coincidía, así que el chequeo de nonce
-enmascaraba al de código y el fixture no probaba su propia regla. Corregido
-antes de cerrar. Es el mismo patrón que 008 it.3 en
-otra variable.
+enmascaraba al de código y el fixture no probaba su propia regla. Está corregido.
 
 Los JSON se generan con `scripts/gen-set-code-fixtures.py`.
 
@@ -267,7 +265,7 @@ post-state: el caller termina con **905 570** de gas en éxito y **905 571** en
 fallo, o sea con casi todo el presupuesto intacto en los dos.
 
 - **`valid.json`** — el vector del propio EIP, otro de fuente independiente, y
-  **el caso que define el slice**: `s` alto. EIP-7951 **no** tiene regla low-s,
+  **el caso que define el set**: `s` alto. EIP-7951 **no** tiene regla low-s,
   así que `(r, s)` y `(r, n − s)` verifican las dos. El `s` complementario se
   **calcula**, no se transcribe: un valor copiado probaría que ese valor
   verifica, no que la regla no existe.
@@ -282,8 +280,8 @@ fallo, o sea con casi todo el presupuesto intacto en los dos.
   `SSTORE`: con la escritura adentro el número era 29 144 y el caso decía otra
   cosa. Los dos bordes —6 899 reenviados ⇒ OOG del sub-frame, 6 901 ⇒ éxito—
   fijan el número; uno solo diría "alcanza" o "no alcanza", nunca cuál es. Y un
-  CALL con `value > 0`, porque el **stipend de 2 300** ya rescató un vector que
-  se creía caro en otro slice.
+  CALL con `value > 0`, porque el **stipend de 2 300** puede rescatar un vector
+  que se cree caro.
 - **`fork.json`** — misma forma que `precompile-fork/`: el mismo caso con `post`
   en **Prague y Osaka**. En Prague `0x0100` es una cuenta vacía (status 1,
   `RETURNDATASIZE` 0, palabra en cero) y ni siquiera arranca warm: el acceso

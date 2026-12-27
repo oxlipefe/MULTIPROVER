@@ -390,7 +390,7 @@ mod tests {
     }
 
     /// El acumulador padre→hijo, **con el target del fork del hijo**. Es la
-    /// trampa del slice: el MISMO padre da dos hijos distintos según el fork, y
+    /// trampa del schedule: el MISMO padre da dos hijos distintos según el fork, y
     /// una constante hardcodeada a Cancun pasaría todo Cancun en verde.
     #[test]
     fn the_same_parent_yields_a_different_excess_in_each_fork() {

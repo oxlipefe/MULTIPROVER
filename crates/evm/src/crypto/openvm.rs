@@ -273,7 +273,7 @@ impl Crypto for OpenVm {
 mod tests {
     use super::{ADD_CHEQUEA_SUBGRUPO, MSM_CHEQUEA_SUBGRUPO, honra};
 
-    /// La guarda de §3.2: pedir la política contraria a la que el símbolo
+    /// La guarda de la política: pedir la contraria a la que el símbolo
     /// cablea **se rechaza**, no se ignora.
     ///
     /// Este test es lo único que la ejercita: `precompiles.rs` siempre pide la

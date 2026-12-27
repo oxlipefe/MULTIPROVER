@@ -80,7 +80,7 @@ def store_top(slot):
 
 
 # Gas reenviado al CALL: acotado y MUY por debajo del presupuesto de la tx.
-# La leccion de 2.8d generalizada: si el CALL puede consumir casi todo el
+# Si el CALL puede consumir casi todo el
 # presupuesto, un fallo del precompile haltea la tx ENTERA y el fixture deja de
 # probar lo que dice -- el caller tiene que conservar margen en exito Y en
 # fallo, para que las SSTORE posteriores corran igual.

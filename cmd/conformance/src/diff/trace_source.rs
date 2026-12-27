@@ -1,5 +1,5 @@
 //! Las dos fuentes de traza EIP-3155 del diferencial, normalizadas al
-//! `StepRecord` del comparador de 003.
+//! `StepRecord` del comparador (`trace_diff`).
 //!
 //! - **Nuestro lado:** `repo_b_evm::execution::trace_tx` (feature `tracer`),
 //!   que reusa el MISMO `build_frame` que `execute_tx` — trazar no puede

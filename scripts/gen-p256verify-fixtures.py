@@ -136,7 +136,7 @@ def store_top(slot):
 TX_GAS_LIMIT = "0x0f4240"  # 1_000_000
 # Gas reenviado al CALL en los casos que no miden el borde: sobra para el
 # precompile y deja al caller con margen para las SSTORE de despues, en exito
-# Y en fallo. La leccion de dos slices anteriores: un CALL que puede llevarse
+# Y en fallo: un CALL que puede llevarse
 # casi todo el presupuesto hace HALTEAR la tx entera y el fixture deja de
 # probar lo que dice.
 FORWARDED_GAS = 50_000

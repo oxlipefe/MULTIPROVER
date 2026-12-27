@@ -117,7 +117,7 @@ pub struct CasoDelCorte {
 
 /// Las direcciones de precompile criptográfico **tal como aparecen escritas en
 /// el JSON de un fixture**. Existen para una sola cosa: medir cuánto se
-/// equivoca la detección textual, que es la que el §3.2 rechaza.
+/// equivoca la detección textual, que por eso no es la regla del corte.
 #[must_use]
 pub fn direcciones_textuales() -> Vec<String> {
     PRECOMPILES
@@ -342,7 +342,7 @@ pub fn imprimir_corte(corte: &Corte) {
 /// aserción se ganó su lugar en esa corrida: el ELF que estaba en `target/`
 /// era de **otra rama** y no tenía Osaka adentro, así que los 3 135 casos de
 /// Osaka del corte salían con `exit code 1` — un número que sin esta guarda se
-/// habría leído como un problema del slice.
+/// habría leído como un problema del motor.
 ///
 /// Y a **1 386 128 B** con `ere` 0.20.0 (SP1 v6.9.0): el runtime nuevo del
 /// backend entra al ELF por `ere-platform-sp1` y `libzkevm`, y el patch es el
@@ -478,7 +478,7 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 ///
 /// # Errors
 /// Si el tamaño o el hash no son los medidos. `esperado` y `sha_esperado`
-/// permiten correr a propósito con otro ELF (la mutación M1), que es la única
+/// permiten correr a propósito con otro ELF (una mutación), que es la única
 /// razón por la que este chequeo se puede mover — nunca para que el gate pase.
 pub fn verificar_elf(path: &Path, esperado: u64, sha_esperado: &str) -> Result<u64, String> {
     if sha_esperado.is_empty() {

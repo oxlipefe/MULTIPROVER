@@ -1,4 +1,4 @@
-//! Logs/receipts (mínimo vendoreado; reconciliar con zeth en Fase 5).
+//! Logs/receipts (mínimo vendoreado; a reconciliar con zeth).
 
 use alloc::vec::Vec;
 

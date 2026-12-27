@@ -203,10 +203,8 @@ fn halt_consumes_the_whole_gas_limit_and_discards_the_storage() {
 }
 
 /// Una call a un precompile IMPLEMENTADO (`0x01..=
-/// 0x04`) ya no es fail-closed — corre de verdad. Antes de este slice,
-/// tratarla como cuenta vacía habría dado "success sin output" —
-/// divergencia silenciosa vs revm; ahora el output es el REAL del
-/// precompile.
+/// 0x04`) corre de verdad: el output es el REAL del precompile. Tratarla como
+/// cuenta vacía daría "success sin output" — divergencia silenciosa vs revm.
 #[test]
 fn call_to_an_implemented_precompile_runs_it_end_to_end() {
     // IDENTITY (0x04) ya no es fail-closed. PUSH1 0 x4
@@ -214,7 +212,7 @@ fn call_to_an_implemented_precompile_runs_it_end_to_end() {
     // calldata en la tx, el input del CALL es la ventana [0,0) (vacía), así
     // que IDENTITY devuelve output vacío y status éxito (slot no leído acá,
     // solo se ejercita que la tx entera termina en Success y no en un
-    // `VmError::Internal` como antes de este slice).
+    // `VmError::Internal`).
     let code = [
         0x60, 0x00, 0x60, 0x00, 0x60, 0x00, 0x60, 0x00, 0x60, 0x00, 0x60, 0x04, 0x61, 0xFF, 0xFF,
         0xF1,
@@ -584,7 +582,7 @@ fn the_eip7623_calldata_floor_clamps_the_real_gas_charged_under_prague() {
     // consumido. Cierre completo del EIP: la tx NO se rechaza,
     // el gas COBRADO se clampea a `max(gas_cobrado, floor_gas)` — y eso tiene
     // que reflejarse en el balance real del sender, no solo en `gas_used`
-    // (el punto de mayor riesgo del slice: un fixture que solo mirara
+    // (el punto de mayor riesgo de la regla: un fixture que solo mirara
     // `gas_used` podría pasar en verde con el clamp aplicado solo al
     // reporte).
     let code = [0x00];

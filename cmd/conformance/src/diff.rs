@@ -787,8 +787,7 @@ mod tests {
     /// falle — es la misma regla que el driver de bloque fijó como TIPO (`Rejection::
     /// {Protocol, Internal}`) para los bloques inválidos. Probarla por un caso
     /// real es imposible por construcción: un motor correcto no produce
-    /// ninguno, y esa es exactamente la forma de mutación muda que este repo
-    /// ya catalogó (027, "estructura del corpus").
+    /// ninguno, y una mutación acá quedaría muda contra cualquier corpus.
     #[test]
     fn the_five_verdict_branches_do_what_they_say() {
         // 1. Los dos ejecutan y coinciden.

@@ -15,7 +15,7 @@
 # explícita**, y ninguno de los backends de proving confirma decodificar
 # instrucciones de 16 bits. Un ELF con compresión ahí no es más lento: es
 # RECHAZADO — el decodificador se encuentra un símbolo que no está en su
-# alfabeto. Descubrirlo al integrar un backend cuesta el slice entero; acá
+# alfabeto. Descubrirlo al integrar un backend cuesta la integración entera; acá
 # cuesta un exit code.
 #
 # SE MIRA LO QUE FALTA, NO SOLO LO QUE SOBRA

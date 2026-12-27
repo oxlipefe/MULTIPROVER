@@ -4,7 +4,7 @@
 //! Es el juez del grabador: si la ejecución alimentada por él da el MISMO
 //! resultado que contra el estado completo, el log era **suficiente**; si al
 //! quitarle un ítem deja de darlo, ese ítem era **necesario**. Las dos mitades
-//! juntas son la propiedad "ni más ni menos" del DoD de la fase.
+//! juntas son la propiedad "ni más ni menos".
 //!
 //! Fail-closed, nunca aproximar: un acceso no grabado es un `Err`, no un cero.
 //! Un cero silencioso convertiría un witness incompleto en una ejecución que

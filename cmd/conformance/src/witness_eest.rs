@@ -17,7 +17,7 @@
 //!    conteo suba rompe el gate igual que si bajara el de ejecutados, porque
 //!    una deuda que puede crecer sin que nadie la firme no está declarada.
 //! 3. **El peso se mide con su distribución, no con un promedio.** Un promedio
-//!    no ve la cola, y la cola es lo que la Fase 4 va a pagar.
+//!    no ve la cola, y la cola es lo que paga quien prueba.
 //!
 //! El camino en sí NO se reimplementa: es `record::witness_outcome`, el mismo
 //! que corre el gate del subset. Dos implementaciones del mismo camino pueden
@@ -99,7 +99,7 @@ pub struct Report {
     /// inflaría el número sin evidencia detrás.
     pub executed_tx: u32,
     /// De los ejecutados, en cuántos el post-root recomputado desde el witness
-    /// coincidió. Es la mitad del DoD que el harness venía contestando.
+    /// coincidió.
     pub root_ok: u32,
     /// Casos cuyo input pasó por bytes y produjo lo mismo.
     pub codec_ok: u32,
@@ -287,8 +287,8 @@ pub fn run() -> Result<Report, String> {
                 let case_label = format!("{label}::{} [{}]", short(&test.name), case.fork);
                 match witness_outcome(test, case) {
                     // Un caso que ejecuta desde el witness pero no puede
-                    // cerrar el root NO es una falla: es la deuda declarada de
-                    // §post-root, con su conteo trinquetado. Se clusteriza para
+                    // cerrar el root NO es una falla: es la deuda declarada del
+                    // post-root, con su conteo trinquetado. Se clusteriza para
                     // que se vea la causa, y no suma a `failing`.
                     WitnessOutcome::Executed(run) => {
                         report.record_executed(&run, &case_label, &case.fork);

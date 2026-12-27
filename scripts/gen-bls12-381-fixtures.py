@@ -9,8 +9,7 @@ Dos vectores son REALES, transcritos de revm-precompile-34.0.0 (no
 regenerados): g1_msm.rs::bls_g1multiexp_g1_not_on_curve_but_in_subgroup y
 map_fp_to_g1.rs::sanity_test. El resto de los vectores (generador de G1/G2,
 2*G, 3*G, puntos on-curve-pero-off-subgroup) se generaron offline con un
-mini-proyecto Cargo standalone de ark-bls12-381 (mismo patron que 016) --
-ver /it.2.
+mini-proyecto Cargo standalone de ark-bls12-381.
 
     FIXTURE_DIR=cmd/conformance/fixtures/diff/bls12-381 python3 scripts/gen-bls12-381-fixtures.py
 """
@@ -198,7 +197,7 @@ def base_pre(code):
     }
 
 
-# --------------------------------------------------- vectores (ver it.1/it.2)
+# --------------------------------------------------- vectores
 G1_GENERATOR = "0000000000000000000000000000000017f1d3a73197d7942695638c4fa9ac0fc3688c4f9774b905a14e3a3f171bac586c55e83ff97a1aeffb3af00adb22c6bb0000000000000000000000000000000008b3f481e3aaa0f1a09e30ed741d8ae4fcf5e095d5d00af600db18cb2c04b3edd03cc744a2888ae40caa232946c5e7e1"
 G2_GENERATOR = "00000000000000000000000000000000024aa2b2f08f0a91260805272dc51051c6e47ad4fa403b02b4510b647ae3d1770bac0326a805bbefd48056c8c121bdb80000000000000000000000000000000013e02b6052719f607dacd3a088274f65596bd0d09920b61ab5da61bbdc7f5049334cf11213945d57e5ac7d055d042b7e000000000000000000000000000000000ce5d527727d6e118cc9cdc6da2e351aadfd9baa8cbdd3a76d429a695160d12c923ac9cc3baca289e193548608b82801000000000000000000000000000000000606c4a02ea734cc32acd2b02bc28b99cb3e287e85a763af267492ab572e99ab3f370d275cec1da1aaa9075ff05f79be"
 G1_TWO_G = "000000000000000000000000000000000572cbea904d67468808c8eb50a9450c9721db309128012543902d0ac358a62ae28f75bb8f1c7c42c39a8c5529bf0f4e00000000000000000000000000000000166a9d8cabc673a322fda673779d8e3822ba3ecb8670e461f73bb9021d5fd76a4c56d9d4cd16bd1bba86881979749d28"
@@ -293,8 +292,8 @@ add(
 
 # --- 3. G1MSM -------------------------------------------------------------
 # indice = min(k-1, len-1); para k=2, indice=1 -> discount_table[1]=949
-# (NO discount_table[2]=848, que es para k=3 -- el bug real que la
-# auditoria de post-state destapo en it.3, ver).
+# (NO discount_table[2]=848, que es para k=3 -- un bug real que
+# destapo la auditoria de post-state).
 G1_MSM_GAS_K2 = (2 * 949 * 12000) // 1000
 add(
     "g1-msm.json",

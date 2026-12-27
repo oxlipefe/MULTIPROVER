@@ -7,7 +7,7 @@ garantizar es que el bytecode EJERCITE de verdad el borde que dice ejercitar
 — por eso cada caso deja su resultado en storage, donde el comparador de
 post-state lo ve byte a byte.
 
-Lecciones ya pagadas por slices anteriores y aplicadas acá:
+Reglas que siguen los casos:
  - gas de sobra en la tx: `gasLimit` muy por encima del costo real, si
    no un fallo interno haltea la tx entera y los dos motores "coinciden".
  - `[SAME]` no es evidencia: cada caso guarda un valor OBSERVABLE.
@@ -19,7 +19,7 @@ SENDER = "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
 TARGET = "0xb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0"
 COINBASE = "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0"
 
-# --- opcodes que este slice agrega (más los que ya existían y se reusan) ---
+# --- opcodes que usa el set ---
 OPS = {
     "DIV": 0x04, "SDIV": 0x05, "MOD": 0x06, "SMOD": 0x07,
     "ADDMOD": 0x08, "MULMOD": 0x09, "EXP": 0x0A, "SIGNEXTEND": 0x0B,
@@ -263,7 +263,7 @@ def case_memory():
 def case_mstore8_expansion():
     """MSTORE8 conduciendo SU PROPIA expansion de memoria.
 
-    **Hueco de cobertura encontrado por mutation testing (M7), no por lectura.**
+    **Hueco de cobertura encontrado por mutation testing, no por lectura.**
     En `case_memory` los MSTORE8 corren DESPUES de un MSTORE que ya expandio la
     memoria a 32 bytes, asi que expandir de a 1 o de a 32 daba exactamente lo
     mismo y la mutacion "MSTORE8 expande 32" pasaba 0/8.

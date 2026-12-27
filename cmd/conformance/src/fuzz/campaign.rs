@@ -73,16 +73,16 @@ pub enum Generator {
     GrammarUniform,
     /// Mutación de la vecindad de un `state_test` real de EEST.
     Mutate,
-    /// Contraste de la mutación (M2): el corpus semilla SIN operadores.
+    /// Contraste de la mutación: el corpus semilla SIN operadores.
     MutatePassthrough,
-    /// Contraste de la mutación (M3): el bytecode se muta a nivel de **byte**
+    /// Contraste de la mutación: el bytecode se muta a nivel de **byte**
     /// en vez de instrucción.
     MutateByteLevel,
-    /// **El corpus DIRIGIDO** (2.9d-6): semillas escritas contra una
+    /// **El corpus DIRIGIDO**: semillas escritas contra una
     /// interacción concreta entre EIPs, mutadas por los MISMOS operadores.
     /// Lo propio no es la maquinaria: es de dónde salen las semillas.
     Directed,
-    /// Contraste del dirigido (M6): las semillas dirigidas **sin mutar**, en
+    /// Contraste del dirigido: las semillas dirigidas **sin mutar**, en
     /// orden y cada una exactamente una vez. Mide cuánto aporta la semilla
     /// sola contra la semilla mutada.
     ///
@@ -102,9 +102,8 @@ pub enum Generator {
 impl Generator {
     /// De dónde salen las semillas de este generador, o `None` si no siembra
     /// de un corpus de casos. **La maquinaria de mutación es la MISMA** para
-    /// los dos corpus: lo único que cambia es el origen, que es exactamente la
-    /// tesis del slice — el tercer generador no es una segunda
-    /// infraestructura, es otro corpus.
+    /// los dos corpus: lo único que cambia es el origen. El tercer generador no es
+    /// una segunda infraestructura, es otro corpus.
     pub const fn seed_source(self) -> Option<SeedSource> {
         match self {
             Self::Mutate | Self::MutatePassthrough | Self::MutateByteLevel | Self::SeedScan => {
@@ -171,8 +170,7 @@ pub struct CampaignConfig {
 /// generador— serían dos caminos hacia el mismo oráculo, con el mismo riesgo
 /// que se evita poniendo `run_dir` encima de `run_case`: el día que
 /// deriven, una campaña estaría midiendo un juez distinto de la otra, y los
-/// números del §2 dejarían de ser comparables. Y comparar los dos generadores
-/// es el entregable de este slice.
+/// números de los dos generadores dejarían de ser comparables.
 pub trait CampaignCase: Shrinkable {
     /// El caso como lo ve el juez. `with_parts` y no `-> (StateTest, PostCase)`
     /// porque un `MutCase` YA los tiene y devolverlos por valor lo obligaría a
@@ -261,7 +259,7 @@ impl CampaignCase for MutCase {
 /// los clusters ya están asignados. Lo único que puede tocar es
 /// `Finding::llm_root_cause`, un campo que nadie lee para producir el
 /// veredicto. Una llamada a un LLM no es determinista, así que no puede estar
-/// en el camino que produce el veredicto (CLAUDE.md §5).
+/// en el camino que produce el veredicto.
 pub trait RootCauseAnnotator {
     fn annotate(&mut self, finding: &Finding) -> Option<String>;
 }
@@ -270,7 +268,7 @@ pub trait RootCauseAnnotator {
 /// está): fail-closed, nunca un reporte vacío que diga "0 divergencias".
 ///
 /// `annotator` es `None` en el camino que gatea CI, y tiene que dar el MISMO
-/// resultado que con uno puesto: es la restricción del §3.4 y va como test.
+/// resultado que con uno puesto. Va como test.
 pub fn run(
     config: &CampaignConfig,
     annotator: Option<&mut dyn RootCauseAnnotator>,
@@ -592,8 +590,8 @@ mod tests {
     }
 
     /// **El corpus semilla que no está NO se degrada a una campaña vacía.**
-    /// Es la regla del §4.3 y la mutación M5 la mide: con el chequeo borrado,
-    /// esta campaña "correría" y reportaría 0 divergencias sobre 0 casos.
+    /// Con el chequeo borrado, esta campaña "correría" y reportaría 0 divergencias
+    /// sobre 0 casos.
     #[test]
     fn a_mutation_campaign_without_a_seed_corpus_fails_loudly() {
         let mut config = config(8);
@@ -648,7 +646,7 @@ mod tests {
         );
     }
 
-    /// **§3: la campaña dirigida se reproduce desde el corpus GRABADO, sin
+    /// **La campaña dirigida se reproduce desde el corpus GRABADO, sin
     /// volver a llamar a ningún LLM.**
     ///
     /// El LLM de este generador es autor de corpus, no componente de runtime:
@@ -697,7 +695,7 @@ mod tests {
     /// Un anotador **no determinista a propósito**: devuelve algo distinto en
     /// cada llamada. Si la anotación tocara el veredicto, el test de abajo
     /// fallaría de forma intermitente — que es exactamente el modo de falla que
-    /// el §3.4 quiere hacer imposible.
+    /// hay que hacer imposible.
     struct ChaoticAnnotator {
         calls: usize,
     }
@@ -712,7 +710,7 @@ mod tests {
         }
     }
 
-    /// **El determinismo del §3.4, como test.** Un LLM no es determinista, así
+    /// **El determinismo del veredicto, como test.** Un LLM no es determinista, así
     /// que no puede estar en el camino que produce el veredicto: correr la misma
     /// campaña con y sin anotador tiene que dar el MISMO veredicto, los MISMOS
     /// clusters y el mismo conteo de nuevos.
@@ -768,7 +766,7 @@ mod tests {
         );
     }
 
-    /// **Una divergencia conocida se CUENTA y se MUESTRA** (§3.2). Lo que
+    /// **Una divergencia conocida se CUENTA y se MUESTRA.** Lo que
     /// cambia es el exit code y el titular, nunca su existencia. El corpus
     /// sintético trae un caso que cae en una divergencia deliberada del
     /// inventario, así que el test mira el caso real y no una construcción.
@@ -828,8 +826,7 @@ mod tests {
         // deliberada del inventario: una tx tipo 4 con `to == None`, que
         // nosotros rechazamos y revm ejecuta (`revm no lo chequea` ≠ `no hay
         // que chequearlo`). Sin un caso así, los tests del triage correrían
-        // sobre cero hallazgos y no probarían nada — el modo vacuo que este
-        // proyecto caza desde 2.9b-3a.
+        // sobre cero hallazgos y no probarían nada.
         if std::fs::write(dir.join("divergente.json"), DELIBERATE_DIVERGENCE_FIXTURE).is_err() {
             panic!("no se pudo escribir el caso divergente");
         }

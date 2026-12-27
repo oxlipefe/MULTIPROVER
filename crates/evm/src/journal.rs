@@ -1068,7 +1068,7 @@ impl Host for Journal<'_> {
     /// silencio (el caller lo convierte en `VmError` antes de aceptar nada).
     ///
     /// **No resuelve delegaciones EIP-7702**: EXTCODESIZE/EXTCODECOPY ven el
-    /// designator crudo de 23 bytes (verificado contra revm en el).
+    /// designator crudo de 23 bytes (verificado contra revm).
     fn code_by_address(&mut self, addr: Address) -> StateLoad<Bytes> {
         let is_cold = self.warm_address(addr);
         let data = self.code_of(addr);

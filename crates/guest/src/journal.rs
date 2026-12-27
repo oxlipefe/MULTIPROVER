@@ -195,7 +195,7 @@ pub enum Mode {
     StateOnly = 3,
     /// Decodificar y validar **y derivar los remitentes de sus firmas**. El
     /// peldaño existe para aislar la criptografía de firma, que es el camino
-    /// que el roadmap estima dominante.
+    /// que se espera dominante.
     Recover = 6,
     /// Decodificar el input **y validar el bloque antes de ejecutarlo**: el
     /// header contra el padre y el cuerpo contra el header. Lo segundo va en

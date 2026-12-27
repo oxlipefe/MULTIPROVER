@@ -5,12 +5,11 @@
 //! Las sub-calls **no agregan métodos**: el movimiento de balance y la
 //! carga del código del sub-frame los hace el executor sobre el journal, no el
 //! intérprete. Lo único que cambió es que `self_balance` recibe
-//! la dirección del frame en ejecución. SELFDESTRUCT queda para su
-//! slice, just-in-time — no se agrega acá especulativamente (YAGNI).
+//! la dirección del frame en ejecución.
 //!
 //! El intérprete llama a `&mut dyn Host` para todo lo que toca el mundo; NO
 //! trackea cold/warm por su cuenta (eso lo decide quien implemente `Host` —
-//! el mock en 002, el journal en 004).
+//! el mock en los tests, el journal en `repo-b-evm`).
 
 use alloc::vec::Vec;
 
@@ -28,8 +27,8 @@ pub struct StateLoad<T> {
 }
 
 /// Proyección MÍNIMA del `BlockEnv` del seam (vendoreado en `evm`;
-/// prohíbe tocarlo) con solo los campos que los opcodes de entorno de este
-/// slice necesitan. Vive en `interpreter::host` — no en `evm` — por la misma
+/// no se toca) con solo los campos que los opcodes de entorno
+/// necesitan. Vive en `interpreter::host` — no en `evm` — por la misma
 /// razón que `TxEnv`: el intérprete solo depende de `common`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct BlockEnv {
@@ -53,10 +52,9 @@ pub struct BlockEnv {
 }
 
 /// Datos de la tx que ORIGIN/GASPRICE/BLOBHASH necesitan. Vive en
-/// `interpreter::host` (NO en el seam `Transaction` vendeado): en el slice
-/// single-frame, `origin` = sender de la tx y `gas_price` = el effective ya
-/// calculado por `OwnVm` (EIP-1559). `blob_hashes` vacío hasta el tipo de tx
-/// 4844.
+/// `interpreter::host` (NO en el seam `Transaction` vendoreado): `origin` =
+/// sender de la tx y `gas_price` = el effective ya calculado por `OwnVm`
+/// (EIP-1559). `blob_hashes` va vacío salvo en una tx 4844.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TxEnv {
     pub origin: Address,

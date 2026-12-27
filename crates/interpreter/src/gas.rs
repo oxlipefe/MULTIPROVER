@@ -140,7 +140,7 @@ pub mod refund {
 }
 
 /// Contador de gas de una ejecución. `remaining` solo baja; nunca se
-/// re-acredita acá (los refunds de protocolo llegan con SSTORE, Fase 2).
+/// re-acredita acá (los refunds de protocolo los acumula el `Host`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Gas {
     limit: u64,

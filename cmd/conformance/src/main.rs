@@ -1,12 +1,12 @@
-//! Harness de conformance — el GATE de existencia de Repo B (Fase 2).
+//! Harness de conformance — el GATE de existencia de Repo B.
 //!
 //! Ejes del gate:
 //!   1. EF `GeneralStateTests` + blockchain tests (set de zeth: ≈32999 + 8338).
 //!   2. Diferencial **bit-idéntico vs `revm`** por bloque (feature `diff-revm`).
 //!
-//! Desde Fase 1 corre el subset de fixtures **vendoreados** (`fixtures/`): el
+//! Sin flags corre el subset de fixtures **vendoreados** (`fixtures/`): el
 //! exit code refleja ESTA corrida (una regresión del subset rompe CI) y el
-//! reporte deja explícito que el gate global de Fase 2 sigue RED hasta igualar
+//! reporte deja explícito que el gate global sigue RED hasta igualar
 //! el set completo de zeth.
 
 mod blockchain;
@@ -592,8 +592,8 @@ fn run_witness_eest() -> ExitCode {
 }
 
 /// `--witness`: cada caso se ejecuta **solo desde el witness** — nodos de trie
-/// de lo que se tocó, y cada lectura verificada contra el pre-state root. Es el
-/// DoD de la fase, en el subconjunto que ya está en verde.
+/// de lo que se tocó, y cada lectura verificada contra el pre-state root, en el
+/// subconjunto vendoreado.
 fn run_witness() -> ExitCode {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures");
     eprintln!("== Repo B — ejecución solo desde el witness ==");
@@ -684,7 +684,7 @@ fn run_record_replay() -> ExitCode {
 /// `--eest`: el set de execution-spec-tests pineado.
 ///
 /// Sale 0 si el harness corrió el set y **no retrocedió** contra el baseline.
-/// NO exige "todo verde": eso es el gate de FASE, no el de esta corrida.
+/// NO exige "todo verde": exige que cada fork coincida con su pin.
 fn run_eest() -> ExitCode {
     eprintln!("== Repo B — execution-spec-tests (state_test, Paris..Amsterdam) ==");
     let report = match eest::run() {
@@ -708,7 +708,7 @@ fn run_eest() -> ExitCode {
     }
 }
 
-/// `--eest-blockchain`: el otro eje del gate de Fase 2, con baseline propio.
+/// `--eest-blockchain`: el otro eje del gate, con baseline propio.
 ///
 /// Mismo contrato que `--eest`: sale 0 si el harness corrió el set y no
 /// retrocedió contra SU baseline. Los dos baselines son independientes para que
@@ -1308,10 +1308,9 @@ fn run_vendored_subset() -> ExitCode {
     eprintln!("[diferencial bit-idéntico vs revm] feature ACTIVA, bridge pendiente (Fase 2).");
     #[cfg(not(feature = "diff-revm"))]
     eprintln!("[diferencial bit-idéntico vs revm] feature inactiva; se activa en Fase 2.");
-    // Los DOS ejes de EEST cerraron sin residuo (`--eest` 39 025/39 025,
-    // `--eest-blockchain` 42 017/42 017) y el diferencial va 315/315. Aun así
-    // el gate de FASE sigue RED, y a propósito: falta el fuzzing diferencial, y
-    // **cerrar la fase es una decisión humana**, no algo que este harness pueda
+    // Que los dos ejes de EEST cierren sin residuo (`--eest`, `--eest-blockchain`)
+    // no pone el gate global en verde, y a propósito: falta el fuzzing diferencial,
+    // y **cerrarlo es una decisión humana**, no algo que este harness pueda
     // declararse a sí mismo.
     eprintln!(
         "GATE Fase 2 (existencia): RED — los dos ejes de EEST cerraron; falta el fuzzing \
@@ -1319,7 +1318,7 @@ fn run_vendored_subset() -> ExitCode {
     );
 
     // Exit = resultado de ESTA corrida (subset vendoreado). El gate global
-    // sigue siendo el de Fase 2, medido con `--eest`.
+    // se mide con `--eest`.
     if failed == 0 && passed > 0 {
         ExitCode::SUCCESS
     } else {

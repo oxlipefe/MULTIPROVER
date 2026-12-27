@@ -3,9 +3,9 @@
 //! ## Por qué hace falta otra métrica
 //!
 //! `coverage.rs` mide **profundidad** (casos vivos, casos que llegan a 10+
-//! opcodes, la traza más larga) y el set de opcodes ejercitado. M5 de 2.9d-2
-//! midió que la fracción de opcodes casi no discrimina y que la profundidad sí,
-//! y eso sigue valiendo — pero las dos son ciegas a lo que separa a los tres
+//! opcodes, la traza más larga) y el set de opcodes ejercitado. Medido, la
+//! fracción de opcodes casi no discrimina y la profundidad sí, pero las dos son
+//! ciegas a lo que separa a los tres
 //! generadores, que **no es el bytecode**: es el **envelope de la tx** y los
 //! **cruces entre EIPs**.
 //!
@@ -35,7 +35,7 @@ use crate::fuzz::program::{Instruction, Program};
 
 /// El rango reservado de precompiles más `P256VERIFY` (`0x0100`), que rompe la
 /// contigüidad. Se compara la dirección **completa**, igual que hace
-/// `precompiles::precompile_for` desde 2.9b-3a: una tabla por último byte no
+/// `precompiles::precompile_for`: una tabla por último byte no
 /// podría representar `0x0100`.
 fn is_precompile_address(address: Address) -> bool {
     let bytes = address.into_array();
@@ -228,7 +228,7 @@ impl ThemeTally {
 
     /// Los cruces (`x:…`) que tocó. Separados a propósito: un generador que
     /// toca los cinco envelopes y ningún cruce no está cubriendo el terreno
-    /// que este slice existe para cubrir.
+    /// que esta métrica existe para medir.
     pub fn crossings(&self) -> Vec<(&'static str, u64)> {
         self.hits
             .iter()
@@ -251,7 +251,7 @@ mod tests {
 
     /// El designator se reconoce por largo Y prefijo: 23 bytes exactos. Un
     /// código que empieza igual pero mide otra cosa **no** es una delegación,
-    /// y contarlo inflaría el cruce que este slice mide.
+    /// y contarlo inflaría el cruce que se mide.
     #[test]
     fn a_delegation_designator_needs_the_exact_length_and_prefix() {
         assert_eq!(

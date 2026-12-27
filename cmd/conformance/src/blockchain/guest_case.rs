@@ -1138,7 +1138,7 @@ fn the_ablated_modes_of_an_amsterdam_block_do_not_name_it() {
     }
 }
 
-/// **M2 — un sender falsificado NO puede pasar.** El envelope se re-firma con
+/// **Un sender falsificado NO puede pasar.** El envelope se re-firma con
 /// otra clave; el `transactionsRoot` se recomputa y el bloque se rearma, para
 /// que lo único que lo invalide sea quién firmó. No hay campo `sender` que
 /// tocar: el atacante tiene que cambiar la firma, y entonces el bloque que

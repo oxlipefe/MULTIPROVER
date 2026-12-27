@@ -5,9 +5,8 @@
 //! **drop-in** detrás del seam `Vm` de Repo A. Adaptado a
 //! `no_std` (zeth lo tiene en `std`): usa `core::fmt`, no `std::error::Error`.
 //!
-//! `OwnVm` arrancó en Fase 1 como **slice mínimo fail-closed** (transferencias
-//! puras resuelve la tensión con el DoD de Fase 1). El set
-//! completo bit-idéntico vs revm llega en Fase 2. NO redefinir las firmas.
+//! `OwnVm` es **fail-closed**: lo que no sabe ejecutar es un error, nunca una
+//! aproximación. NO redefinir las firmas.
 #![no_std]
 #![forbid(unsafe_code)]
 

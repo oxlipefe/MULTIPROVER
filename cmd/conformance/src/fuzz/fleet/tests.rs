@@ -37,7 +37,7 @@ fn findings_of(report: &super::FleetReport) -> Vec<Value> {
         .collect()
 }
 
-/// **M1 — el presupuesto es gas: se cobra ANTES de gastar.**
+/// **El presupuesto es gas: se cobra ANTES de gastar.**
 ///
 /// Con tope para poco más de tres runners y diez shards planificados, se
 /// levantan cinco (la devolución de lo no usado deja lugar para dos más) y el
@@ -74,9 +74,8 @@ fn charging_before_launching_is_what_keeps_a_campaign_inside_its_cap() {
     assert!(report.is_sound());
 }
 
-/// **M6 — sin presupuesto configurado, la campaña no arranca.** Fail-closed sin
-/// default silencioso: el patrón `Option<Spec>` de 2.9b-3c, aplicado a lo único
-/// del proyecto que factura.
+/// **Sin presupuesto configurado, la campaña no arranca.** Fail-closed sin default
+/// silencioso, en lo único del proyecto que factura.
 #[test]
 fn a_fleet_without_a_configured_budget_does_not_start() {
     let mut provider = FakeProvider::synthetic();
@@ -111,7 +110,7 @@ fn a_fleet_without_a_harvest_deadline_does_not_start() {
     assert_eq!(provider.ever_launched, 0);
 }
 
-/// **M2 — el deadline duro de cosecha.**
+/// **El deadline duro de cosecha.**
 ///
 /// El runner del primer shard nunca entrega. Sin deadline, el lazo se queda
 /// sondeándolo para siempre y la flota factura sola. Con deadline: se lo mata,
@@ -143,7 +142,7 @@ fn a_hung_runner_is_killed_at_the_deadline_and_does_not_hold_the_campaign() {
     assert!(report.is_sound());
 }
 
-/// **M7 — el tope lo enforcea NUESTRA contabilidad, no una alerta del
+/// **El tope lo enforcea NUESTRA contabilidad, no una alerta del
 /// proveedor.**
 ///
 /// El proveedor falso **no avisa nada**, que no es un escenario pesimista sino
@@ -205,7 +204,7 @@ fn a_provider_alert_changes_the_report_and_not_the_verdict() {
     assert!(loud_report.provider_alert.is_some());
 }
 
-/// **M5 — share-nothing: el resultado no depende del reparto.**
+/// **Share-nothing: el resultado no depende del reparto.**
 ///
 /// La misma campaña partida en 10 shards de 100 y en 4 shards de 250 produce
 /// **los mismos hallazgos**. Es lo que hace que la flota sea una optimización

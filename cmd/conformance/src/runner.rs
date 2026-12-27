@@ -243,12 +243,12 @@ impl State for MemoryState {
     }
 
     fn code_metadata(&self, _code_hash: B256) -> Result<CodeMetadata, StateError> {
-        // Slice de Fase 1: sin delegaciones EIP-7702 en los fixtures corridos.
+        // Sin delegaciones EIP-7702 en los fixtures que pasan por acá.
         Ok(CodeMetadata::Regular)
     }
 
     /// El intérprete solo llama a esto para números YA validados dentro de la
-    /// ventana `[number-256, number-1]` (chequeo del opcode, ver).
+    /// ventana `[number-256, number-1]` (chequeo del opcode).
     ///
     /// Un hash declarado gana siempre. Si no lo hay, hay dos mundos: en un
     /// `state_test` el formato fija el valor por convención
@@ -572,8 +572,8 @@ fn judge_post_state(
     // el del set vacío. Una tx rechazada tampoco produce logs.
     const NO_LOGS: &[Log] = &[];
     const NO_CHANGES: &[AccountUpdate] = &[];
-    // El halt lleva su RAZÓN en la sub-clave del cluster (task
-    // 019). "halt" a secas era demasiado grueso: juntaba en un solo cluster de
+    // El halt lleva su RAZÓN en la sub-clave del cluster.
+    // "halt" a secas era demasiado grueso: juntaba en un solo cluster de
     // 6 749 casos causas raíz sin nada en común (un opcode que no existe vs.
     // quedarse sin gas). Con la razón adentro, el mapa se parte en las causas
     // reales — que es la razón de ser del clustering. El

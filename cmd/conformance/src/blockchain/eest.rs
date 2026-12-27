@@ -1,8 +1,8 @@
 //! Modo `--eest-blockchain`: el gemelo del `--eest` de `state_test`, para el
-//! otro eje del gate de Fase 2.
+//! otro eje del gate de conformance.
 //!
-//! Mismo contrato que su gemelo: **no exige "todo verde"** (eso es el gate de
-//! FASE), el entregable es el número honesto más el mapa de causas raíz, y el
+//! Mismo contrato que su gemelo: **no exige "todo verde"**,
+//! el entregable es el número honesto más el mapa de causas raíz, y el
 //! exit code implementa el **trinquete** contra un baseline propio. Sin
 //! clustering desde la primera corrida, 42 017 fallas son 42 017 iteraciones.
 
@@ -142,8 +142,8 @@ fn collect_json(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
 
 /// Cuenta, desde `.meta/index.json`, los `blockchain_test` del scope — el
 /// cross-check independiente del número de la corrida. Que dos fuentes
-/// distintas coincidan es evidencia; que difieran es un hallazgo (en 2.9a esa
-/// misma comparación destapó 6 622 casos invisibles).
+/// distintas coincidan es evidencia; que difieran es un hallazgo (esa misma
+/// comparación ya destapó 6 622 casos invisibles).
 fn index_expected_count(root: &Path) -> Option<u32> {
     let raw = std::fs::read_to_string(root.join("fixtures/.meta/index.json")).ok()?;
     let value: serde_json::Value = serde_json::from_str(&raw).ok()?;

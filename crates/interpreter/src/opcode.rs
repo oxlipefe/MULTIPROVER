@@ -1,4 +1,4 @@
-//! Constantes de opcodes del set de Fase 1 (fork target: Prague).
+//! Constantes de opcodes.
 //! Solo los bytes asignados que el intérprete implementa hoy; el resto del
 //! espacio es `Halt::OpcodeNotFound` en el dispatch (fail-closed).
 
@@ -56,9 +56,8 @@ pub const ADDRESS: u8 = 0x30;
 /// `Host::load_account`). Distinto de `SELFBALANCE` (0x47, sin
 /// cold/warm, siempre la cuenta en ejecución).
 pub const BALANCE: u8 = 0x31;
-/// Ventana de 256
-/// bloques hoy; `Host::block_hash`. **KNOWN**: interacción con
-/// EIP-2935 (Prague, history contract) sin validar.
+/// Ventana de 256 bloques; `Host::block_hash`. EIP-2935 (Prague, history
+/// contract) no cambia ni la ventana ni el opcode.
 pub const BLOCKHASH: u8 = 0x40;
 /// `Host::tx.origin` (seam `interpreter::host`).
 pub const ORIGIN: u8 = 0x32;
@@ -129,7 +128,7 @@ pub const TSTORE: u8 = 0x5D;
 /// EIP-5656 (Cancun) — copia memoria→memoria. **Los rangos pueden solaparse**
 /// y la semántica es la de `memmove`, no la de `memcpy`.
 pub const MCOPY: u8 = 0x5E;
-/// EIP-3855 (Shanghai). Ver KNOWN de gating por fork en la.
+/// EIP-3855 (Shanghai).
 pub const PUSH0: u8 = 0x5F;
 pub const PUSH1: u8 = 0x60;
 pub const PUSH32: u8 = 0x7F;

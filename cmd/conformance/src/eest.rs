@@ -3,7 +3,7 @@
 //! El artefacto NO se vendorea: lo baja y lo verifica por `sha256`
 //! `scripts/fetch-eest.sh` (content-addressing).
 //!
-//! **Este modo NO exige "todo verde"** — ese es el gate de FASE. Acá el
+//! **Este modo NO exige "todo verde"**. Acá el
 //! entregable es el **número honesto + el mapa de causas raíz**: sin clustering,
 //! 39 025 fallas son 39 025 iteraciones.
 //!

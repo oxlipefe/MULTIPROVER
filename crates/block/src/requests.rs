@@ -2,13 +2,13 @@
 //!
 //! Dos clases de fuente, y cada una falla distinto:
 //!
-//! - **tipo 0, depósitos (EIP-6110):** se parsean de los **logs** que el
+//! - **Logs:** los depósitos (tipo 0, EIP-6110) se parsean de los logs que el
 //!   contrato de depósito emitió durante el bloque. El layout del evento se
 //!   **valida**, no se asume: un log con la forma equivocada invalida el bloque.
-//! - **tipo 1, withdrawal requests (EIP-7002):** el **output crudo** de la
-//!   system call al predeploy. El contrato ya serializa; acá no se re-formatea.
-//! - **tipo 2, consolidations (EIP-7251):** ídem, con su propio predeploy.
-//! - **tipos 3 y 4, depósitos y salidas de builders (EIP-8282, Amsterdam):** ídem.
+//! - **System calls:** el resto es el **output crudo** de una llamada a su predeploy
+//!   al cierre del bloque: withdrawal requests (tipo 1, EIP-7002), consolidations
+//!   (tipo 2, EIP-7251), y depósitos y salidas de builders (tipos 3 y 4, EIP-8282,
+//!   Amsterdam). El contrato ya serializa; acá no se re-formatea.
 //!
 //! Qué predeploys hay en cada fork y qué tipo le toca a cada uno lo dice una sola
 //! tabla, [`request_sources`], que también es la que arma las system calls.

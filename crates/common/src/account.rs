@@ -1,6 +1,6 @@
 //! Diff de estado producido por el EVM (NO muta estado; produce datos).
 //! `AccountUpdate` es la unidad del `StateChanges`.
-//! Mínimo vendoreado; reconciliar con zeth en Fase 5.
+//! Mínimo vendoreado; a reconciliar con zeth.
 
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;

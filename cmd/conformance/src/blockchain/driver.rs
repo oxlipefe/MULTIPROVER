@@ -506,8 +506,9 @@ pub fn run_case_with(test: &BlockchainTest, witness: bool) -> CaseOutcome {
             }
         };
 
-        // Un bloque declarado inválido cuyo único desacuerdo es la lista de accesos
-        // es un rechazo como los de antes de ejecutar: el resto cierra.
+        // Un bloque declarado inválido por lo que su ejecución produce es un rechazo
+        // como los de antes de ejecutar, si lo que no cierra es lo que el fixture
+        // nombra: la lista de accesos —la última regla: el resto cierra— o el gas.
         let attempt = attempt.and_then(|(header, spec, hash, executed)| {
             if let Some(exception) = &block.expect_exception {
                 if crate::runner::names_any(exception, BLOCK_ACCESS_LIST_EXCEPTIONS)
@@ -517,7 +518,11 @@ pub fn run_case_with(test: &BlockchainTest, witness: bool) -> CaseOutcome {
                     access_list::INVALID.count(agreement);
                 }
                 match contrast(spec, header, block, &executed, shape, None) {
-                    Some(failure) if judges_access_list(&failure) => {
+                    Some(failure)
+                        if judges_access_list(&failure)
+                            || (failure.kind == FailKind::GasUsed
+                                && crate::runner::names_any(exception, &["INVALID_GAS_USED"])) =>
+                    {
                         return Err(Rejection::Protocol(failure));
                     }
                     _ => {}

@@ -64,6 +64,10 @@ impl AccessRecorder {
 
     /// Anota una ejecución. `state` es el del bloque **antes** de aplicarle
     /// `changes`.
+    ///
+    /// Una cuenta destruida no enumera sus slots en el diff, y no hace falta: desde
+    /// Cancun solo se destruye lo que nació en la misma tx, y nada nace sobre storage
+    /// ajeno. Lo que escribió ahí empezó y terminó en cero: quedan como lecturas.
     pub(crate) fn record(
         &mut self,
         state: &BlockState,
@@ -84,16 +88,6 @@ impl AccessRecorder {
             self.open_account(state, update.address)?;
             for slot in update.storage.keys() {
                 self.open_slot(state, update.address, *slot)?;
-            }
-            if update.destroyed {
-                // El borrado no enumera sus slots; los únicos que pudo cambiar
-                // son los que la ejecución tocó.
-                for (address, slot) in accesses
-                    .slots
-                    .range((update.address, U256::ZERO)..=(update.address, U256::MAX))
-                {
-                    self.open_slot(state, *address, *slot)?;
-                }
             }
         }
         Ok(())

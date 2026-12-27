@@ -117,6 +117,9 @@ pub struct Report {
     /// baseline, que para un fork sin entrada es cero.
     pub guest_failing_by_fork: GuestFailsByFork,
     pub failing: u32,
+    /// De `failing`, los casos que además están en `executed` (hoy: el sender
+    /// no sale de la firma). Cuentan para el exit code, no dos veces en el total.
+    pub failing_executed: u32,
     pub out_of_scope: u32,
     pub files_seen: u32,
     pub files_unparsed: u32,
@@ -137,6 +140,42 @@ impl Report {
             entry.example_case = case.to_owned();
             entry.example_message = message.chars().take(240).collect();
         }
+    }
+
+    /// Un caso que ejecutó desde el witness: clusteriza lo que salió mal y lo
+    /// suma a sus poblaciones.
+    fn record_executed(&mut self, run: &WitnessRun, case_label: &str, fork: &str) {
+        if let Err(e) = &run.root {
+            self.record((FailKind::PostRoot, head(e)), case_label, e);
+        }
+        if let Err(e) = &run.codec {
+            self.record((FailKind::Codec, head(e)), case_label, e);
+        }
+        // **Con dientes, a diferencia de `codec` y `root`**: que el sender no
+        // salga de la firma no es deuda tolerada, es la afirmación que la
+        // prueba sostiene.
+        if let Err(e) = &run.sender {
+            self.failing = self.failing.saturating_add(1);
+            self.failing_executed = self.failing_executed.saturating_add(1);
+            self.record((FailKind::Sender, head(e)), case_label, e);
+        }
+        match &run.guest {
+            Err(e) => {
+                let entry = self
+                    .guest_failing_by_fork
+                    .entry(fork.to_owned())
+                    .or_default();
+                *entry = entry.saturating_add(1);
+                self.record((FailKind::GuestStateTest, head(e)), case_label, e);
+            }
+            // Sin dientes caso a caso, pero con techo en el trinquete y con
+            // su razón en el reporte.
+            Ok(GuestJudgement::Unjudged(e)) => {
+                self.record((FailKind::GuestUnjudged, head(e)), case_label, e);
+            }
+            Ok(_) => {}
+        }
+        self.tally(run, case_label);
     }
 
     fn tally(&mut self, run: &WitnessRun, case_label: &str) {
@@ -171,7 +210,7 @@ impl Report {
     pub fn in_scope_total(&self) -> u32 {
         self.executed
             .saturating_add(self.deferred)
-            .saturating_add(self.failing)
+            .saturating_add(self.failing.saturating_sub(self.failing_executed))
     }
 }
 
@@ -239,36 +278,7 @@ pub fn run() -> Result<Report, String> {
                     // §post-root, con su conteo trinquetado. Se clusteriza para
                     // que se vea la causa, y no suma a `failing`.
                     WitnessOutcome::Executed(run) => {
-                        if let Err(e) = &run.root {
-                            report.record((FailKind::PostRoot, head(e)), &case_label, e);
-                        }
-                        if let Err(e) = &run.codec {
-                            report.record((FailKind::Codec, head(e)), &case_label, e);
-                        }
-                        // **Con dientes, a diferencia de `codec` y `root`**: que
-                        // el sender no salga de la firma no es deuda tolerada,
-                        // es la afirmación que la prueba sostiene.
-                        if let Err(e) = &run.sender {
-                            report.failing = report.failing.saturating_add(1);
-                            report.record((FailKind::Sender, head(e)), &case_label, e);
-                        }
-                        match &run.guest {
-                            Err(e) => {
-                                let entry = report
-                                    .guest_failing_by_fork
-                                    .entry(case.fork.clone())
-                                    .or_default();
-                                *entry = entry.saturating_add(1);
-                                report.record((FailKind::GuestStateTest, head(e)), &case_label, e);
-                            }
-                            // Sin dientes caso a caso, pero con techo en el
-                            // trinquete y con su razón en el reporte.
-                            Ok(GuestJudgement::Unjudged(e)) => {
-                                report.record((FailKind::GuestUnjudged, head(e)), &case_label, e);
-                            }
-                            Ok(_) => {}
-                        }
-                        report.tally(&run, &case_label);
+                        report.record_executed(&run, &case_label, &case.fork);
                     }
                     WitnessOutcome::NeedsBlockHash => {
                         report.deferred = report.deferred.saturating_add(1);
@@ -796,6 +806,29 @@ mod tests {
         let mut r = report(10, 2);
         r.failing = 3;
         assert_eq!(r.in_scope_total(), 15);
+    }
+
+    /// Un caso que ejecuta desde el witness y además falla (el sender no sale
+    /// de la firma) suma a `failing` para el exit code, pero en el denominador
+    /// es UN caso: contarlo en `executed` y en `failing` inflaría el total y el
+    /// cross-check contra el índice daría una diferencia que no existe.
+    #[test]
+    fn a_case_that_executes_and_fails_is_counted_once() {
+        let mut r = Report::default();
+        let run = WitnessRun {
+            bytes: 10,
+            nodes: 1,
+            root: Ok(()),
+            codec: Ok(()),
+            input: None,
+            guest: Ok(GuestJudgement::Matched),
+            sender: Err("otro sender".to_owned()),
+            executed_tx: true,
+        };
+        r.record_executed(&run, "caso", "Osaka");
+        assert_eq!(r.failing, 1, "el sender equivocado tiene dientes");
+        assert_eq!(r.executed, 1);
+        assert_eq!(r.in_scope_total(), 1);
     }
 
     /// Un caso cuya tx fue rechazada antes de ejecutar cuenta como ejecutado

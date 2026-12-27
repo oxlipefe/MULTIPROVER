@@ -528,25 +528,40 @@ mod tests {
         assert!(require_full_block(&j.encode(), &expected).is_ok());
     }
 
-    /// Amsterdam no está en el calendario de mainnet: ningún header de esa cadena
-    /// lo espera, tampoco el último que el calendario cubre.
+    /// **El borde de Amsterdam en mainnet, en los dos sentidos.** Desde el
+    /// segundo de la activación vale un journal de Amsterdam y no uno de BPO2; un
+    /// segundo antes, al revés. Los números van escritos: con la constante, un
+    /// calendario corrido pasaría igual.
     #[test]
-    fn an_amsterdam_journal_is_refused_for_every_mainnet_block() {
-        use repo_b_common::chainspec::{MAINNET_BPO2_TIMESTAMP, MAINNET_SCHEDULE_REVIEWED_UNTIL};
-        for timestamp in [MAINNET_BPO2_TIMESTAMP, MAINNET_SCHEDULE_REVIEWED_UNTIL] {
-            let header = mainnet_header(30_000_000, timestamp);
+    fn mainnet_swaps_bpo2_for_amsterdam_at_the_activation_second() {
+        for (timestamp, accepted, refused) in [
+            (1_800_974_422, Spec::Bpo2, Spec::Amsterdam),
+            (1_800_974_423, Spec::Amsterdam, Spec::Bpo2),
+        ] {
+            let mut header = mainnet_header(30_000_000, timestamp);
+            if accepted == Spec::Amsterdam {
+                header.block_access_list_hash = Some(B256::repeat_byte(0x17));
+                header.slot_number = Some(16_179_200);
+            }
             let Some(expected) = ExpectedBlock::mainnet(&header) else {
                 panic!("un bloque dentro del calendario tiene fork");
             };
             let mut j = journal();
             j.block_hash = expected.block_hash;
-            j.fork = Some(Spec::Amsterdam);
+            j.fork = Some(accepted);
+            assert_eq!(
+                require_full_block(&j.encode(), &expected),
+                Ok(j),
+                "{accepted:?} @ {timestamp}"
+            );
+            j.fork = Some(refused);
             assert_eq!(
                 require_full_block(&j.encode(), &expected),
                 Err(Refusal::Fork {
-                    expected: Spec::Bpo2,
-                    published: Some(Spec::Amsterdam)
-                })
+                    expected: accepted,
+                    published: Some(refused)
+                }),
+                "{refused:?} @ {timestamp}"
             );
         }
     }

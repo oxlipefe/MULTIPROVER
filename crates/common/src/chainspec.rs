@@ -81,8 +81,11 @@ pub const MAINNET_PRAGUE_TIMESTAMP: u64 = 1_746_612_311;
 pub const MAINNET_OSAKA_TIMESTAMP: u64 = 1_764_798_551;
 pub const MAINNET_BPO1_TIMESTAMP: u64 = 1_765_290_071;
 pub const MAINNET_BPO2_TIMESTAMP: u64 = 1_767_747_671;
+/// 2027-01-26 14:40:23 UTC: `amsterdamTime` de `eth-clients/mainnet`, el inicio
+/// de la época 505600.
+pub const MAINNET_AMSTERDAM_TIMESTAMP: u64 = 1_800_974_423;
 
-const MAINNET_ACTIVATIONS: [ForkActivation; 6] = [
+const MAINNET_ACTIVATIONS: [ForkActivation; 7] = [
     ForkActivation {
         timestamp: MAINNET_SHANGHAI_TIMESTAMP,
         spec: Spec::Shanghai,
@@ -107,19 +110,23 @@ const MAINNET_ACTIVATIONS: [ForkActivation; 6] = [
         timestamp: MAINNET_BPO2_TIMESTAMP,
         spec: Spec::Bpo2,
     },
+    ForkActivation {
+        timestamp: MAINNET_AMSTERDAM_TIMESTAMP,
+        spec: Spec::Amsterdam,
+    },
 ];
 
-/// Hasta dónde se revisó la tabla de mainnet: 2026-12-31 23:59:59 UTC
+/// Hasta dónde se revisó la tabla de mainnet: 2027-01-31 23:59:59 UTC
 /// (inclusivo).
 ///
 /// Un fork de mainnet se anuncia con semanas de antelación, con su timestamp de
 /// activación fijado en la meta-EIP y en los chainspecs de los clientes. Al
-/// 2026-11-18 no hay ninguno anunciado después de BPO2, así que hasta esta
+/// 2026-12-27 no hay ninguno anunciado después de Amsterdam, así que hasta esta
 /// fecha la tabla es completa. Pasada la fecha la tabla ya no puede afirmar
-/// eso: un fork nuevo se resolvería en silencio como BPO2. Por eso
+/// eso: un fork nuevo se resolvería en silencio como Amsterdam. Por eso
 /// [`mainnet_spec`] rechaza todo bloque posterior, y el horizonte se corre a
 /// mano cada vez que alguien vuelve a verificar la tabla contra los anuncios.
-pub const MAINNET_SCHEDULE_REVIEWED_UNTIL: u64 = 1_798_761_599;
+pub const MAINNET_SCHEDULE_REVIEWED_UNTIL: u64 = 1_801_439_999;
 
 /// Los forks post-Merge de mainnet, por timestamp.
 const MAINNET: ForkSchedule<'static> = ForkSchedule::new(Spec::Paris, &MAINNET_ACTIVATIONS);
@@ -155,6 +162,7 @@ mod tests {
             (MAINNET_OSAKA_TIMESTAMP, Spec::Prague, Spec::Osaka),
             (MAINNET_BPO1_TIMESTAMP, Spec::Osaka, Spec::Bpo1),
             (MAINNET_BPO2_TIMESTAMP, Spec::Bpo1, Spec::Bpo2),
+            (MAINNET_AMSTERDAM_TIMESTAMP, Spec::Bpo2, Spec::Amsterdam),
         ];
         for (at, before, after) in cases {
             assert_eq!(mainnet_spec(block, at - 1), Some(before), "{at} - 1");
@@ -164,7 +172,8 @@ mod tests {
     }
 
     /// Los timestamps de activación, tal como los publican el chainspec de
-    /// mainnet de go-ethereum y la meta-EIP de Fusaka (EIP-7607). Un número
+    /// mainnet de go-ethereum y la meta-EIP de Fusaka (EIP-7607), y el de
+    /// Amsterdam `eth-clients/mainnet` (`metadata/genesis.json`). Un número
     /// corrido en uno pasa los bordes de arriba —que se escriben con la misma
     /// constante—; este no.
     #[test]
@@ -175,19 +184,20 @@ mod tests {
         assert_eq!(MAINNET_OSAKA_TIMESTAMP, 1_764_798_551);
         assert_eq!(MAINNET_BPO1_TIMESTAMP, 1_765_290_071);
         assert_eq!(MAINNET_BPO2_TIMESTAMP, 1_767_747_671);
+        assert_eq!(MAINNET_AMSTERDAM_TIMESTAMP, 1_800_974_423);
         assert_eq!(MAINNET_PARIS_BLOCK, 15_537_394);
         assert_eq!(MAINNET_CHAIN_ID, 1);
     }
 
     /// El horizonte de la tabla, en su borde: el último segundo revisado todavía
-    /// es BPO2; el siguiente ya no tiene fork.
+    /// es Amsterdam; el siguiente ya no tiene fork.
     #[test]
     fn a_block_past_the_reviewed_horizon_has_no_spec() {
         let block = MAINNET_PARIS_BLOCK;
         let horizon = MAINNET_SCHEDULE_REVIEWED_UNTIL;
-        assert_eq!(horizon, 1_798_761_599, "2026-12-31 23:59:59 UTC");
-        assert_eq!(mainnet_spec(block, horizon - 1), Some(Spec::Bpo2));
-        assert_eq!(mainnet_spec(block, horizon), Some(Spec::Bpo2));
+        assert_eq!(horizon, 1_801_439_999, "2027-01-31 23:59:59 UTC");
+        assert_eq!(mainnet_spec(block, horizon - 1), Some(Spec::Amsterdam));
+        assert_eq!(mainnet_spec(block, horizon), Some(Spec::Amsterdam));
         assert_eq!(mainnet_spec(block, horizon + 1), None);
         assert_eq!(mainnet_spec(block, u64::MAX), None);
     }
@@ -207,7 +217,7 @@ mod tests {
     #[test]
     fn the_mainnet_table_is_well_formed() {
         assert!(MAINNET.spec_at(0).is_some());
-        assert_eq!(MAINNET.spec_at(u64::MAX), Some(Spec::Bpo2));
+        assert_eq!(MAINNET.spec_at(u64::MAX), Some(Spec::Amsterdam));
     }
 
     const T: u64 = 15_000;

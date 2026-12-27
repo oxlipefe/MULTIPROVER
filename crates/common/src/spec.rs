@@ -48,9 +48,10 @@ pub struct SpecRevision {
     pub eips: &'static [u16],
 }
 
-/// **Qué es "Amsterdam" en este motor.** En esa revisión el fork todavía no tiene
-/// fecha (`Unscheduled`): lo que se ejecuta bajo [`Spec::Amsterdam`] vale para ella,
-/// y no para lo que una red active si su definición cambia antes.
+/// **Qué es "Amsterdam" en este motor.** Que mainnet tenga fecha para el fork
+/// ([`crate::chainspec::MAINNET_AMSTERDAM_TIMESTAMP`]) no fija su definición: lo que
+/// se ejecuta bajo [`Spec::Amsterdam`] vale para esta revisión, y no para lo que una
+/// red active si la definición cambia antes.
 pub const AMSTERDAM_REVISION: SpecRevision = SpecRevision {
     tag: "tests@v21.0.3",
     commit: "391d8a05d5cb182542ac7e7330c858b6ee03f990",

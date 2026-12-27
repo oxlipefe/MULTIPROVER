@@ -1539,7 +1539,7 @@ mod tests {
         let state = state_with_sender(1_000_000_000);
         let mut create_tx = legacy_transfer(0, u128::from(BASE_FEE));
         create_tx.to = None;
-        create_tx.input = Bytes::from(vec![0x00; repo_b_interpreter::MAX_INITCODE_SIZE + 1]);
+        create_tx.input = Bytes::from(vec![0x00; initcode_size_limit(env().spec).unwrap_or(0) + 1]);
         create_tx.gas_limit = 10_000_000;
         assert!(matches!(
             vm.execute_tx(&create_tx, &env(), &state),

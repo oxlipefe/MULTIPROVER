@@ -54,7 +54,7 @@ pub enum Instruction {
 }
 
 /// Ancho del `PUSH` de un salto generado por la gramática: `PUSH2` cubre 64 KiB
-/// de código, más que el `MAX_CODE_SIZE` de EIP-170.
+/// de código, más que el tope de EIP-170.
 pub const GENERATED_JUMP_WIDTH: u8 = 2;
 
 impl Instruction {

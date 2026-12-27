@@ -36,7 +36,7 @@ pub use call::{
     SubcallOutcome,
 };
 pub use context::CallContext;
-pub use gas::{Gas, MAX_CODE_SIZE, MAX_INITCODE_SIZE};
+pub use gas::Gas;
 pub use host::{CreateTarget, Host, SStoreResult, SelfDestructResult, StateLoad};
 pub use interpreter::Interpreter;
 pub use memory::Memory;

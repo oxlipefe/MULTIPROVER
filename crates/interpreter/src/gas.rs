@@ -113,10 +113,10 @@ pub mod cost {
 
 /// EIP-170 (Spurious Dragon) — tope del código que una creación puede
 /// desplegar. Superarlo haltea la creación (no trunca).
-pub const MAX_CODE_SIZE: usize = 24576;
+pub const EIP170_MAX_CODE_SIZE: usize = 24576;
 
-/// EIP-3860 (Shanghai) — tope del initcode: el doble de `MAX_CODE_SIZE`.
-pub const MAX_INITCODE_SIZE: usize = 2 * MAX_CODE_SIZE;
+/// EIP-3860 (Shanghai) — tope del initcode: el doble de `EIP170_MAX_CODE_SIZE`.
+pub const EIP3860_MAX_INITCODE_SIZE: usize = 2 * EIP170_MAX_CODE_SIZE;
 
 /// EIP-150 (63/64): el caller retiene `⌊remaining/64⌋` y solo puede reenviar
 /// el resto, por más gas que pida el opcode.

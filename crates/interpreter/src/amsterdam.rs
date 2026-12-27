@@ -67,9 +67,9 @@ pub const REFUND_STORAGE_CLEAR: i64 =
 pub const REFUND_STORAGE_WRITE: i64 = STORAGE_WRITE as i64;
 
 /// EIP-7954: tope del código que una creación puede desplegar.
-pub const MAX_CODE_SIZE: usize = 0x10000;
+pub const EIP7954_MAX_CODE_SIZE: usize = 0x10000;
 /// EIP-7954: tope del initcode, que sigue siendo el doble.
-pub const MAX_INITCODE_SIZE: usize = 2 * MAX_CODE_SIZE;
+pub const EIP7954_MAX_INITCODE_SIZE: usize = 2 * EIP7954_MAX_CODE_SIZE;
 
 /// EIP-7825: tope del gas de **ejecución** de una tx, intrínseco incluido.
 pub const TX_MAX_GAS_LIMIT: u64 = 1 << 24;

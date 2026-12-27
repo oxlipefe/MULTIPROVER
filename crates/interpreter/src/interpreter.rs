@@ -1065,10 +1065,9 @@ impl Interpreter {
     /// CALL/CALLCODE/DELEGATECALL/STATICCALL — el opcode resuelve la tabla de
     /// contexto (spec §3) y TODO el gas; el executor solo abre el frame.
     ///
-    /// Orden de cobro (verificado contra revm — ver
-    /// it.1: revm cobra la memoria antes de los fijos, pero el total y las
-    /// rutas de fallo son idénticos porque el 63/64 se calcula sobre el
-    /// `remaining` posterior a todos ellos):
+    /// Orden de cobro (verificado contra revm, que cobra la memoria antes de los
+    /// fijos; el total y las rutas de fallo son idénticos porque el 63/64 se
+    /// calcula sobre el `remaining` posterior a todos ellos):
     /// 1. access del target (EIP-2929: cold 2600 / warm 100)
     /// 2. `G_callvalue` (9000) si CALL/CALLCODE con `value > 0`
     /// 3. expansión de memoria (ventana de args y de retorno)

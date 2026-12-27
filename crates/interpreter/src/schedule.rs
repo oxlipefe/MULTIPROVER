@@ -8,7 +8,7 @@
 use repo_b_common::spec::Spec;
 
 use crate::amsterdam;
-use crate::gas::{MAX_CODE_SIZE, MAX_INITCODE_SIZE, cost};
+use crate::gas::{EIP170_MAX_CODE_SIZE, EIP3860_MAX_INITCODE_SIZE, cost};
 
 /// Precios de acceso a cuentas de un fork.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,9 +67,9 @@ impl AccessCosts {
 #[must_use]
 pub fn code_size_limit(spec: Spec) -> usize {
     if spec.is_enabled(Spec::Amsterdam) {
-        amsterdam::MAX_CODE_SIZE
+        amsterdam::EIP7954_MAX_CODE_SIZE
     } else {
-        MAX_CODE_SIZE
+        EIP170_MAX_CODE_SIZE
     }
 }
 
@@ -78,9 +78,9 @@ pub fn code_size_limit(spec: Spec) -> usize {
 #[must_use]
 pub fn initcode_size_limit(spec: Spec) -> Option<usize> {
     if spec.is_enabled(Spec::Amsterdam) {
-        Some(amsterdam::MAX_INITCODE_SIZE)
+        Some(amsterdam::EIP7954_MAX_INITCODE_SIZE)
     } else if spec.is_enabled(Spec::Shanghai) {
-        Some(MAX_INITCODE_SIZE)
+        Some(EIP3860_MAX_INITCODE_SIZE)
     } else {
         None
     }

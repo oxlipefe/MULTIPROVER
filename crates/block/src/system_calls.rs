@@ -373,6 +373,7 @@ mod run_tests {
             blob_excess_gas: Some(0),
             blob_base_fee: Some(1),
             blob_base_fee_update_fraction: None,
+            slot_number: None,
         }
     }
 

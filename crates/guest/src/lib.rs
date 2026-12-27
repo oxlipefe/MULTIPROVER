@@ -43,6 +43,12 @@
 //!    `repo_b_block::system_calls`, la misma que corre el harness. Las de
 //!    cierre (7002 y 7251) sí son *checked*: un predeploy sin código o una
 //!    llamada que no termina en éxito invalidan el bloque.
+//! 3. **No prueba bloques de Amsterdam.** Los decodifica, los valida y los
+//!    ejecuta, pero su `blockAccessListHash` (EIP-7928) compromete una lista que
+//!    el motor no computa: `Full` termina en
+//!    `BlockError::BlockAccessListUnverified` y no hay journal. Los modos
+//!    ablacionados no llegan a esa regla, igual que no llegan al `stateRoot`, y
+//!    por eso no nombran ningún bloque.
 
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
@@ -210,6 +216,7 @@ impl CheckedBlock {
             blob_excess_gas: self.header.excess_blob_gas,
             blob_base_fee: None,
             blob_base_fee_update_fraction: None,
+            slot_number: self.header.slot_number,
         })
     }
 
@@ -345,7 +352,9 @@ pub fn check_block(input: &BlockInput) -> Result<CheckedBlock, GuestError> {
 }
 
 /// **Lo ejecutado contra el header**: el `requestsHash` (Prague+), y después
-/// `stateRoot`, `gasUsed`, `receiptsRoot` y bloom. Devuelve el post-state root,
+/// `stateRoot`, `gasUsed`, `receiptsRoot` y bloom. Desde Amsterdam el header
+/// compromete además la lista de accesos del bloque, que el motor no computa:
+/// un bloque así se rechaza siempre, al final. Devuelve el post-state root,
 /// que a esta altura es el `stateRoot` del header.
 fn check_post(
     checked: &CheckedBlock,
@@ -379,6 +388,8 @@ fn check_post(
         logs_bloom: block_logs_bloom(&salida.receipts),
     };
     validate_post_execution(&checked.header, &executed).map_err(GuestError::Block)?;
+    repo_b_block::require_verified_block_access_list(&checked.header, spec)
+        .map_err(GuestError::Block)?;
     Ok(state_root)
 }
 

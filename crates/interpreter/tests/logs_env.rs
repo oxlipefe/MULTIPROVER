@@ -1,6 +1,6 @@
 //! Tests de LOG0..LOG4 + opcodes de entorno (ORIGIN/GASPRICE/COINBASE/
 //! TIMESTAMP/NUMBER/PREVRANDAO/GASLIMIT/CHAINID/SELFBALANCE/BASEFEE/BLOBHASH/
-//! BLOBBASEFEE/BLOCKHASH),: seam `Host`).
+//! BLOBBASEFEE/SLOTNUM/BLOCKHASH),: seam `Host`).
 //!
 //! Convención de stack (Yellow Paper, igual que `tests/programs.rs` y
 //! `tests/storage.rs`): para LOGn(offset, len, topic1..topicN) el TOPE
@@ -16,7 +16,7 @@ use repo_b_interpreter::gas::cost;
 use repo_b_interpreter::host::{BlockEnv, TxEnv};
 use repo_b_interpreter::opcode::{
     BASEFEE, BLOBBASEFEE, BLOBHASH, BLOCKHASH, CHAINID, COINBASE, GASLIMIT, GASPRICE, LOG0, MSTORE,
-    NUMBER, ORIGIN, PREVRANDAO, PUSH1, PUSH32, RETURN, SELFBALANCE, TIMESTAMP,
+    NUMBER, ORIGIN, PREVRANDAO, PUSH1, PUSH32, RETURN, SELFBALANCE, SLOTNUM, TIMESTAMP,
 };
 use repo_b_interpreter::{CallContext, Halt, Host, Interpreter, InterpreterOutcome};
 
@@ -31,11 +31,15 @@ const GAS: u64 = 1_000_000;
 const CONTRACT: Address = Address::new([0xBB; 20]);
 
 fn run_program(code: &[u8], host: &mut dyn Host) -> InterpreterOutcome {
+    run_program_at(Spec::Prague, code, host)
+}
+
+fn run_program_at(spec: Spec, code: &[u8], host: &mut dyn Host) -> InterpreterOutcome {
     let context = CallContext {
         address: CONTRACT,
         ..CallContext::for_code(Bytes::copy_from_slice(code))
     };
-    run_frame(Interpreter::new(context, GAS, Spec::Prague), host)
+    run_frame(Interpreter::new(context, GAS, spec), host)
 }
 
 fn run_static(code: &[u8], host: &mut dyn Host) -> InterpreterOutcome {
@@ -153,6 +157,7 @@ fn sample_env() -> BlockEnv {
         base_fee: 42,
         prevrandao: B256::new([0x99; 32]),
         blob_base_fee: 3,
+        slot_number: 0x00C0_FFEE,
     }
 }
 
@@ -166,11 +171,16 @@ fn sample_tx() -> TxEnv {
 
 #[track_caller]
 fn assert_env_opcode(op: u8, expected: U256, gas_cost: u64) {
+    assert_env_opcode_at(Spec::Prague, op, expected, gas_cost);
+}
+
+#[track_caller]
+fn assert_env_opcode_at(spec: Spec, op: u8, expected: U256, gas_cost: u64) {
     let mut code = vec![op];
     return_top_epilogue(&mut code);
     let mut host = MockHost::new().with_env(sample_env()).with_tx(sample_tx());
 
-    let outcome = run_program(&code, &mut host);
+    let outcome = run_program_at(spec, &code, &mut host);
 
     assert_eq!(returned_word(&outcome), expected, "op 0x{op:02x}");
     // gas_cost del opcode + el epílogo: PUSH1(0)=3, MSTORE=3+3(expansión
@@ -233,6 +243,16 @@ fn chainid_pushes_the_chain_id() {
 #[test]
 fn basefee_pushes_the_block_base_fee() {
     assert_env_opcode(BASEFEE, U256::from(sample_env().base_fee), cost::BASE);
+}
+
+#[test]
+fn slotnum_pushes_the_block_slot_number() {
+    assert_env_opcode_at(
+        Spec::Amsterdam,
+        SLOTNUM,
+        U256::from(sample_env().slot_number),
+        cost::BASE,
+    );
 }
 
 #[test]

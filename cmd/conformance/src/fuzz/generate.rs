@@ -162,6 +162,8 @@ impl FuzzCase {
                 // Cancun, y pasarlo siempre mantiene el caso idéntico entre
                 // forks salvo por la regla que se está probando.
                 excess_blob_gas: Some(0),
+                // El generador no produce casos de Amsterdam (ver `FORKS`).
+                slot_number: None,
                 // La ventana COMPLETA de `BLOCKHASH`. Sin esto, los dos
                 // motores no reciben la misma información: `MemoryState` es
                 // fail-closed ante un ancestro que el fixture no declara

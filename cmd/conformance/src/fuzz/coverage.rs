@@ -94,6 +94,7 @@ fn probe_is_implemented(op: u8, spec: Spec) -> bool {
         blob_excess_gas: Some(0),
         blob_base_fee: None,
         blob_base_fee_update_fraction: None,
+        slot_number: None,
     };
     let tx = Transaction {
         tx_type: TxType::Legacy,

@@ -920,6 +920,7 @@ pub fn synthetic_corpus() -> SeedCorpus {
             base_fee: Some(10),
             prevrandao: Some(B256::with_last_byte(0x42)),
             excess_blob_gas: Some(0),
+            slot_number: None,
             block_hashes: [(0u64, crate::fuzz::seeds::ancestor_hash(0))]
                 .into_iter()
                 .collect(),

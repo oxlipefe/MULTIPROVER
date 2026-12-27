@@ -85,6 +85,9 @@ pub struct RawEnv {
     /// `None` en fixtures **pre-Merge** (ahí venía `currentDifficulty`).
     pub prevrandao: Option<B256>,
     pub excess_blob_gas: Option<u64>,
+    /// EIP-7843: el slot del bloque. `None` antes de Amsterdam; un caso de
+    /// Amsterdam sin él lo rechaza el motor, que no inventa un cero.
+    pub slot_number: Option<u64>,
     /// Hashes de bloques ancestros para `BLOCKHASH`. NO es campo
     /// EF: extensión propia de `fixtures/diff/` (opcional, `{}` si se omite —
     /// los fixtures vendoreados de `GeneralStateTests/` no lo traen).
@@ -248,6 +251,7 @@ impl StateTest {
             blob_excess_gas: self.env.excess_blob_gas,
             blob_base_fee: None,
             blob_base_fee_update_fraction: None,
+            slot_number: self.env.slot_number,
         }
     }
 }
@@ -296,6 +300,7 @@ fn parse_test(name: &str, body: &Value) -> Result<StateTest, String> {
         base_fee: env.get("currentBaseFee").map(hex_u64).transpose()?,
         prevrandao: env.get("currentRandom").map(hex_b256).transpose()?,
         excess_blob_gas: env.get("currentExcessBlobGas").map(hex_u64).transpose()?,
+        slot_number: env.get("slotNumber").map(hex_u64).transpose()?,
         block_hashes: env
             .get("blockHashes")
             .map(parse_block_hashes)

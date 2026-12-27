@@ -289,6 +289,8 @@ fn parse_header(value: &Value) -> Result<BlockHeader, String> {
                 .map(hex_b256)
                 .transpose()?,
             requests_hash: value.get("requestsHash").map(hex_b256).transpose()?,
+            block_access_list_hash: value.get("blockAccessListHash").map(hex_b256).transpose()?,
+            slot_number: value.get("slotNumber").map(hex_u64).transpose()?,
         },
     })
 }

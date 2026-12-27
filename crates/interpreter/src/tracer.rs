@@ -166,6 +166,7 @@ pub(crate) fn op_name(op: u8) -> String {
         opcode::BASEFEE => String::from("BASEFEE"),
         opcode::BLOBHASH => String::from("BLOBHASH"),
         opcode::BLOBBASEFEE => String::from("BLOBBASEFEE"),
+        opcode::SLOTNUM => String::from("SLOTNUM"),
         opcode::BLOCKHASH => String::from("BLOCKHASH"),
         opcode::ORIGIN => String::from("ORIGIN"),
         opcode::POP => String::from("POP"),

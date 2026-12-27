@@ -26,6 +26,10 @@ pub enum HeaderField {
     ParentBeaconBlockRoot,
     /// Prague, EIP-7685.
     RequestsHash,
+    /// Amsterdam, EIP-7928.
+    BlockAccessListHash,
+    /// Amsterdam, EIP-7843.
+    SlotNumber,
 }
 
 impl HeaderField {
@@ -39,6 +43,8 @@ impl HeaderField {
             Self::ExcessBlobGas => "excessBlobGas",
             Self::ParentBeaconBlockRoot => "parentBeaconBlockRoot",
             Self::RequestsHash => "requestsHash",
+            Self::BlockAccessListHash => "blockAccessListHash",
+            Self::SlotNumber => "slotNumber",
         }
     }
 }
@@ -148,6 +154,10 @@ pub enum BlockError {
     LogsBloom,
     /// EIP-7685: `requestsHash` distinto del de los requests del bloque.
     RequestsHash { declared: B256, computed: B256 },
+    /// EIP-7928: el header compromete una lista de accesos que nadie recomputó.
+    /// **No dice que el bloque sea inválido**: dice que su validez no se
+    /// verificó, y por eso no se acepta.
+    BlockAccessListUnverified { declared: B256 },
     /// EIP-6110: un log del contrato de depósito con un layout que no es el
     /// canónico.
     DepositLayout { reason: &'static str },
@@ -293,6 +303,10 @@ impl fmt::Display for BlockError {
             Self::RequestsHash { declared, computed } => write!(
                 f,
                 "requestsHash declarado {declared}, los requests del bloque dan {computed}"
+            ),
+            Self::BlockAccessListUnverified { declared } => write!(
+                f,
+                "blockAccessListHash declarado {declared}: el motor no computa la lista de accesos y no lo puede verificar"
             ),
             Self::DepositLayout { reason } => {
                 write!(f, "layout del DepositEvent: {reason}")

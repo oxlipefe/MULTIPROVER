@@ -13,6 +13,7 @@ mod support;
 use support::{NoopHost, run_frame};
 
 const BLOBBASEFEE: u8 = 0x4A;
+const SLOTNUM: u8 = 0x4B;
 const BLOBHASH: u8 = 0x49;
 const MCOPY: u8 = 0x5E;
 const TLOAD: u8 = 0x5C;
@@ -32,7 +33,7 @@ fn halts_as_unknown_opcode(outcome: &InterpreterOutcome) -> bool {
 
 /// Tabla del gating: cada opcode con su fork de activación y un programa
 /// mínimo que lo ejecuta. **Antes de su fork haltea; desde su fork, no.**
-fn cases() -> [(&'static str, Spec, Vec<u8>); 7] {
+fn cases() -> [(&'static str, Spec, Vec<u8>); 8] {
     [
         ("PUSH0", Spec::Shanghai, vec![PUSH0, POP, STOP]),
         ("TLOAD", Spec::Cancun, vec![PUSH1, 0x00, TLOAD, POP, STOP]),
@@ -53,6 +54,7 @@ fn cases() -> [(&'static str, Spec, Vec<u8>); 7] {
         ),
         ("BLOBBASEFEE", Spec::Cancun, vec![BLOBBASEFEE, POP, STOP]),
         ("CLZ", Spec::Osaka, vec![PUSH0, CLZ, POP, STOP]),
+        ("SLOTNUM", Spec::Amsterdam, vec![SLOTNUM, POP, STOP]),
     ]
 }
 
@@ -65,6 +67,8 @@ fn an_opcode_before_its_fork_halts_as_unknown() {
             Spec::Cancun,
             Spec::Prague,
             Spec::Osaka,
+            Spec::Bpo1,
+            Spec::Bpo2,
             Spec::Amsterdam,
         ] {
             let outcome = run_at(&code, spec);

@@ -473,6 +473,8 @@ mod tests {
             excess_blob_gas: Some(0),
             parent_beacon_block_root: Some(B256::repeat_byte(0x15)),
             requests_hash: Some(B256::repeat_byte(0x16)),
+            block_access_list_hash: None,
+            slot_number: None,
         }
     }
 

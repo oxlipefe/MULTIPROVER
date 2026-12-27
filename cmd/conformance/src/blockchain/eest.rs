@@ -88,6 +88,9 @@ pub struct Report {
     /// la nomenclatura del generador, no consenso. Se registra porque es lo
     /// único capaz de delatar un rechazo producido por la razón equivocada.
     pub rejected: BTreeMap<(String, FailKind), u32>,
+    /// Bloques aceptados, en casos que pasan, cuyo `blockAccessListHash` no
+    /// verificó nadie (EIP-7928).
+    pub bal_unverified: u32,
     /// Pasan/fallan por red del caso.
     pub per_fork: crate::eest::ForkTally,
     /// Una línea por caso fallido (ver `eest::write_failures`).
@@ -219,10 +222,12 @@ pub fn run_with(witness: bool) -> Result<Report, String> {
             }
             let case_label = format!("{label}::{} [{}]", short(&test.name), test.network);
             match driver::run_case_with(test, witness) {
-                CaseOutcome::Pass(rejected) => {
+                CaseOutcome::Pass(passed) => {
                     report.passing = report.passing.saturating_add(1);
                     crate::eest::tally(&mut report.per_fork, &test.network, true);
-                    for block in rejected {
+                    report.bal_unverified =
+                        report.bal_unverified.saturating_add(passed.bal_unverified);
+                    for block in passed.rejected {
                         let entry = report
                             .rejected
                             .entry((block.expectation, block.reason))
@@ -277,6 +282,13 @@ pub fn print_report(report: &Report) {
         report.passing, report.failing, report.out_of_scope
     );
     crate::eest::print_fork_tally(&report.per_fork);
+    if report.bal_unverified > 0 {
+        eprintln!(
+            "[KNOWN] bal_unverified: {} bloques aceptados sin verificar su `blockAccessListHash` \
+             (EIP-7928): el motor no computa la lista de accesos, y el guest los rechaza",
+            report.bal_unverified
+        );
+    }
 
     if !report.rejected.is_empty() {
         let total: u32 = report.rejected.values().copied().sum();
@@ -357,6 +369,7 @@ pub fn check_ratchet(report: &Report) -> Result<(), String> {
             "scope": "Paris..Prague",
             "in_scope": report.in_scope_total(),
             "passing": current,
+            "bal_unverified": report.bal_unverified,
         });
         let rendered = format!(
             "{}\n",

@@ -170,6 +170,9 @@ impl State for MemState {
     }
 }
 
+/// El slot de todo `env` de Amsterdam de estos tests.
+pub const SLOT_NUMBER: u64 = 0x00C0_FFEE;
+
 pub fn env(spec: Spec) -> BlockEnv {
     BlockEnv {
         spec,
@@ -183,5 +186,6 @@ pub fn env(spec: Spec) -> BlockEnv {
         blob_excess_gas: Some(0),
         blob_base_fee: Some(1),
         blob_base_fee_update_fraction: None,
+        slot_number: spec.is_enabled(Spec::Amsterdam).then_some(SLOT_NUMBER),
     }
 }

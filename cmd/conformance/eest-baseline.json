@@ -1,7 +1,18 @@
 {
-  "_comment": "Trinquete del eje state_test, por fork y EXACTO en los dos sentidos: menos es regresión, más se firma moviendo este archivo en un commit explícito. Release tests@v21.0.3, 65 045 casos en scope, Paris..Amsterdam. Pasan todos: ningún fork admite un pin de fallas. Ninguna tx inválida se acepta.",
+  "_comment": "Trinquete del eje state_test, por fork y EXACTO en los dos sentidos: menos es regresión, más se firma moviendo este archivo en un commit explícito. Release tests@v21.0.3, 65 045 casos en scope, Paris..Amsterdam. Pasan todos: ningún fork admite un pin de fallas. Ninguna tx inválida se acepta. Los casos fuera del scope se pinean por red y coinciden con el índice del release.",
   "accepted_invalid_tx_by_fork": {},
   "failing_by_fork": {},
+  "out_of_scope_by_fork": {
+    "Berlin": 3593,
+    "Byzantium": 2332,
+    "ConstantinopleFix": 2525,
+    "Frontier": 813,
+    "Homestead": 883,
+    "Istanbul": 2652,
+    "London": 3874,
+    "SpuriousDragon": 961,
+    "TangerineWhistle": 881
+  },
   "passing_by_fork": {
     "Amsterdam": 16907,
     "Cancun": 11578,

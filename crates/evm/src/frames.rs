@@ -19,9 +19,10 @@ use repo_b_interpreter::call::{
     CallInputs, CreateInputs, CreateKind, CreateOutcome, InterpreterAction, SubcallOutcome,
 };
 use repo_b_interpreter::context::CallContext;
-use repo_b_interpreter::gas::{Gas, MAX_CODE_SIZE};
+use repo_b_interpreter::gas::Gas;
 use repo_b_interpreter::interpreter::Interpreter;
 use repo_b_interpreter::result::{Halt, InterpreterOutcome};
+use repo_b_interpreter::schedule::code_size_limit;
 use repo_b_interpreter::{CALL_DEPTH_LIMIT, StateGas};
 
 use crate::error::{InternalError, VmError};
@@ -231,6 +232,7 @@ pub(crate) fn run(
                             &mut finished.interpreter,
                             outcome,
                             address,
+                            spec,
                         );
                         let state_gas = finished.interpreter.state_gas();
                         let Some(parent) = frames.last_mut() else {
@@ -524,12 +526,13 @@ fn finish_create(
     interpreter: &mut Interpreter,
     outcome: InterpreterOutcome,
     address: Address,
+    spec: Spec,
 ) -> (InterpreterOutcome, Option<Address>) {
     let InterpreterOutcome::Success { output, .. } = outcome else {
         journal.revert_to(checkpoint);
         return (outcome, None);
     };
-    let accepted = if output.len() > MAX_CODE_SIZE {
+    let accepted = if output.len() > code_size_limit(spec) {
         Err(Halt::CreateContractSizeLimit)
     } else if output.first() == Some(&EF_PREFIX) {
         Err(Halt::CreateContractStartingWithEF)

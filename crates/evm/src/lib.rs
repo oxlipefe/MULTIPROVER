@@ -41,8 +41,8 @@ pub use own_vm::OwnVm;
 pub use result::{ExecutionOutcome, ExecutionResult, StateChanges};
 pub use state::State;
 pub use system_call::{
-    BEACON_ROOTS_ADDRESS, CONSOLIDATION_REQUESTS_ADDRESS, HISTORY_STORAGE_ADDRESS,
-    WITHDRAWAL_REQUESTS_ADDRESS,
+    BEACON_ROOTS_ADDRESS, BUILDER_DEPOSIT_REQUESTS_ADDRESS, BUILDER_EXIT_REQUESTS_ADDRESS,
+    CONSOLIDATION_REQUESTS_ADDRESS, HISTORY_STORAGE_ADDRESS, WITHDRAWAL_REQUESTS_ADDRESS,
 };
 pub use types::{
     AccountInfo, AccountOverride, BlockEnv, CallRequest, CodeMetadata, SYSTEM_ADDRESS,

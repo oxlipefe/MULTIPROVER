@@ -26,12 +26,12 @@ pub enum Halt {
     OutOfOffset,
     /// Escritura de estado (SSTORE/TSTORE) dentro de un contexto `STATICCALL`.
     StateChangeDuringStaticCall,
-    /// EIP-3860 — initcode de CREATE/CREATE2 por encima de
-    /// `MAX_INITCODE_SIZE` (49152). Se chequea ANTES de cobrar el costo por
+    /// EIP-3860 — initcode de CREATE/CREATE2 por encima del tope del fork
+    /// (`schedule::initcode_size_limit`). Se chequea ANTES de cobrar el costo por
     /// palabra del initcode.
     CreateInitCodeSizeLimit,
-    /// EIP-170 — el código a desplegar supera `MAX_CODE_SIZE`
-    /// (24576). Lo detecta el executor al cerrar el frame de creación.
+    /// EIP-170 — el código a desplegar supera el tope del fork
+    /// (`schedule::code_size_limit`). Lo detecta el executor al cerrar el frame de creación.
     CreateContractSizeLimit,
     /// EIP-3541 — el código a desplegar arranca con `0xEF`.
     CreateContractStartingWithEF,

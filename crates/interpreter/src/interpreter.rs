@@ -24,12 +24,12 @@ use crate::call::{
     SubcallOutcome,
 };
 use crate::context::CallContext;
-use crate::gas::{Gas, MAX_INITCODE_SIZE, cost, max_forwardable, refund};
+use crate::gas::{Gas, cost, max_forwardable, refund};
 use crate::host::{AccountLoad, Host, SStoreResult, SelfDestructResult};
 use crate::memory::Memory;
 use crate::opcode;
 use crate::result::{Halt, InterpreterOutcome};
-use crate::schedule::AccessCosts;
+use crate::schedule::{AccessCosts, exceeds_initcode_limit};
 use crate::stack::Stack;
 use crate::state_gas::StateGas;
 
@@ -1166,7 +1166,7 @@ impl Interpreter {
     /// (`instructions/contract.rs::create`):
     /// 1. gate de static ANTES de tocar el stack (EIP-214).
     /// 2. pop `value, offset, len` (el `salt` de CREATE2 se popea DESPUÉS).
-    /// 3. **solo si `len != 0`**: EIP-3860 (`len > MAX_INITCODE_SIZE` ⇒ halt)
+    /// 3. **solo si `len != 0`**: EIP-3860 (`len` sobre el tope del fork ⇒ halt)
     ///    → `2·⌈len/32⌉` → expansión de memoria → copia del initcode. Con
     ///    `len == 0` el offset ni se valida ni cobra (regla de RETURN/REVERT).
     /// 4. `G_create` (32000); CREATE2 popea `salt` y cobra `32000 + 6·⌈len/32⌉`
@@ -1191,7 +1191,7 @@ impl Interpreter {
         } else {
             // EIP-3860: el tope se chequea ANTES de cobrar por palabra — y,
             // como el costo, **no existe antes de Shanghai**.
-            if self.spec.is_enabled(Spec::Shanghai) && len > initcode_size_limit() {
+            if exceeds_initcode_limit(len, self.spec) {
                 return Err(Halt::CreateInitCodeSizeLimit);
             }
             let words = len.div_ceil(32);
@@ -1516,13 +1516,6 @@ impl Interpreter {
             gas_used: self.gas.used(),
         }
     }
-}
-
-/// `MAX_INITCODE_SIZE` (EIP-3860) como `u64`, para comparar contra el `len`
-/// del stack sin castear el input hostil hacia abajo. La constante es 49152:
-/// entra en `u64` en cualquier plataforma; el `unwrap_or` es defensa muerta.
-fn initcode_size_limit() -> u64 {
-    u64::try_from(MAX_INITCODE_SIZE).unwrap_or(u64::MAX)
 }
 
 /// Una dirección como palabra de stack: 20 bytes big-endian right-aligned.

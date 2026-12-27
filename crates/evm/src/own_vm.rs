@@ -22,9 +22,9 @@ use repo_b_common::primitives::{Address, Bytes, KECCAK256_EMPTY, U256};
 use repo_b_common::receipt::Receipt;
 use repo_b_common::transaction::{Transaction, TxType};
 use repo_b_common::withdrawal::Withdrawal;
-use repo_b_interpreter::MAX_INITCODE_SIZE;
 use repo_b_interpreter::amsterdam;
 use repo_b_interpreter::gas::cost;
+use repo_b_interpreter::schedule::initcode_size_limit;
 
 use crate::access_recorder::AccessRecorder;
 use crate::block::BlockState;
@@ -704,10 +704,10 @@ fn validate_and_execute(
     let is_create = tx.to.is_none();
     // EIP-3860 a nivel tx: un initcode por encima del tope invalida la tx
     // ENTERA (no es un halt del frame, como sí lo es en el opcode).
-    // EIP-3860 (Shanghai): antes no hay tope de initcode a nivel tx.
-    if is_create && env.spec.is_enabled(Spec::Shanghai) && tx.input.len() > MAX_INITCODE_SIZE {
+    let over_limit = initcode_size_limit(env.spec).is_some_and(|limit| tx.input.len() > limit);
+    if is_create && over_limit {
         return Err(invalid_tx(
-            "initcode de la tx por encima de MAX_INITCODE_SIZE (EIP-3860)",
+            "initcode de la tx por encima del tope del fork (EIP-3860)",
         ));
     }
     // --- Validación de consenso de la tx ---
@@ -1539,7 +1539,7 @@ mod tests {
         let state = state_with_sender(1_000_000_000);
         let mut create_tx = legacy_transfer(0, u128::from(BASE_FEE));
         create_tx.to = None;
-        create_tx.input = Bytes::from(vec![0x00; MAX_INITCODE_SIZE + 1]);
+        create_tx.input = Bytes::from(vec![0x00; repo_b_interpreter::MAX_INITCODE_SIZE + 1]);
         create_tx.gas_limit = 10_000_000;
         assert!(matches!(
             vm.execute_tx(&create_tx, &env(), &state),

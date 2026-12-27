@@ -122,8 +122,8 @@ pub struct GuestInput<'a> {
     /// hacen irrepresentable pedir que una llamada de cierre corra al arrancar.
     ///
     /// Corren **después** del settle de withdrawals y antes de cerrar, porque
-    /// su output es la fuente de dos de los tres tipos de request de EIP-7685 y
-    /// esos requests se derivan del estado que las withdrawals ya dejaron.
+    /// su output es la fuente de casi todos los requests de EIP-7685 (menos los
+    /// depósitos), y esos requests se derivan del estado que las withdrawals ya dejaron.
     pub closing_system_calls: &'a [SystemCall],
 }
 
@@ -132,7 +132,7 @@ pub struct GuestInput<'a> {
 pub struct BlockOutput {
     pub changes: StateChanges,
     /// Los outputs crudos de `closing_system_calls`, **en el mismo orden**. Son
-    /// la fuente de dos de los tres tipos de request de EIP-7685.
+    /// la fuente de los requests de EIP-7685 que no son depósitos.
     pub closing_outputs: Vec<Bytes>,
     /// Un receipt por tx ejecutada: de acá salen `receiptsRoot`, el bloom y los
     /// depósitos de EIP-6110.
@@ -377,12 +377,7 @@ fn check_post(
     repo_b_block::check_block_access_list_size(&checked.header, access_list, spec)
         .map_err(GuestError::Block)?;
     if spec.is_enabled(Spec::Prague) {
-        let [withdrawal, consolidation] = salida.closing_outputs.as_slice() else {
-            return Err(GuestError::Input(
-                "un bloque de Prague sin las dos system calls de cierre",
-            ));
-        };
-        let requests = collect_requests(&salida.receipts, withdrawal, consolidation)
+        let requests = collect_requests(&salida.receipts, &salida.closing_outputs, spec)
             .map_err(GuestError::Block)?;
         repo_b_block::check_requests_hash(&checked.header, requests_hash(&requests), spec)
             .map_err(GuestError::Block)?;

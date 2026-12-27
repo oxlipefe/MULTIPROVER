@@ -35,18 +35,20 @@ const IN_SCOPE: [&str; 7] = [
 /// `blockchain_test`, así que el eje `state_test` no tiene contraparte y el test
 /// que compara los dos `IN_SCOPE` no las mira.
 ///
-/// Son todas las que cruza una cadena real de mainnet desde el Merge: cada una
+/// Son todas las que cruza una cadena real de mainnet desde el Merge, incluida la
+/// que viene: cada una
 /// juzga lo que solo existe en el bloque de activación (los campos del header
 /// que aparecen, el `excessBlobGas` que arranca, un predeploy que todavía no se
 /// desplegó). Fuera, con la razón: `BPO2ToBPO3` y `BPO3ToBPO4` exigen forks que
 /// mainnet no tiene.
-const TRANSITIONS_IN_SCOPE: [&str; 6] = [
+const TRANSITIONS_IN_SCOPE: [&str; 7] = [
     "ParisToShanghaiAtTime15k",
     "ShanghaiToCancunAtTime15k",
     "CancunToPragueAtTime15k",
     "PragueToOsakaAtTime15k",
     "OsakaToBPO1AtTime15k",
     "BPO1ToBPO2AtTime15k",
+    "BPO2ToAmsterdamAtTime15k",
 ];
 
 /// ¿Este `network` se mide?

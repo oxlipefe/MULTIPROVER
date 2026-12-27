@@ -154,6 +154,9 @@ pub enum BlockError {
     LogsBloom,
     /// EIP-7685: `requestsHash` distinto del de los requests del bloque.
     RequestsHash { declared: B256, computed: B256 },
+    /// El bloque no trae un output por cada system call de cierre de su fork. No
+    /// es un veredicto sobre el bloque: quien lo ejecutó no corrió las que tocaban.
+    RequestSources { expected: usize, outputs: usize },
     /// EIP-7928: la lista de accesos tiene más ítems que los que el `gasLimit`
     /// del bloque paga.
     BlockAccessListTooLarge { items: u64, max: u64 },
@@ -312,6 +315,10 @@ impl fmt::Display for BlockError {
             Self::RequestsHash { declared, computed } => write!(
                 f,
                 "requestsHash declarado {declared}, los requests del bloque dan {computed}"
+            ),
+            Self::RequestSources { expected, outputs } => write!(
+                f,
+                "el fork tiene {expected} system calls de cierre y el bloque trae {outputs} outputs"
             ),
             Self::BlockAccessListUnverified { declared } => write!(
                 f,

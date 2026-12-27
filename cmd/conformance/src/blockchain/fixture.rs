@@ -15,6 +15,10 @@ use alloy_primitives::{B64, Bloom};
 use repo_b_block::Header;
 use repo_b_common::access_list::AccessList;
 use repo_b_common::authorization::AuthorizationList;
+use repo_b_common::block_access_list::{
+    AccountChanges, BalanceChange, BlockAccessList, CodeChange, NonceChange, SlotChanges,
+    StorageChange,
+};
 use repo_b_common::primitives::{Address, B256, Bytes, U256};
 use repo_b_common::transaction::{Transaction, TxType};
 use repo_b_common::withdrawal::Withdrawal;
@@ -75,6 +79,10 @@ pub struct TestBlock {
     /// trae el campo; post-Merge la lista tiene que estar vacía, y esa regla
     /// la aplica la validación, no el parser.
     pub ommers: Option<usize>,
+    /// EIP-7928: la lista de accesos que el fixture publica, **en el orden en que
+    /// la publica**. Es un oráculo de diagnóstico, nunca una fuente: el juez es el
+    /// hash del header, y en un bloque inválido esta lista puede ser la corrupta.
+    pub block_access_list: Option<BlockAccessList>,
     /// RLP crudo recibido. EIP-7934 limita ESTE objeto completo; re-encodificar
     /// la vista decodificada sería medir otra secuencia de bytes.
     pub rlp: Bytes,
@@ -248,14 +256,60 @@ fn parse_block(value: &Value) -> Result<TestBlock, String> {
         None | Some(Value::Null) => None,
         Some(list) => Some(hex_array(list, parse_withdrawal)?),
     };
+    let block_access_list = match body.get("blockAccessList") {
+        None | Some(Value::Null) => None,
+        Some(list) => Some(BlockAccessList(hex_array(list, parse_account_changes)?)),
+    };
     Ok(TestBlock {
         expect_exception,
         header,
         transactions,
         withdrawals,
         ommers,
+        block_access_list,
         rlp: hex_bytes(field(value, "rlp")?)?,
     })
+}
+
+fn parse_account_changes(value: &Value) -> Result<AccountChanges, String> {
+    Ok(AccountChanges {
+        address: hex_address(field(value, "address")?)?,
+        storage_changes: hex_array(field(value, "storageChanges")?, |slot| {
+            Ok(SlotChanges {
+                slot: hex_u256(field(slot, "slot")?)?,
+                changes: hex_array(field(slot, "slotChanges")?, |change| {
+                    Ok(StorageChange {
+                        index: block_access_index(change)?,
+                        new_value: hex_u256(field(change, "postValue")?)?,
+                    })
+                })?,
+            })
+        })?,
+        storage_reads: hex_array(field(value, "storageReads")?, hex_u256)?,
+        balance_changes: hex_array(field(value, "balanceChanges")?, |change| {
+            Ok(BalanceChange {
+                index: block_access_index(change)?,
+                post_balance: hex_u256(field(change, "postBalance")?)?,
+            })
+        })?,
+        nonce_changes: hex_array(field(value, "nonceChanges")?, |change| {
+            Ok(NonceChange {
+                index: block_access_index(change)?,
+                new_nonce: hex_u64(field(change, "postNonce")?)?,
+            })
+        })?,
+        code_changes: hex_array(field(value, "codeChanges")?, |change| {
+            Ok(CodeChange {
+                index: block_access_index(change)?,
+                new_code: hex_bytes(field(change, "newCode")?)?,
+            })
+        })?,
+    })
+}
+
+fn block_access_index(change: &Value) -> Result<u32, String> {
+    let index = hex_u64(field(change, "blockAccessIndex")?)?;
+    u32::try_from(index).map_err(|_| format!("blockAccessIndex fuera de rango: {index}"))
 }
 
 fn parse_header(value: &Value) -> Result<BlockHeader, String> {

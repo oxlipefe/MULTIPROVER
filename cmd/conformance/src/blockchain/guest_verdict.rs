@@ -141,6 +141,7 @@ pub fn is_mid_execution(kind: FailKind) -> bool {
             | FailKind::SystemCall
             | FailKind::SystemContractEmpty
             | FailKind::Requests
+            | FailKind::BlockAccessListSize
             | FailKind::DepositLayout
     )
 }

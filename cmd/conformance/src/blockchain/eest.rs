@@ -88,8 +88,8 @@ pub struct Report {
     /// la nomenclatura del generador, no consenso. Se registra porque es lo
     /// único capaz de delatar un rechazo producido por la razón equivocada.
     pub rejected: BTreeMap<(String, FailKind), u32>,
-    /// Bloques aceptados, en casos que pasan, cuyo `blockAccessListHash` no
-    /// verificó nadie (EIP-7928).
+    /// Bloques aceptados, en casos que pasan, cuyo `blockAccessListHash` no es el
+    /// de la lista construida (EIP-7928). Tiene que ser cero.
     pub bal_unverified: u32,
     /// Pasan/fallan por red del caso.
     pub per_fork: crate::eest::ForkTally,
@@ -282,10 +282,11 @@ pub fn print_report(report: &Report) {
         report.passing, report.failing, report.out_of_scope
     );
     crate::eest::print_fork_tally(&report.per_fork);
+    super::access_list::print_tally();
     if report.bal_unverified > 0 {
         eprintln!(
-            "[KNOWN] bal_unverified: {} bloques aceptados sin verificar su `blockAccessListHash` \
-             (EIP-7928): el motor no computa la lista de accesos, y el guest los rechaza",
+            "[FAIL] bal_unverified: {} bloques aceptados con un `blockAccessListHash` que no es \
+             el de la lista construida",
             report.bal_unverified
         );
     }

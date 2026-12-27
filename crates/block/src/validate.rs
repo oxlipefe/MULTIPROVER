@@ -21,6 +21,7 @@
 //! fuera del piso.
 
 use alloy_primitives::{B64, B256, Bloom};
+use repo_b_common::block_access_list::BlockAccessList;
 use repo_b_common::spec::Spec;
 use repo_b_common::withdrawal::Withdrawal;
 
@@ -426,17 +427,61 @@ pub fn check_requests_hash(header: &Header, computed: B256, spec: Spec) -> Resul
     Ok(())
 }
 
-/// EIP-7928: el `blockAccessListHash` del header tiene que ser el de la lista de
-/// accesos que la ejecución produjo, y este motor todavía no la computa.
+/// EIP-7928: gas de bloque que respalda cada ítem de la lista de accesos.
+pub const BLOCK_ACCESS_LIST_ITEM_GAS: u64 = 2_000;
+
+/// EIP-7928: la lista de accesos no puede tener más ítems —direcciones más slots
+/// distintos por cuenta— que los que el `gasLimit` del bloque paga. El borde es
+/// inclusivo.
 ///
-/// Fail-closed: desde Amsterdam un bloque con el compromiso sin verificar **no se
-/// acepta**, aunque todo lo demás cierre. No es un juicio sobre el bloque {2014}puede
-/// ser perfectamente válido{2014}, es que afirmar su validez exige una regla que nadie
-/// evaluó. Corre última, para que un bloque que viola otra regla se rechace por
-/// ella.
-pub fn require_verified_block_access_list(header: &Header, spec: Spec) -> Result<(), BlockError> {
-    if !spec.is_enabled(Spec::Amsterdam) {
+/// Corre antes de contrastar lo ejecutado contra el header: es una regla sobre lo
+/// que el bloque hizo, no sobre lo que declara.
+pub fn check_block_access_list_size(
+    header: &Header,
+    list: Option<&BlockAccessList>,
+    spec: Spec,
+) -> Result<(), BlockError> {
+    let Some((list, _)) = committed_access_list(header, list, spec)? else {
         return Ok(());
+    };
+    let items = list.item_count();
+    let max = header.gas_limit / BLOCK_ACCESS_LIST_ITEM_GAS;
+    if items > max {
+        return Err(BlockError::BlockAccessListTooLarge { items, max });
+    }
+    Ok(())
+}
+
+/// EIP-7928: el `blockAccessListHash` del header tiene que ser el de la lista que
+/// **la ejecución produjo**. La lista que venga con el bloque nunca entra acá.
+///
+/// Es la última regla de lo ejecutado, para que un bloque que además viola otra se
+/// rechace por ella.
+pub fn check_block_access_list_hash(
+    header: &Header,
+    list: Option<&BlockAccessList>,
+    spec: Spec,
+) -> Result<(), BlockError> {
+    let Some((list, declared)) = committed_access_list(header, list, spec)? else {
+        return Ok(());
+    };
+    let computed = list.hash();
+    if computed != declared {
+        return Err(BlockError::BlockAccessListHash { declared, computed });
+    }
+    Ok(())
+}
+
+/// La lista del bloque y el hash que el header le compromete; `None` en los forks
+/// que no la tienen. Fail-closed: un header sin compromiso, o un compromiso sin
+/// lista que lo respalde, es un error y no un bloque sin accesos.
+fn committed_access_list<'a>(
+    header: &Header,
+    list: Option<&'a BlockAccessList>,
+    spec: Spec,
+) -> Result<Option<(&'a BlockAccessList, B256)>, BlockError> {
+    if !spec.is_enabled(Spec::Amsterdam) {
+        return Ok(None);
     }
     let declared = header
         .block_access_list_hash
@@ -444,7 +489,20 @@ pub fn require_verified_block_access_list(header: &Header, spec: Spec) -> Result
             field: HeaderField::BlockAccessListHash,
             spec,
         })?;
-    Err(BlockError::BlockAccessListUnverified { declared })
+    let list = list.ok_or(BlockError::BlockAccessListUnverified { declared })?;
+    Ok(Some((list, declared)))
+}
+
+/// Un fork al que le faltan reglas no se afirma: se ejecuta y se contrasta, y el
+/// bloque no se acepta. Hoy es Amsterdam.
+///
+/// Corre después de todo lo demás: que un bloque llegue acá dice que lo que sí
+/// está implementado cierra.
+pub fn require_complete_fork(spec: Spec) -> Result<(), BlockError> {
+    if spec.is_enabled(Spec::Amsterdam) {
+        return Err(BlockError::ForkUnderConstruction { spec });
+    }
+    Ok(())
 }
 
 /// Lo que produjo la ejecución del bloque, ya reducido a lo que el header
@@ -496,6 +554,9 @@ pub fn validate_post_execution(
 mod tests {
     use super::*;
     use alloc::vec;
+
+    use alloy_primitives::{Address, U256};
+    use repo_b_common::block_access_list::AccountChanges;
 
     use crate::header::tests::prague_genesis;
 
@@ -1324,27 +1385,99 @@ mod tests {
 
     /// Desde Amsterdam ningún bloque pasa: el compromiso no lo verifica nadie, ni
     /// siquiera el de la lista vacía. Antes, la regla no existe.
+    /// Una lista de `accounts` cuentas con `slots` lecturas cada una.
+    fn access_list(accounts: u8, slots: u64) -> BlockAccessList {
+        BlockAccessList(
+            (0..accounts)
+                .map(|i| AccountChanges {
+                    address: Address::with_last_byte(i),
+                    storage_reads: (0..slots).map(U256::from).collect(),
+                    ..AccountChanges::default()
+                })
+                .collect(),
+        )
+    }
+
+    fn committing_to(list: &BlockAccessList) -> Header {
+        let mut header = genesis_of(Spec::Amsterdam);
+        header.block_access_list_hash = Some(list.hash());
+        header
+    }
+
     #[test]
-    fn an_unverified_block_access_list_is_never_accepted() {
-        let header = genesis_of(Spec::Amsterdam);
+    fn the_access_list_hash_is_the_one_of_the_list_that_was_built() {
+        let list = access_list(2, 1);
+        let header = committing_to(&list);
         assert_eq!(
-            require_verified_block_access_list(&header, Spec::Amsterdam),
-            Err(BlockError::BlockAccessListUnverified {
-                declared: EMPTY_OMMERS_HASH
+            check_block_access_list_hash(&header, Some(&list), Spec::Amsterdam),
+            Ok(())
+        );
+        let other = access_list(2, 2);
+        assert_eq!(
+            check_block_access_list_hash(&header, Some(&other), Spec::Amsterdam),
+            Err(BlockError::BlockAccessListHash {
+                declared: list.hash(),
+                computed: other.hash(),
             })
         );
-        let mut without = header;
-        without.block_access_list_hash = None;
-        assert!(matches!(
-            require_verified_block_access_list(&without, Spec::Amsterdam),
-            Err(BlockError::MissingField { .. })
-        ));
-        for spec in [Spec::Paris, Spec::Prague, Spec::Osaka, Spec::Bpo2] {
+    }
+
+    #[test]
+    fn the_access_list_is_bounded_by_the_block_gas_limit() {
+        // Dos cuentas con tres slots cada una: ocho ítems.
+        let list = access_list(2, 3);
+        let mut header = committing_to(&list);
+        for (gas_limit, max) in [(16_000, 8), (17_999, 8)] {
+            header.gas_limit = gas_limit;
             assert_eq!(
-                require_verified_block_access_list(&genesis_of(spec), spec),
+                check_block_access_list_size(&header, Some(&list), Spec::Amsterdam),
                 Ok(()),
-                "{spec:?}"
+                "{max}"
             );
         }
+        header.gas_limit = 15_999;
+        assert_eq!(
+            check_block_access_list_size(&header, Some(&list), Spec::Amsterdam),
+            Err(BlockError::BlockAccessListTooLarge { items: 8, max: 7 })
+        );
+    }
+
+    type AccessListRule = fn(&Header, Option<&BlockAccessList>, Spec) -> Result<(), BlockError>;
+    const ACCESS_LIST_RULES: [AccessListRule; 2] =
+        [check_block_access_list_size, check_block_access_list_hash];
+
+    #[test]
+    fn a_commitment_without_a_list_is_never_accepted() {
+        let header = genesis_of(Spec::Amsterdam);
+        let mut without = header.clone();
+        without.block_access_list_hash = None;
+        for rule in ACCESS_LIST_RULES {
+            assert_eq!(
+                rule(&header, None, Spec::Amsterdam),
+                Err(BlockError::BlockAccessListUnverified {
+                    declared: EMPTY_OMMERS_HASH
+                })
+            );
+            assert!(matches!(
+                rule(&without, Some(&access_list(0, 0)), Spec::Amsterdam),
+                Err(BlockError::MissingField { .. })
+            ));
+        }
+    }
+
+    #[test]
+    fn only_amsterdam_has_an_access_list_and_is_still_incomplete() {
+        for spec in [Spec::Paris, Spec::Prague, Spec::Osaka, Spec::Bpo2] {
+            for rule in ACCESS_LIST_RULES {
+                assert_eq!(rule(&genesis_of(spec), None, spec), Ok(()), "{spec:?}");
+            }
+            assert_eq!(require_complete_fork(spec), Ok(()), "{spec:?}");
+        }
+        assert_eq!(
+            require_complete_fork(Spec::Amsterdam),
+            Err(BlockError::ForkUnderConstruction {
+                spec: Spec::Amsterdam
+            })
+        );
     }
 }

@@ -440,8 +440,8 @@ impl repo_b_prover::Execute for Dockerizado {
 /// (`witness`), no un rechazo del protocolo.
 fn run_witness_blocks() -> ExitCode {
     use blockchain::driver::{
-        AUTHORITIES_DERIVADAS, ROUNDTRIP_BAL_REFUSED, ROUNDTRIP_BLOCKS, ROUNDTRIP_BYTES,
-        ROUNDTRIP_CLOSING, ROUNDTRIP_CLOSING_NONEMPTY, ROUNDTRIP_REJECTED, ROUNDTRIP_SIZES,
+        AUTHORITIES_DERIVADAS, ROUNDTRIP_BLOCKS, ROUNDTRIP_BYTES, ROUNDTRIP_CLOSING,
+        ROUNDTRIP_CLOSING_NONEMPTY, ROUNDTRIP_FORK_REFUSED, ROUNDTRIP_REJECTED, ROUNDTRIP_SIZES,
         ROUNDTRIP_SKIP, SENDERS_DERIVADOS, WITNESS_BLOCKS, WITNESS_BYTES, WITNESS_CHAIN_MAX,
         WITNESS_HEADER_BYTES, WITNESS_HEADERS, WITNESS_ROOTS, WITNESS_ROOTS_TRIVIALES,
         WITNESS_WITH_BLOCKHASH,
@@ -497,8 +497,8 @@ fn run_witness_blocks() -> ExitCode {
         GUEST_HEADER_REJECTED.load(Ordering::Relaxed),
     );
     eprintln!(
-        "[KNOWN] el guest rechaza {} bloques que el driver acepta, solo porque nadie verifica su `blockAccessListHash` (EIP-7928)",
-        ROUNDTRIP_BAL_REFUSED.load(Ordering::Relaxed),
+        "[KNOWN] el guest rechaza {} bloques que el driver acepta, solo porque a su fork le faltan reglas en el motor",
+        ROUNDTRIP_FORK_REFUSED.load(Ordering::Relaxed),
     );
     // Los rechazos a MITAD de ejecución, que no llegan a `finish_block`: el
     // guest corre con el witness de lo que el driver alcanzó a tocar. Un

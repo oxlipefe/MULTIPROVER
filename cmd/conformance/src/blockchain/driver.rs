@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 
 use core::sync::atomic::{AtomicU64, Ordering};
+use repo_b_common::block_access_list::BlockAccessList;
 use repo_b_common::primitives::{Address, B256, Bytes};
 use repo_b_common::receipt::Receipt;
 use repo_b_common::transaction::Transaction;
@@ -18,6 +19,7 @@ use repo_b_evm::state::State;
 use repo_b_evm::types::{BlockEnv, Spec};
 use repo_b_evm::vm::Vm;
 
+use super::access_list::{self, Agreement};
 use super::fixture::{BlockHeader, BlockchainTest, FixtureTx, TestBlock};
 use super::guest_verdict::{
     GuestRule, guest_input_of, guest_rejects_execution, guest_rejects_header,
@@ -41,10 +43,19 @@ pub enum FailKind {
     /// recíproca es un comparador tuerto.
     AcceptedInvalidBlock,
     /// **El mismo peligro, con causa conocida**: el fixture nombra la lista
-    /// de accesos del bloque (EIP-7928) entre las razones, y el motor todavía no
-    /// la computa. Clase propia para que ese hueco se cuente solo y no
+    /// de accesos del bloque (EIP-7928) entre las razones, y el motor no la pudo
+    /// juzgar. Clase propia para que ese hueco se cuente solo y no
     /// tape un bloque inválido aceptado por otra razón.
     AcceptedInvalidBlockAccessList,
+    /// EIP-7928: la lista de accesos construida no hashea al
+    /// `blockAccessListHash` del header.
+    BlockAccessListHash,
+    /// EIP-7928: además de no hashear, la lista que el bloque publica no está en
+    /// orden canónico. Clase propia: es la única que se explica por el formato.
+    BlockAccessListOrder,
+    /// EIP-7928: la lista de accesos tiene más ítems que los que el `gasLimit`
+    /// admite.
+    BlockAccessListSize,
     /// El bloque se rechazó, pero por un `internal error` del motor. **Nunca
     /// cuenta como rechazo válido**: es el motor roto, no el protocolo
     /// hablando.
@@ -175,6 +186,9 @@ impl FailKind {
             Self::Parse => "parse",
             Self::AcceptedInvalidBlock => "accepted_invalid_block",
             Self::AcceptedInvalidBlockAccessList => "accepted_invalid_block_access_list",
+            Self::BlockAccessListHash => "block_access_list_hash",
+            Self::BlockAccessListOrder => "block_access_list_order",
+            Self::BlockAccessListSize => "block_access_list_size",
             Self::InternalError => "internal_error",
             Self::BlobSchedule => "blob_schedule",
             Self::GenesisRoot => "genesis_root",
@@ -316,9 +330,9 @@ impl Rejection {
 pub struct Passed {
     /// Los bloques que se rechazaron por el camino.
     pub rejected: Vec<RejectedBlock>,
-    /// Bloques **aceptados sin verificar su `blockAccessListHash`**: el resto
-    /// del header cierra y ese campo no lo contrastó nadie. El guest rechaza
-    /// estos mismos bloques; acá se cuentan, no se esconden.
+    /// Bloques **aceptados con un `blockAccessListHash` que no es el de la lista
+    /// construida**. Tiene que ser cero; se cuenta por fuera de la regla que lo
+    /// garantiza, para que apagarla se vea.
     pub bal_unverified: u32,
 }
 
@@ -492,6 +506,26 @@ pub fn run_case_with(test: &BlockchainTest, witness: bool) -> CaseOutcome {
             }
         };
 
+        // Un bloque declarado inválido cuyo único desacuerdo es la lista de accesos
+        // es un rechazo como los de antes de ejecutar: el resto cierra.
+        let attempt = attempt.and_then(|(header, spec, hash, executed)| {
+            if let Some(exception) = &block.expect_exception {
+                if crate::runner::names_any(exception, BLOCK_ACCESS_LIST_EXCEPTIONS)
+                    && let Some(agreement) =
+                        access_list::measure(&header.fields, spec, block, &executed)
+                {
+                    access_list::INVALID.count(agreement);
+                }
+                match contrast(spec, header, block, &executed, shape, None) {
+                    Some(failure) if judges_access_list(&failure) => {
+                        return Err(Rejection::Protocol(failure));
+                    }
+                    _ => {}
+                }
+            }
+            Ok((header, spec, hash, executed))
+        });
+
         match attempt {
             Ok((header, spec, hash, executed)) => {
                 // La dirección peligrosa: aceptar lo que el protocolo rechaza.
@@ -499,24 +533,32 @@ pub fn run_case_with(test: &BlockchainTest, witness: bool) -> CaseOutcome {
                 // bloque inválido igual puede producir el root que su propio
                 // header declara.
                 if let Some(exception) = &block.expect_exception {
-                    return CaseOutcome::Fail(Failure::new(
-                        accepted_invalid_kind(exception),
-                        shape,
-                        format!(
-                            "el fixture declara el bloque inválido (`{exception}`) y el driver \
-                             lo ACEPTÓ"
-                        ),
-                    ));
+                    let verdict = contrast(spec, header, block, &executed, shape, None);
+                    return CaseOutcome::Fail(invalid_block_not_judged(exception, verdict, shape));
+                }
+                let access_list = access_list::measure(&header.fields, spec, block, &executed);
+                if let Some(agreement) = access_list {
+                    access_list::VALID.count(agreement);
                 }
                 // El `postState` inline solo enriquece el diagnóstico del
                 // ÚLTIMO bloque: es el estado final de la cadena, no el de cada
                 // bloque intermedio.
                 let is_last = index + 1 == test.blocks.len();
                 let expected_state = is_last.then_some(test.post_state.as_ref()).flatten();
-                if let Some(failure) = contrast(header, block, &executed, shape, expected_state) {
+                if let Some(mut failure) =
+                    contrast(spec, header, block, &executed, shape, expected_state)
+                {
+                    // El caso ya falló por otra regla; la lista se mide igual.
+                    if !judges_access_list(&failure) && access_list == Some(Agreement::Divergent) {
+                        failure.message = format!(
+                            "lista de accesos: {} | {}",
+                            access_list::explain(block, &executed),
+                            failure.message
+                        );
+                    }
                     return CaseOutcome::Fail(failure);
                 }
-                if block_access_list_unverified(&header.fields, spec) {
+                if access_list.is_some_and(|agreement| agreement != Agreement::Exact) {
                     passed.bal_unverified = passed.bal_unverified.saturating_add(1);
                 }
                 block_hashes.insert(header.fields.number, hash);
@@ -610,14 +652,51 @@ fn accepted_invalid_kind(exception: &str) -> FailKind {
     }
 }
 
-/// ¿Este bloque lleva un `blockAccessListHash` que el motor no puede verificar?
-/// Lo contesta la regla del crate de bloque, la MISMA con la que el guest lo
-/// rechaza: cuando el motor compute la lista, las dos cambian juntas.
-fn block_access_list_unverified(header: &repo_b_block::Header, spec: Spec) -> bool {
+/// ¿La falla es de la lista de accesos **y el motor la pudo juzgar**? Una lista a la
+/// que solo le faltan las entradas de los predeploys que el motor no llama difiere
+/// siempre: que difiera no dice nada del bloque.
+fn judges_access_list(failure: &Failure) -> bool {
     matches!(
-        repo_b_block::require_verified_block_access_list(header, spec),
-        Err(BlockError::BlockAccessListUnverified { .. })
-    )
+        failure.kind,
+        FailKind::BlockAccessListHash | FailKind::BlockAccessListOrder
+    ) && failure.detail != access_list::MISSING_BUILDER_PREDEPLOYS_DETAIL
+}
+
+/// Un bloque que el fixture declara inválido y que ninguna regla nuestra rechazó
+/// por esa razón: o lo aceptamos, o lo rechazaríamos por otra.
+fn invalid_block_not_judged(
+    exception: &str,
+    verdict: Option<Failure>,
+    shape: &'static str,
+) -> Failure {
+    match verdict {
+        None => Failure::new(
+            accepted_invalid_kind(exception),
+            shape,
+            format!("el fixture declara el bloque inválido (`{exception}`) y el driver lo ACEPTÓ"),
+        ),
+        Some(failure) if failure.detail == access_list::MISSING_BUILDER_PREDEPLOYS_DETAIL => {
+            Failure::new(
+                accepted_invalid_kind(exception),
+                shape,
+                format!(
+                    "el fixture declara el bloque inválido (`{exception}`) y lo único que lo \
+                     distingue son las llamadas de EIP-8282, que el motor no corre: {}",
+                    failure.message
+                ),
+            )
+        }
+        Some(failure) => Failure::new(
+            FailKind::WrongRejectionReason,
+            shape,
+            format!(
+                "el fixture declara el bloque inválido (`{exception}`) y lo que no cierra es \
+                 `{}`: {}",
+                failure.kind.as_str(),
+                failure.message
+            ),
+        ),
+    }
 }
 
 /// Un bloque que el fixture publica SOLO como `rlp` crudo.
@@ -963,8 +1042,21 @@ fn validate_header(
 /// con ese nombre; cualquier otro nombre (uno de RLP, uno de firma) no la
 /// explica.
 fn rejection_explained(kind: FailKind, exception: &str) -> Option<bool> {
-    // El motor no juzga la lista de accesos: si es lo ÚNICO que el fixture le
-    // reprocha al bloque, ningún rechazo nuestro puede ser por esa razón.
+    let names = |allowed| Some(crate::runner::names_any(exception, allowed));
+    match kind {
+        FailKind::BlockAccessListHash => {
+            return names(&["INVALID_BLOCK_ACCESS_LIST", "INVALID_BAL_HASH"]);
+        }
+        FailKind::BlockAccessListOrder => {
+            return names(&["INVALID_BLOCK_ACCESS_LIST", "INCORRECT_BLOCK_FORMAT"]);
+        }
+        FailKind::BlockAccessListSize => {
+            return names(&["BLOCK_ACCESS_LIST_GAS_LIMIT_EXCEEDED"]);
+        }
+        _ => {}
+    }
+    // Si la lista de accesos es lo ÚNICO que el fixture le reprocha al bloque,
+    // ningún otro rechazo puede ser por esa razón.
     if exception
         .split('|')
         .all(|name| crate::runner::names_any(name, BLOCK_ACCESS_LIST_EXCEPTIONS))
@@ -1076,10 +1168,13 @@ fn block_blob_gas(block: &TestBlock) -> Option<u64> {
 
 /// Lo que produjo un bloque, antes de contrastarlo contra su header.
 #[derive(PartialEq, Eq)]
-struct ExecutedBlock {
-    post: BTreeMap<Address, FixtureAccount>,
+pub(super) struct ExecutedBlock {
+    pub(super) post: BTreeMap<Address, FixtureAccount>,
     receipts: Vec<Receipt>,
-    gas_used: u64,
+    pub(super) gas_used: u64,
+    /// EIP-7928: la lista de accesos construida. Entra a la comparación de la
+    /// segunda corrida: el mismo bloque da la misma lista, byte a byte.
+    pub(super) block_access_list: Option<BlockAccessList>,
     /// El diff del bloque **entero**, no de cada tx. Lo necesita el recómputo
     /// del root desde el witness: el trie se actualiza una vez por bloque.
     changes: repo_b_evm::StateChanges,
@@ -1233,6 +1328,9 @@ fn execute_block(
     let receipts = vm.receipts().to_vec();
     let gas_used = vm.block_gas_used();
 
+    // Se contrasta después del tope de la lista de accesos, que solo se conoce al
+    // cerrar el bloque.
+    let mut requests = None;
     // EIP-7685: los requests se derivan DESPUÉS de las withdrawals, que por eso
     // se acreditan acá y no en `finish_block` — las dos system calls de abajo
     // todavía son parte del bloque y tienen que ver el estado que dejaron.
@@ -1243,23 +1341,27 @@ fn execute_block(
         let (requests_hash, outputs) =
             block_requests_hash(&mut vm, &receipts, &calls.closing, header, shape)?;
         closing_outputs = outputs;
-        // Post-Prague el campo es parte del header: un bloque sin él es
-        // inválido, no un bloque sin requests.
-        repo_b_block::check_requests_hash(&header.fields, requests_hash, spec).map_err(|e| {
-            Rejection::Protocol(
-                Failure::new(
-                    FailKind::Requests,
-                    shape,
-                    format!("bloque {}: {e}", header.fields.number),
-                )
-                .judged_by(GuestRule::Exact(repo_b_guest::GuestError::Block(e))),
-            )
-        })?;
+        requests = Some(requests_hash);
     }
 
     let changes = vm
         .finish_block()
         .map_err(|e| Rejection::from_vm(&e, None, "finish_block falló"))?;
+    let block_access_list = vm.block_access_list().cloned();
+    let reject = |kind, e: BlockError| {
+        Rejection::Protocol(
+            Failure::new(kind, shape, format!("bloque {}: {e}", header.fields.number))
+                .judged_by(GuestRule::Exact(repo_b_guest::GuestError::Block(e))),
+        )
+    };
+    repo_b_block::check_block_access_list_size(&header.fields, block_access_list.as_ref(), spec)
+        .map_err(|e| reject(FailKind::BlockAccessListSize, e))?;
+    if let Some(requests_hash) = requests {
+        // Post-Prague el campo es parte del header: un bloque sin él es
+        // inválido, no un bloque sin requests.
+        repo_b_block::check_requests_hash(&header.fields, requests_hash, spec)
+            .map_err(|e| reject(FailKind::Requests, e))?;
+    }
     let post = apply_updates(pre, &changes)
         .map_err(|e| Rejection::Internal(Failure::new(FailKind::PostStateApply, shape, e)))?;
 
@@ -1267,6 +1369,7 @@ fn execute_block(
         post,
         receipts,
         gas_used,
+        block_access_list,
         changes,
         closing_outputs,
     };
@@ -1418,6 +1521,7 @@ fn journal_esperado(
         closing_outputs: completo.closing_outputs.clone(),
         receipts: completo.receipts.clone(),
         gas_used: completo.gas_used,
+        block_access_list: completo.block_access_list.clone(),
     };
     Journal {
         mode: Mode::Full,
@@ -1512,21 +1616,26 @@ fn verify_roundtrip(
             "bloque {number}: el input no sobrevivió el round-trip"
         )));
     }
-    let veredicto = contrast(args.header, args.block, completo, args.shape, None);
+    let veredicto = contrast(
+        args.spec,
+        args.header,
+        args.block,
+        completo,
+        args.shape,
+        None,
+    );
     let guest = repo_b_guest::run_block_input(Mode::Full, &vuelto);
-    // EIP-7928: el motor no computa la lista de accesos, así que el guest TIENE
-    // que rechazar el bloque, y por esa razón exacta. Es su última regla: que
-    // rechace por ella dice que todo lo demás cerró.
-    let sin_verificar =
-        repo_b_block::require_verified_block_access_list(&args.header.fields, args.spec).err();
+    // A un fork incompleto el guest TIENE que rechazarle todo bloque, y por esa
+    // razón exacta. Es su última regla: que rechace por ella dice que todo lo
+    // demás cerró.
+    let incompleto = repo_b_block::require_complete_fork(args.spec).err();
     match (veredicto, guest) {
-        (None, Err(repo_b_guest::GuestError::Block(e))) if Some(&e) == sin_verificar.as_ref() => {
-            ROUNDTRIP_BAL_REFUSED.fetch_add(1, Ordering::Relaxed);
+        (None, Err(repo_b_guest::GuestError::Block(e))) if Some(&e) == incompleto.as_ref() => {
+            ROUNDTRIP_FORK_REFUSED.fetch_add(1, Ordering::Relaxed);
             Ok(())
         }
-        (None, Ok(journal)) if sin_verificar.is_some() => Err(fail(format!(
-            "bloque {number}: el guest aceptó un bloque cuyo blockAccessListHash nadie verificó: \
-             {journal:?}"
+        (None, Ok(journal)) if incompleto.is_some() => Err(fail(format!(
+            "bloque {number}: el guest aceptó un bloque de un fork incompleto: {journal:?}"
         ))),
         (None, Ok(journal)) => {
             let debido = journal_esperado(args, root, esperado, completo);
@@ -1552,6 +1661,20 @@ fn verify_roundtrip(
                 &debido,
             );
             Ok(())
+        }
+        // La lista de accesos la construyó cada uno por su lado: el error tiene que
+        // llevar los mismos dos hashes.
+        (Some(rechazo), Err(e))
+            if rechazo
+                .guest_rule
+                .as_deref()
+                .is_some_and(|rule| !rule.matches(&e)) =>
+        {
+            Err(fail(format!(
+                "bloque {number}: el driver lo rechaza por `{}` ({}) y el guest por otra cosa: {e:?}",
+                rechazo.kind.as_str(),
+                rechazo.message
+            )))
         }
         (Some(_), Err(_)) => {
             ROUNDTRIP_REJECTED.fetch_add(1, Ordering::Relaxed);
@@ -1618,9 +1741,9 @@ pub static ROUNDTRIP_CLOSING_NONEMPTY: AtomicU64 = AtomicU64::new(0);
 /// por el mismo camino de bytes. Sin este número, "el guest no aceptó ningún
 /// bloque inválido" podría ser cierto porque no vio ninguno.
 pub static ROUNDTRIP_REJECTED: AtomicU64 = AtomicU64::new(0);
-/// Bloques que el driver acepta y el guest rechaza **solo** porque nadie
-/// verificó su `blockAccessListHash` (EIP-7928).
-pub static ROUNDTRIP_BAL_REFUSED: AtomicU64 = AtomicU64::new(0);
+/// Bloques que el driver acepta y el guest rechaza **solo** porque a su fork le
+/// faltan reglas.
+pub static ROUNDTRIP_FORK_REFUSED: AtomicU64 = AtomicU64::new(0);
 pub static ROUNDTRIP_BYTES: AtomicU64 = AtomicU64::new(0);
 /// El tamaño del input de CADA bloque. La distribución es el entregable: un
 /// promedio no ve la cola, y su p99 sí.
@@ -1729,6 +1852,7 @@ fn system_call_rejection(
 /// ni al revés. El `transactionsRoot` va al final porque no depende de la
 /// ejecución.
 fn contrast(
+    spec: Spec,
     header: &BlockHeader,
     block: &TestBlock,
     executed: &ExecutedBlock,
@@ -1798,7 +1922,18 @@ fn contrast(
     // El `withdrawalsRoot` NO se contrasta acá: es una regla de header y vive
     // en `validate_header`, que corre antes de ejecutar. Un bloque cuyo
     // `withdrawalsRoot` no cierra es inválido, no un bloque válido que da mal.
-    None
+    //
+    // La lista de accesos va última, como en la spec: que falle por ella dice que
+    // todo lo demás cerró.
+    let built = executed.block_access_list.as_ref();
+    let error = repo_b_block::check_block_access_list_hash(&header.fields, built, spec).err()?;
+    Some(access_list::failure(
+        &header.fields,
+        error,
+        block,
+        executed,
+        shape,
+    ))
 }
 
 /// Las txs del bloque en su encoding de consenso (EIP-2718). **El encoder es el
@@ -1958,13 +2093,13 @@ fn check_blob_schedule(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use repo_b_common::primitives::U256;
     use repo_b_evm::error::{ConsensusError, InternalError};
 
     use super::*;
 
-    fn shanghai_header() -> repo_b_block::Header {
+    pub(crate) fn shanghai_header() -> repo_b_block::Header {
         repo_b_block::Header {
             parent_hash: B256::ZERO,
             ommers_hash: B256::ZERO,
@@ -2428,6 +2563,46 @@ mod tests {
             assert_eq!(
                 rejection_explained(kind, "BlockException.INVALID_BLOCK_ACCESS_LIST"),
                 Some(false)
+            );
+        }
+        // Las clases de la lista, cada una con los nombres que la explican.
+        for (kind, exception, explained) in [
+            (
+                FailKind::BlockAccessListHash,
+                "INVALID_BLOCK_ACCESS_LIST",
+                true,
+            ),
+            (FailKind::BlockAccessListHash, "INVALID_BAL_HASH", true),
+            (
+                FailKind::BlockAccessListHash,
+                "INCORRECT_BLOCK_FORMAT",
+                false,
+            ),
+            (
+                FailKind::BlockAccessListOrder,
+                "INCORRECT_BLOCK_FORMAT",
+                true,
+            ),
+            (
+                FailKind::BlockAccessListHash,
+                "BLOCK_ACCESS_LIST_GAS_LIMIT_EXCEEDED",
+                false,
+            ),
+            (
+                FailKind::BlockAccessListSize,
+                "BLOCK_ACCESS_LIST_GAS_LIMIT_EXCEEDED",
+                true,
+            ),
+            (
+                FailKind::BlockAccessListSize,
+                "INVALID_BLOCK_ACCESS_LIST",
+                false,
+            ),
+        ] {
+            assert_eq!(
+                rejection_explained(kind, &format!("BlockException.{exception}")),
+                Some(explained),
+                "{kind:?} {exception}"
             );
         }
         assert_eq!(

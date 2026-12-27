@@ -888,7 +888,7 @@ fn every_header_field_is_bound() {
 const EXPECTED_FREE_HEADER_FIELDS: [&str; 3] = ["gasLimit", "extraData", "mixHash"];
 
 // ---------------------------------------------------------------------------
-// Amsterdam: la lista de accesos que nadie verifica.
+// Amsterdam: la lista de accesos y el fork incompleto.
 // ---------------------------------------------------------------------------
 
 /// El slot del bloque de Amsterdam de estos tests.
@@ -908,28 +908,55 @@ fn de_amsterdam(lista: B256) -> BlockInput {
     }
 }
 
-/// **El guest no acepta un bloque cuyo `blockAccessListHash` no verificó**, por
-/// más que todo lo demás cierre, y lo dice con su propio error. Ni siquiera el
-/// hash de la lista vacía, que es el valor que un prover pondría para pasar.
+/// El hash de la lista que el guest construye para el caso, leído de su rechazo.
+/// Que sea el correcto lo juzgan los fixtures; acá alcanza con que sea el suyo.
+fn lista_del_guest() -> B256 {
+    match rechazo(&de_amsterdam(B256::ZERO)) {
+        BlockError::BlockAccessListHash { declared, computed } => {
+            assert_eq!(declared, B256::ZERO);
+            computed
+        }
+        otro => panic!("esperaba el rechazo por la lista de accesos: {otro:?}"),
+    }
+}
+
+/// **El guest contrasta el `blockAccessListHash` contra la lista que construye**,
+/// por más que todo lo demás cierre. El hash de la lista vacía, que es el valor que
+/// un prover pondría para pasar, no pasa.
 #[test]
-fn an_amsterdam_block_is_refused_because_its_access_list_is_unverified() {
-    for lista in [
+fn an_amsterdam_block_is_refused_when_its_access_list_is_not_the_one_built() {
+    let computed = lista_del_guest();
+    let mut casi = computed;
+    casi.0[31] ^= 1;
+    for declared in [
         repo_b_guest::block::validate::EMPTY_OMMERS_HASH,
-        B256::ZERO,
         B256::repeat_byte(0xba),
+        casi,
     ] {
         assert_eq!(
-            correr(&de_amsterdam(lista)),
-            Err(GuestError::Block(BlockError::BlockAccessListUnverified {
-                declared: lista
+            correr(&de_amsterdam(declared)),
+            Err(GuestError::Block(BlockError::BlockAccessListHash {
+                declared,
+                computed
             }))
         );
     }
+}
+
+/// Con la lista correcta tampoco hay journal: al fork le faltan reglas, y el guest
+/// lo dice con ese error.
+#[test]
+fn an_amsterdam_block_that_checks_out_is_still_refused() {
+    let bueno = de_amsterdam(lista_del_guest());
+    assert_eq!(
+        correr(&bueno),
+        Err(GuestError::Block(BlockError::ForkUnderConstruction {
+            spec: Spec::Amsterdam
+        }))
+    );
     // Por el camino de bytes del zkVM: sin journal, no hay prueba.
     let mut buf = vec![Mode::Full.as_byte()];
-    buf.extend_from_slice(&repo_b_guest::codec::encode_block_input(&de_amsterdam(
-        B256::ZERO,
-    )));
+    buf.extend_from_slice(&repo_b_guest::codec::encode_block_input(&bueno));
     assert!(run_bytes(&buf).is_err());
 }
 

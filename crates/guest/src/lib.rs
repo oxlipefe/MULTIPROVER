@@ -43,10 +43,10 @@
 //!    `repo_b_block::system_calls`, la misma que corre el harness. Las de
 //!    cierre (7002 y 7251) sí son *checked*: un predeploy sin código o una
 //!    llamada que no termina en éxito invalidan el bloque.
-//! 3. **No prueba bloques de Amsterdam.** Los decodifica, los valida y los
-//!    ejecuta, pero su `blockAccessListHash` (EIP-7928) compromete una lista que
-//!    el motor no computa: `Full` termina en
-//!    `BlockError::BlockAccessListUnverified` y no hay journal. Los modos
+//! 3. **No prueba bloques de Amsterdam.** Los decodifica, los valida, los ejecuta
+//!    y contrasta todo lo que su header compromete, incluida la lista de accesos
+//!    (EIP-7928), pero al fork todavía le faltan reglas en el motor: `Full`
+//!    termina en `BlockError::ForkUnderConstruction` y no hay journal. Los modos
 //!    ablacionados no llegan a esa regla, igual que no llegan al `stateRoot`, y
 //!    por eso no nombran ningún bloque.
 
@@ -68,6 +68,7 @@ use repo_b_block::{
     PostExecution, SystemCall, SystemCallError, SystemCalls, run_system_calls,
     validate_post_execution,
 };
+use repo_b_common::block_access_list::BlockAccessList;
 use repo_b_common::primitives::{Address, B256, Bytes};
 use repo_b_common::receipt::Receipt;
 use repo_b_common::spec::Spec;
@@ -136,6 +137,9 @@ pub struct BlockOutput {
     /// El `gasUsed` del bloque. No es el acumulado de los receipts: desde
     /// Amsterdam los refunds no lo bajan y el gas de estado se cuenta aparte.
     pub gas_used: u64,
+    /// EIP-7928: la lista de accesos que la ejecución construyó. `None` antes de
+    /// Amsterdam.
+    pub block_access_list: Option<BlockAccessList>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -354,10 +358,10 @@ pub fn check_block(input: &BlockInput) -> Result<CheckedBlock, GuestError> {
     })
 }
 
-/// **Lo ejecutado contra el header**: el `requestsHash` (Prague+), y después
-/// `stateRoot`, `gasUsed`, `receiptsRoot` y bloom. Desde Amsterdam el header
-/// compromete además la lista de accesos del bloque, que el motor no computa:
-/// un bloque así se rechaza siempre, al final. Devuelve el post-state root,
+/// **Lo ejecutado contra el header**: el tope de la lista de accesos (Amsterdam),
+/// el `requestsHash` (Prague+), y después `stateRoot`, `gasUsed`, `receiptsRoot`,
+/// bloom y el hash de la lista de accesos. Un bloque de un fork incompleto se
+/// rechaza siempre, al final. Devuelve el post-state root,
 /// que a esta altura es el `stateRoot` del header.
 fn check_post(
     checked: &CheckedBlock,
@@ -366,6 +370,9 @@ fn check_post(
     salida: &BlockOutput,
 ) -> Result<B256, GuestError> {
     let spec = checked.spec;
+    let access_list = salida.block_access_list.as_ref();
+    repo_b_block::check_block_access_list_size(&checked.header, access_list, spec)
+        .map_err(GuestError::Block)?;
     if spec.is_enabled(Spec::Prague) {
         let [withdrawal, consolidation] = salida.closing_outputs.as_slice() else {
             return Err(GuestError::Input(
@@ -388,8 +395,9 @@ fn check_post(
         logs_bloom: block_logs_bloom(&salida.receipts),
     };
     validate_post_execution(&checked.header, &executed).map_err(GuestError::Block)?;
-    repo_b_block::require_verified_block_access_list(&checked.header, spec)
+    repo_b_block::check_block_access_list_hash(&checked.header, access_list, spec)
         .map_err(GuestError::Block)?;
+    repo_b_block::require_complete_fork(spec).map_err(GuestError::Block)?;
     Ok(state_root)
 }
 
@@ -573,6 +581,7 @@ fn run_on(
         closing_outputs,
         receipts,
         gas_used,
+        block_access_list: vm.block_access_list().cloned(),
     })
 }
 

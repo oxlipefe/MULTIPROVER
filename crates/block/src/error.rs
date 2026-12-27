@@ -154,10 +154,19 @@ pub enum BlockError {
     LogsBloom,
     /// EIP-7685: `requestsHash` distinto del de los requests del bloque.
     RequestsHash { declared: B256, computed: B256 },
-    /// EIP-7928: el header compromete una lista de accesos que nadie recomputó.
-    /// **No dice que el bloque sea inválido**: dice que su validez no se
+    /// EIP-7928: la lista de accesos tiene más ítems que los que el `gasLimit`
+    /// del bloque paga.
+    BlockAccessListTooLarge { items: u64, max: u64 },
+    /// EIP-7928: el `blockAccessListHash` no es el de la lista que la ejecución
+    /// produjo.
+    BlockAccessListHash { declared: B256, computed: B256 },
+    /// EIP-7928: el header compromete una lista de accesos y el motor no entregó
+    /// ninguna. **No dice que el bloque sea inválido**: dice que su validez no se
     /// verificó, y por eso no se acepta.
     BlockAccessListUnverified { declared: B256 },
+    /// Al fork le faltan reglas en este motor: aunque todo lo que se evaluó
+    /// cierre, afirmar que el bloque es válido sería afirmar lo que nadie miró.
+    ForkUnderConstruction { spec: Spec },
     /// EIP-6110: un log del contrato de depósito con un layout que no es el
     /// canónico.
     DepositLayout { reason: &'static str },
@@ -306,7 +315,19 @@ impl fmt::Display for BlockError {
             ),
             Self::BlockAccessListUnverified { declared } => write!(
                 f,
-                "blockAccessListHash declarado {declared}: el motor no computa la lista de accesos y no lo puede verificar"
+                "blockAccessListHash declarado {declared}: no hay lista de accesos contra la que verificarlo"
+            ),
+            Self::BlockAccessListTooLarge { items, max } => write!(
+                f,
+                "la lista de accesos tiene {items} ítems y el gasLimit del bloque admite {max}"
+            ),
+            Self::BlockAccessListHash { declared, computed } => write!(
+                f,
+                "blockAccessListHash declarado {declared}, la lista de accesos del bloque da {computed}"
+            ),
+            Self::ForkUnderConstruction { spec } => write!(
+                f,
+                "al fork {spec:?} le faltan reglas en este motor: sus bloques no se aceptan"
             ),
             Self::DepositLayout { reason } => {
                 write!(f, "layout del DepositEvent: {reason}")

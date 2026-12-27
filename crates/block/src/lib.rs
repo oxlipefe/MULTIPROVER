@@ -42,8 +42,8 @@ pub use system_calls::{
     Check, SystemCall, SystemCallError, SystemCallHost, SystemCalls, run_system_calls, system_calls,
 };
 pub use validate::{
-    PostExecution, check_blob_gas_used, check_block_rlp_size, check_ommers, check_requests_hash,
-    check_transactions_root, check_withdrawals_root, expected_base_fee,
-    require_verified_block_access_list, validate_fork_fields, validate_header,
-    validate_post_execution,
+    PostExecution, check_blob_gas_used, check_block_access_list_hash, check_block_access_list_size,
+    check_block_rlp_size, check_ommers, check_requests_hash, check_transactions_root,
+    check_withdrawals_root, expected_base_fee, require_complete_fork, validate_fork_fields,
+    validate_header, validate_post_execution,
 };

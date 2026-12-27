@@ -1487,12 +1487,13 @@ mod tests {
     // ------------------------------------------------ set de precompiles por fork
 
     /// Los forks en scope, en orden de activación.
-    const SPECS: [Spec; 5] = [
+    const SPECS: [Spec; 6] = [
         Spec::Paris,
         Spec::Shanghai,
         Spec::Cancun,
         Spec::Prague,
         Spec::Osaka,
+        Spec::Amsterdam,
     ];
 
     fn addr(suffix: u16) -> Address {
@@ -1583,10 +1584,10 @@ mod tests {
             .map(|spec| active_addresses(*spec).count())
             .collect();
         // Paris = Shanghai = 9 (0x01..=0x09); Cancun suma KZG; Prague suma 7
-        // BLS; Osaka suma `P256VERIFY` en `0x0100`. El que crezca de más es
-        // tan bug como el que no crezca: cada dirección de más arranca warm
-        // (EIP-2929) un fork antes de existir.
-        assert_eq!(counts, alloc::vec![9, 9, 10, 17, 18]);
+        // BLS; Osaka suma `P256VERIFY` en `0x0100`; Amsterdam no suma ninguna.
+        // El que crezca de más es tan bug como el que no crezca: cada dirección
+        // de más arranca warm (EIP-2929) un fork antes de existir.
+        assert_eq!(counts, alloc::vec![9, 9, 10, 17, 18, 18]);
     }
 
     /// Vector real de secp256k1: firma generada con `k256::ecdsa::SigningKey`

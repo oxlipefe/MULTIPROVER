@@ -26,6 +26,9 @@ pub enum Spec {
     Bpo1,
     /// EIP-7892 — segundo fork de solo parámetros de blob sobre Osaka.
     Bpo2,
+    /// Glamsterdam (meta EIP-7773). Va detrás de BPO2 porque la sucede en
+    /// mainnet y hereda su schedule de blobs: `is_enabled(Bpo2)` es cierto acá.
+    Amsterdam,
 }
 
 impl Spec {

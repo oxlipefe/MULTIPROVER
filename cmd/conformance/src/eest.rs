@@ -19,17 +19,25 @@ use crate::runner::{self, CaseOutcome, FailKind};
 
 /// Forks en scope de Repo B (post-Merge).
 ///
-/// `tests@v20.0.2` trae de Frontier a Osaka: lo de abajo de Paris se saltea
-/// explícitamente, y **Osaka entra** — mainnet corre ahí desde el
-/// 2025-12-03 y medir un fork atrás es afirmar "Type-1-exacto" sobre una red
-/// que ya no existe.
+/// `tests@v21.0.3` trae de Frontier a Amsterdam: lo de abajo de Paris se saltea
+/// explícitamente. **Osaka** está porque mainnet corre ahí desde el 2025-12-03
+/// y medir un fork atrás es afirmar "Type-1-exacto" sobre una red que ya no
+/// existe; **Amsterdam** entra apenas hay fixtures oficiales estables, con lo
+/// que todavía no pasa medido en el trinquete y no escondido fuera del scope.
 ///
 /// **BPO1 y BPO2 no tienen eje `state_test`:** el release no trae ningún
-/// `state_test` de esos forks, solo redes de transición `…AtTime15k`, que son
+/// `state_test` de esos forks; sus redes de transición `…AtTime15k` son
 /// `blockchain_test` y se miden en ese eje (`blockchain::eest`). Lo que la
 /// fracción de BPO cambia dentro de una tx (`BLOBBASEFEE`, la validez de
 /// `maxFeePerBlobGas`) lo juzga el set diferencial `blob-schedule`.
-pub(crate) const IN_SCOPE: [&str; 5] = ["Paris", "Shanghai", "Cancun", "Prague", "Osaka"];
+pub(crate) const IN_SCOPE: [&str; 6] = [
+    "Paris",
+    "Shanghai",
+    "Cancun",
+    "Prague",
+    "Osaka",
+    "Amsterdam",
+];
 
 /// Cuántos clusters se listan en el reporte. El reporte tiene que **caber en
 /// una pantalla**: el objetivo es decidir qué atacar, no leer 39 025 líneas.
@@ -591,5 +599,36 @@ mod dump_tests {
         assert_eq!(per_fork.get("Osaka"), Some(&(2, 1)));
         assert_eq!(per_fork.get("Paris"), Some(&(0, 1)));
         assert_eq!(per_fork.len(), 2);
+    }
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::IN_SCOPE;
+    use crate::fixture::spec_for_fork;
+    use repo_b_evm::Spec;
+
+    /// **El scope llega hasta el último fork con nombre del motor.** Un fork
+    /// que existe en `Spec` y en el corpus pero no en `IN_SCOPE` es un fork que
+    /// el gate deja de medir sin que nada se queje: el cross-check contra el
+    /// índice usa la MISMA constante y no lo ve. Y el scope va en orden de
+    /// activación, sin repetidos, para que cada fork resuelva a uno distinto.
+    #[test]
+    fn the_scope_runs_in_order_up_to_the_newest_named_fork() {
+        let specs: Vec<Option<Spec>> = IN_SCOPE.iter().map(|f| spec_for_fork(f)).collect();
+        assert!(
+            specs.iter().all(Option::is_some),
+            "un fork en scope no resuelve: {IN_SCOPE:?}"
+        );
+        assert!(
+            specs.windows(2).all(|w| w[0] < w[1]),
+            "el scope no va en orden de activación o repite un fork: {IN_SCOPE:?}"
+        );
+        assert_eq!(IN_SCOPE.first().copied(), Some("Paris"));
+        assert_eq!(
+            specs.last().copied().flatten(),
+            Some(Spec::Amsterdam),
+            "el fork más nuevo del motor no está en scope: {IN_SCOPE:?}"
+        );
     }
 }

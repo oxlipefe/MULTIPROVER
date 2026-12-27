@@ -264,6 +264,7 @@ pub fn spec_for_fork(fork: &str) -> Option<Spec> {
         // transición. Ningún `state_test` del release los trae.
         "BPO1" => Some(Spec::Bpo1),
         "BPO2" => Some(Spec::Bpo2),
+        "Amsterdam" => Some(Spec::Amsterdam),
         _ => None,
     }
 }

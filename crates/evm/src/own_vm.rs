@@ -1603,6 +1603,7 @@ mod tests {
             (Spec::Osaka, 6usize),
             (Spec::Bpo1, 6usize),
             (Spec::Bpo2, 6usize),
+            (Spec::Amsterdam, 6usize),
         ] {
             let ok = blob_tx((0..max).map(|i| kzg_hash(i as u8)).collect(), Some(1));
             assert!(

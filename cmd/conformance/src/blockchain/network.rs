@@ -87,6 +87,10 @@ mod tests {
         assert_eq!(forks.spec_at(0), Some(Spec::Osaka));
         assert_eq!(forks.spec_at(u64::MAX), Some(Spec::Osaka));
         assert_eq!(resolve("Merge").map(|f| f.base()), Some(Spec::Paris));
+        assert_eq!(
+            resolve("Amsterdam").map(|f| f.base()),
+            Some(Spec::Amsterdam)
+        );
     }
 
     #[test]
@@ -112,6 +116,10 @@ mod tests {
             reached("BPO1ToBPO2AtTime15k"),
             Some(vec![Spec::Bpo1, Spec::Bpo2])
         );
+        assert_eq!(
+            reached("BPO2ToAmsterdamAtTime15k"),
+            Some(vec![Spec::Bpo2, Spec::Amsterdam])
+        );
     }
 
     #[test]
@@ -119,12 +127,12 @@ mod tests {
         for network in [
             "",
             "Frontier",
-            "Amsterdam",
+            "Glamsterdam",
             "PragueToOsaka",
             "PragueToOsakaAtTime16k",
             "OsakaToPragueAtTime15k",
             "OsakaToOsakaAtTime15k",
-            "PragueToAmsterdamAtTime15k",
+            "AmsterdamToBPO2AtTime15k",
             "BerlinToLondonAtTime15k",
             "ToOsakaAtTime15k",
         ] {

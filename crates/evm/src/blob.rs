@@ -103,13 +103,20 @@ const BPO2: BlobParams = BlobParams {
     update_fraction: 11_684_671,
 };
 
+/// Amsterdam no trae schedule propio: el `blobSchedule.Amsterdam` de los
+/// fixtures oficiales repite los números de BPO2. Fila escrita y no heredada
+/// por orden, para que el fork que la cambie lo haga a la vista.
+const AMSTERDAM: BlobParams = BPO2;
+
 /// La ÚNICA puerta a los parámetros de blob. Pre-Cancun no hay blobs y ninguna
 /// de las reglas de este módulo se consulta; devolver los de Cancun no habilita
 /// nada (las tres puertas —validación de tx, header y precio— están gateadas
 /// por `Spec::Cancun` río arriba).
 #[must_use]
 pub fn blob_params(spec: Spec) -> BlobParams {
-    if spec.is_enabled(Spec::Bpo2) {
+    if spec.is_enabled(Spec::Amsterdam) {
+        AMSTERDAM
+    } else if spec.is_enabled(Spec::Bpo2) {
         BPO2
     } else if spec.is_enabled(Spec::Bpo1) {
         BPO1
@@ -296,6 +303,7 @@ mod tests {
             (Spec::Osaka, 6, 9, 5_007_716),
             (Spec::Bpo1, 10, 15, 8_346_193),
             (Spec::Bpo2, 14, 21, 11_684_671),
+            (Spec::Amsterdam, 14, 21, 11_684_671),
         ];
         for (spec, target, max, fraction) in rows {
             let p = blob_params(spec);

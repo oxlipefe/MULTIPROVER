@@ -103,6 +103,7 @@ pub const fn fork_name(spec: Spec) -> &'static str {
         Spec::Osaka => "Osaka",
         Spec::Bpo1 => "BPO1",
         Spec::Bpo2 => "BPO2",
+        Spec::Amsterdam => "Amsterdam",
     }
 }
 

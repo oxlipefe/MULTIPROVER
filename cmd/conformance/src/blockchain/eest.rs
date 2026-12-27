@@ -13,13 +13,21 @@ use super::driver::{self, CaseOutcome, FailKind};
 use super::fixture;
 
 /// El scope acumulado del eje: Paris+Shanghai, después Cancun, después Prague
-/// (EIP-2935 + EIP-7685) y ahora **Osaka**, que el release nuevo trae y el
-/// anterior no tenía.
+/// (EIP-2935 + EIP-7685), Osaka y ahora **Amsterdam**, desde el primer release
+/// estable que trae sus fixtures.
 ///
 /// `"Merge"` es el alias viejo de Paris y no un fork más: lo resuelve
 /// `spec_for_fork` al mismo `Spec`. Por eso el test que compara los dos
 /// `IN_SCOPE` lo descuenta en vez de exigirlo del otro lado.
-const IN_SCOPE: [&str; 6] = ["Paris", "Merge", "Shanghai", "Cancun", "Prague", "Osaka"];
+const IN_SCOPE: [&str; 7] = [
+    "Paris",
+    "Merge",
+    "Shanghai",
+    "Cancun",
+    "Prague",
+    "Osaka",
+    "Amsterdam",
+];
 
 /// Las redes de transición en scope: cambian de fork en el primer bloque con
 /// `timestamp >= 15 000` (`network::resolve`). Solo existen como

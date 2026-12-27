@@ -316,6 +316,7 @@ fn spec_id(spec: Spec) -> SpecId {
         // Osaka con otra fracción, y la fracción viaja aparte
         // (`apply_block_env`, `blob::update_fraction`).
         Spec::Osaka | Spec::Bpo1 | Spec::Bpo2 => SpecId::OSAKA,
+        Spec::Amsterdam => SpecId::AMSTERDAM,
     }
 }
 
@@ -646,6 +647,7 @@ mod tests {
             (Spec::Cancun, SpecId::CANCUN),
             (Spec::Prague, SpecId::PRAGUE),
             (Spec::Osaka, SpecId::OSAKA),
+            (Spec::Amsterdam, SpecId::AMSTERDAM),
         ];
         for (spec, esperado) in pares {
             assert_eq!(spec_id(spec), esperado, "{spec:?} mapea al fork equivocado");

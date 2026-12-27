@@ -65,6 +65,7 @@ fn an_opcode_before_its_fork_halts_as_unknown() {
             Spec::Cancun,
             Spec::Prague,
             Spec::Osaka,
+            Spec::Amsterdam,
         ] {
             let outcome = run_at(&code, spec);
             if spec >= activated_in {

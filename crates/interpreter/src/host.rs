@@ -45,6 +45,9 @@ pub struct BlockEnv {
     /// presente en el set de EEST— el precio se pasa de `u64::MAX`. El opcode
     /// apila una palabra de 256 bits; el tipo angosto nunca fue de la EVM.
     pub blob_base_fee: u128,
+    /// EIP-7843: lo que apila `SLOTNUM`. Cero antes de Amsterdam, donde el opcode
+    /// no está activo y nadie lo lee.
+    pub slot_number: u64,
 }
 
 /// Datos de la tx que ORIGIN/GASPRICE/BLOBHASH necesitan. Vive en

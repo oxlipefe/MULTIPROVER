@@ -115,6 +115,7 @@ fn env() -> BlockEnv {
         blob_excess_gas: Some(0),
         blob_base_fee: None,
         blob_base_fee_update_fraction: None,
+        slot_number: None,
     }
 }
 

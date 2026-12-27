@@ -1,9 +1,19 @@
 {
-  "_comment": "Trinquete: el piso de casos EEST pasando. Subirlo es un acto EXPLÍCITO y commiteado. Scope Paris..OSAKA: 32 402 (Paris..Prague) + 14 614 (Osaka) = 47 016. Pasan los 47 016: Paris..Prague 32 402/32 402 y Osaka 14 614/14 614. Las 90 fallas anteriores (`bad_v_r_s` 72, `invalid_chain_id` 18; Paris 15, Shanghai 15, Cancun 20, Prague 20, Osaka 20) cerraron cuando el remitente pasó a salir de `post[].txbytes` por la ruta de firma del guest (decode_2718 + recover con el chain-id del bloque): las 90 se rechazan ahora por esa ruta.",
-  "in_scope": 47016,
-  "passing": 47016,
-  "passing_osaka": 14614,
-  "passing_paris_prague": 32402,
-  "sha256": "1280540950a4c3470a421416b6f35458a9b635827265c29e5aef1ae839ae1788",
-  "tag": "tests@v20.0.2"
+  "_comment": "Trinquete del eje state_test, por fork y EXACTO en los dos sentidos: menos es regresión, más se firma moviendo este archivo en un commit explícito. Release tests@v21.0.3, 65 045 casos en scope. Paris..Osaka pasa entero (48 138) y no admite un pin de fallas. Amsterdam es un fork en construcción: pasan 1 815 de 16 907. Sus 15 092 fallas, por causa: 8 254 txs rechazadas por el tope de 2^24 de EIP-7825, que en Amsterdam relaja EIP-8037 y que tapa todo lo demás de esos casos; 5 683 de state root y 78 de logs por el schedule de gas y las reglas nuevas (2780, 7976, 7981, 8037, 8038, 7708, 7954); 784 txs válidas rechazadas por gas intrínseco; 19 por el tope de initcode (7954); y 274 txs inválidas aceptadas (192 INTRINSIC_GAS_TOO_LOW + 82 INTRINSIC_GAS_BELOW_FLOOR_GAS_COST), la dirección peligrosa, pineadas aparte.",
+  "accepted_invalid_tx_by_fork": {
+    "Amsterdam": 274
+  },
+  "failing_by_fork": {
+    "Amsterdam": 15092
+  },
+  "passing_by_fork": {
+    "Amsterdam": 1815,
+    "Cancun": 11578,
+    "Osaka": 14664,
+    "Paris": 3889,
+    "Prague": 13919,
+    "Shanghai": 4088
+  },
+  "sha256": "46bd48fb71a23da084218fe856fe442ab0c8d00c85c1c1aead0d2a965804fd24",
+  "tag": "tests@v21.0.3"
 }

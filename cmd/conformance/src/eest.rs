@@ -7,29 +7,37 @@
 //! entregable es el **número honesto + el mapa de causas raíz**: sin clustering,
 //! 39 025 fallas son 39 025 iteraciones.
 //!
-//! El exit code implementa el **trinquete**: falla si el
-//! harness crashea o si el número de casos pasando **retrocede** contra el
-//! baseline versionado. Nunca sale 0 por "no encontré fixtures" (fail-closed).
+//! El exit code implementa el **trinquete**: falla si el harness crashea o si
+//! algún conteo de algún fork difiere del baseline versionado. Nunca sale 0 por "no encontré fixtures" (fail-closed).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::fixture::{self, spec_for_fork};
+use crate::ratchet::{self, ForkCounts, Kind, Measure};
 use crate::runner::{self, CaseOutcome, FailKind};
 
 /// Forks en scope de Repo B (post-Merge).
 ///
-/// `tests@v20.0.2` trae de Frontier a Osaka: lo de abajo de Paris se saltea
-/// explícitamente, y **Osaka entra** — mainnet corre ahí desde el
-/// 2025-12-03 y medir un fork atrás es afirmar "Type-1-exacto" sobre una red
-/// que ya no existe.
+/// `tests@v21.0.3` trae de Frontier a Amsterdam: lo de abajo de Paris se saltea
+/// explícitamente. **Osaka** está porque mainnet corre ahí desde el 2025-12-03
+/// y medir un fork atrás es afirmar "Type-1-exacto" sobre una red que ya no
+/// existe; **Amsterdam** entra apenas hay fixtures oficiales estables, con lo
+/// que todavía no pasa medido en el trinquete y no escondido fuera del scope.
 ///
 /// **BPO1 y BPO2 no tienen eje `state_test`:** el release no trae ningún
-/// `state_test` de esos forks, solo redes de transición `…AtTime15k`, que son
+/// `state_test` de esos forks; sus redes de transición `…AtTime15k` son
 /// `blockchain_test` y se miden en ese eje (`blockchain::eest`). Lo que la
 /// fracción de BPO cambia dentro de una tx (`BLOBBASEFEE`, la validez de
 /// `maxFeePerBlobGas`) lo juzga el set diferencial `blob-schedule`.
-pub(crate) const IN_SCOPE: [&str; 5] = ["Paris", "Shanghai", "Cancun", "Prague", "Osaka"];
+pub(crate) const IN_SCOPE: [&str; 6] = [
+    "Paris",
+    "Shanghai",
+    "Cancun",
+    "Prague",
+    "Osaka",
+    "Amsterdam",
+];
 
 /// Cuántos clusters se listan en el reporte. El reporte tiene que **caber en
 /// una pantalla**: el objetivo es decidir qué atacar, no leer 39 025 líneas.
@@ -45,9 +53,9 @@ pub(crate) fn cache_root() -> PathBuf {
 /// El tag pineado — debe coincidir con `scripts/fetch-eest.sh`, y lo pinea un
 /// test (`pin_tests`). Desde `tests@v20.0.2` el release ya no sale de
 /// `ethereum/execution-spec-tests` (archivado) sino de `ethereum/execution-specs`.
-pub(crate) const PINNED_TAG: &str = "tests@v20.0.2";
+pub(crate) const PINNED_TAG: &str = "tests@v21.0.3";
 pub(crate) const PINNED_SHA256: &str =
-    "1280540950a4c3470a421416b6f35458a9b635827265c29e5aef1ae839ae1788";
+    "46bd48fb71a23da084218fe856fe442ab0c8d00c85c1c1aead0d2a965804fd24";
 
 #[derive(Debug, Default)]
 pub struct Cluster {
@@ -68,6 +76,13 @@ pub struct Report {
     /// como falla de categoría `parse`.
     pub files_unparsed: u32,
     pub clusters: BTreeMap<(FailKind, String), Cluster>,
+    /// Pasan/fallan por fork del caso.
+    pub per_fork: ForkTally,
+    /// Txs que el fixture declara inválidas y el motor ejecutó, por fork: la
+    /// dirección peligrosa, contada aparte del resto de las fallas.
+    pub accepted_invalid: ForkCounts,
+    /// Una línea por caso fallido (ver [`write_failures`]).
+    pub failures: Vec<String>,
 }
 
 impl Report {
@@ -83,6 +98,79 @@ impl Report {
     pub fn in_scope_total(&self) -> u32 {
         self.passing.saturating_add(self.failing)
     }
+}
+
+/// Pasan y fallan por fork (o red de transición). El trinquete mira el total;
+/// esto deja leer de qué fork sale cada número, que es lo que separa "cambió el
+/// corpus de un fork" de "cambió el motor en otro".
+pub(crate) type ForkTally = BTreeMap<String, (u32, u32)>;
+
+/// Suma un caso a su fork.
+pub(crate) fn tally(per_fork: &mut ForkTally, fork: &str, passed: bool) {
+    let entry = per_fork.entry(fork.to_owned()).or_default();
+    if passed {
+        entry.0 = entry.0.saturating_add(1);
+    } else {
+        entry.1 = entry.1.saturating_add(1);
+    }
+}
+
+pub(crate) fn print_fork_tally(per_fork: &ForkTally) {
+    if per_fork.is_empty() {
+        return;
+    }
+    eprintln!();
+    eprintln!("== por fork: pasan / fallan ==");
+    for (fork, (pass, fail)) in per_fork {
+        eprintln!("{fork:<36} {pass:>7} / {fail:>6}");
+    }
+}
+
+/// Cuánto del mensaje de una falla entra al volcado: lo justo para separar
+/// causas dentro de un mismo cluster sin volverlo ilegible.
+const FAILURE_MESSAGE_CHARS: usize = 200;
+
+/// La línea de un caso fallido en el volcado: `fork`, categoría, detalle, caso
+/// y el comienzo del mensaje, separados por tabs. Los tabs y saltos de línea se
+/// aplanan para que cada caso sea exactamente una línea.
+pub(crate) fn failure_line(
+    fork: &str,
+    kind: &str,
+    detail: &str,
+    case: &str,
+    message: &str,
+) -> String {
+    let flat = |s: &str| s.replace(['\t', '\n', '\r'], " ");
+    let message: String = message.chars().take(FAILURE_MESSAGE_CHARS).collect();
+    format!(
+        "{}\t{}\t{}\t{}\t{}",
+        flat(fork),
+        flat(kind),
+        flat(detail),
+        flat(case),
+        flat(&message)
+    )
+}
+
+/// Si `EEST_FAILURES_OUT` nombra un archivo, escribe ahí una línea por caso
+/// fallido, en el orden de la corrida (determinista). Es el volcado contra el
+/// que se verifica una regresión con `diff`: el neto puede esconder una
+/// regresión compensada por una mejora.
+///
+/// # Errors
+/// Si la variable está definida y el archivo no se puede escribir: pedir el
+/// volcado y no obtenerlo no es un éxito.
+pub(crate) fn write_failures(lines: &[String]) -> Result<(), String> {
+    let Ok(path) = std::env::var("EEST_FAILURES_OUT") else {
+        return Ok(());
+    };
+    let mut body = lines.join("\n");
+    if !body.is_empty() {
+        body.push('\n');
+    }
+    std::fs::write(&path, body).map_err(|e| format!("no pude escribir el volcado {path}: {e}"))?;
+    eprintln!("[volcado] {} casos fallidos → {path}", lines.len());
+    Ok(())
 }
 
 /// Recorre `dir` juntando los `.json` (recursivo, orden determinista).
@@ -151,6 +239,9 @@ pub fn run() -> Result<Report, String> {
             Err(e) => {
                 report.files_unparsed = report.files_unparsed.saturating_add(1);
                 report.failing = report.failing.saturating_add(1);
+                report
+                    .failures
+                    .push(failure_line("?", "parse", "io", &label, &e.to_string()));
                 report.record(
                     (FailKind::Parse, "io".to_owned()),
                     &label,
@@ -164,6 +255,9 @@ pub fn run() -> Result<Report, String> {
             Err(e) => {
                 report.files_unparsed = report.files_unparsed.saturating_add(1);
                 report.failing = report.failing.saturating_add(1);
+                report
+                    .failures
+                    .push(failure_line("?", "parse", &head(&e), &label, &e));
                 report.record((FailKind::Parse, head(&e)), &label, &e);
                 continue;
             }
@@ -180,13 +274,27 @@ pub fn run() -> Result<Report, String> {
                 }
                 let case_label = format!("{label}::{} [{}]", short(&test.name), case.fork);
                 match runner::run_case(test, case) {
-                    CaseOutcome::Pass => report.passing = report.passing.saturating_add(1),
+                    CaseOutcome::Pass => {
+                        report.passing = report.passing.saturating_add(1);
+                        tally(&mut report.per_fork, &case.fork, true);
+                    }
                     CaseOutcome::SkippedFork(_) => {
                         report.out_of_scope = report.out_of_scope.saturating_add(1);
                     }
                     CaseOutcome::Fail(failure) => {
                         report.failing = report.failing.saturating_add(1);
+                        tally(&mut report.per_fork, &case.fork, false);
                         let (kind, detail) = failure.signature();
+                        if kind == FailKind::AcceptedInvalidTx {
+                            ratchet::bump(&mut report.accepted_invalid, &case.fork, 1);
+                        }
+                        report.failures.push(failure_line(
+                            &case.fork,
+                            kind.as_str(),
+                            detail,
+                            &case_label,
+                            &failure.message,
+                        ));
                         report.record((kind, detail.to_owned()), &case_label, &failure.message);
                     }
                 }
@@ -225,6 +333,7 @@ pub fn print_report(report: &Report) {
         "PASS {} | FAIL {} | fuera de scope (pre-Merge) {}",
         report.passing, report.failing, report.out_of_scope
     );
+    print_fork_tally(&report.per_fork);
 
     if report.clusters.is_empty() {
         return;
@@ -268,67 +377,53 @@ fn baseline_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("eest-baseline.json")
 }
 
-/// El trinquete: el piso nunca baja.
+/// Un caso que ni siquiera se pudo leer no tiene fork: se cuenta bajo esta
+/// clave, que ningún baseline puede pinear.
+const UNPARSED: &str = "archivos no parseables";
+
+/// Los que pasan y los que fallan, por fork, en la forma del trinquete. Los
+/// archivos no parseables son una falla sin fork.
+pub(crate) fn split_tally(per_fork: &ForkTally, unparsed: u32) -> (ForkCounts, ForkCounts) {
+    let (mut passing, mut failing) = (ForkCounts::new(), ForkCounts::new());
+    for (fork, (pass, fail)) in per_fork {
+        passing.insert(fork.clone(), u64::from(*pass));
+        if *fail > 0 {
+            failing.insert(fork.clone(), u64::from(*fail));
+        }
+    }
+    if unparsed > 0 {
+        failing.insert(UNPARSED.to_owned(), u64::from(unparsed));
+    }
+    (passing, failing)
+}
+
+/// El trinquete del eje, fork por fork (ver [`ratchet`]).
 ///
-/// - Sin baseline: se **establece** y se avisa que hay que commitearlo. No es
-///   "subir el baseline", es fijarlo por primera vez.
-/// - Con baseline: retroceder es **falla dura**. Mejorar NO actualiza el
-///   archivo solo — subirlo es un acto explícito y commiteado,
-///   porque si no, una regresión posterior se mediría contra un piso que se
-///   movió sin que nadie lo revisara.
+/// # Errors
+/// El baseline no se puede leer, le falta un campo, o algún conteo difiere.
 pub fn check_ratchet(report: &Report) -> Result<(), String> {
-    let path = baseline_path();
-    let current = report.passing;
-
-    let previous = match std::fs::read_to_string(&path) {
-        Ok(raw) => serde_json::from_str::<serde_json::Value>(&raw)
-            .ok()
-            .and_then(|v| v.get("passing").and_then(serde_json::Value::as_u64))
-            .and_then(|n| u32::try_from(n).ok()),
-        Err(_) => None,
-    };
-
-    let Some(previous) = previous else {
-        let body = serde_json::json!({
-            "_comment": "Trinquete: el piso de casos EEST pasando. \
-                         Subirlo es un acto EXPLÍCITO y commiteado.",
-            "tag": PINNED_TAG,
-            "sha256": PINNED_SHA256,
-            "in_scope": report.in_scope_total(),
-            "passing": current,
-        });
-        let rendered = format!(
-            "{}\n",
-            serde_json::to_string_pretty(&body).unwrap_or_default()
-        );
-        std::fs::write(&path, rendered)
-            .map_err(|e| format!("no pude escribir el baseline {}: {e}", path.display()))?;
-        eprintln!();
-        eprintln!(
-            "[baseline] establecido en {current} casos pasando → {}",
-            path.display()
-        );
-        eprintln!("[baseline] COMMITEALO: a partir de acá, retroceder rompe el gate.");
-        return Ok(());
-    };
-
+    let (passing, failing) = split_tally(&report.per_fork, report.files_unparsed);
+    let measures = [
+        Measure {
+            field: "passing_by_fork",
+            kind: Kind::Passing,
+            observed: &passing,
+        },
+        Measure {
+            field: "failing_by_fork",
+            kind: Kind::Gap,
+            observed: &failing,
+        },
+        Measure {
+            field: "accepted_invalid_tx_by_fork",
+            kind: Kind::Gap,
+            observed: &report.accepted_invalid,
+        },
+    ];
     eprintln!();
-    if current < previous {
-        return Err(format!(
-            "REGRESIÓN: {current} casos pasando, el baseline es {previous} (−{}). \
-             El trinquete no permite retroceder.",
-            previous - current
-        ));
-    }
-    if current > previous {
-        eprintln!(
-            "[baseline] {current} pasando vs baseline {previous} (+{}). \
-             Subí el baseline en un commit explícito.",
-            current - previous
-        );
-    } else {
-        eprintln!("[baseline] {current} pasando, sin cambio.");
-    }
+    ratchet::print_known(&measures);
+    ratchet::check(&ratchet::read_baseline(&baseline_path())?, &measures)?;
+    eprintln!("[baseline] cada fork coincide con su pin.");
     Ok(())
 }
 
@@ -459,6 +554,73 @@ mod pin_tests {
             crate::fuzz::seeds::PINNED_TAG,
             PINNED_TAG,
             "el corpus semilla del fuzzer pinea otro release que el gate"
+        );
+    }
+}
+
+#[cfg(test)]
+mod dump_tests {
+    use super::{FAILURE_MESSAGE_CHARS, ForkTally, failure_line, tally};
+
+    /// Un caso fallido es UNA línea de cinco columnas, aunque el mensaje
+    /// traiga tabs o saltos de línea: si no, un `diff` de volcados compararía
+    /// fragmentos de casos.
+    #[test]
+    fn a_failure_is_one_line_of_five_columns() {
+        let line = failure_line("Osaka", "state_root", "suc\tcess", "a\nb", "x\ty\nz\r");
+        assert!(!line.contains('\n') && !line.contains('\r'), "{line:?}");
+        assert_eq!(line.split('\t').count(), 5, "{line:?}");
+    }
+
+    #[test]
+    fn the_message_is_truncated_and_the_rest_is_kept() {
+        let long = "m".repeat(FAILURE_MESSAGE_CHARS.saturating_mul(2));
+        let line = failure_line("Paris", "parse", "io", "caso", &long);
+        let message = line.rsplit('\t').next().unwrap_or_default();
+        assert_eq!(message.chars().count(), FAILURE_MESSAGE_CHARS);
+        assert!(line.starts_with("Paris\tparse\tio\tcaso\t"), "{line:?}");
+    }
+
+    #[test]
+    fn the_tally_counts_each_fork_apart() {
+        let mut per_fork = ForkTally::new();
+        tally(&mut per_fork, "Osaka", true);
+        tally(&mut per_fork, "Osaka", false);
+        tally(&mut per_fork, "Osaka", true);
+        tally(&mut per_fork, "Paris", false);
+        assert_eq!(per_fork.get("Osaka"), Some(&(2, 1)));
+        assert_eq!(per_fork.get("Paris"), Some(&(0, 1)));
+        assert_eq!(per_fork.len(), 2);
+    }
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::IN_SCOPE;
+    use crate::fixture::spec_for_fork;
+    use repo_b_evm::Spec;
+
+    /// **El scope llega hasta el último fork con nombre del motor.** Un fork
+    /// que existe en `Spec` y en el corpus pero no en `IN_SCOPE` es un fork que
+    /// el gate deja de medir sin que nada se queje: el cross-check contra el
+    /// índice usa la MISMA constante y no lo ve. Y el scope va en orden de
+    /// activación, sin repetidos, para que cada fork resuelva a uno distinto.
+    #[test]
+    fn the_scope_runs_in_order_up_to_the_newest_named_fork() {
+        let specs: Vec<Option<Spec>> = IN_SCOPE.iter().map(|f| spec_for_fork(f)).collect();
+        assert!(
+            specs.iter().all(Option::is_some),
+            "un fork en scope no resuelve: {IN_SCOPE:?}"
+        );
+        assert!(
+            specs.windows(2).all(|w| w[0] < w[1]),
+            "el scope no va en orden de activación o repite un fork: {IN_SCOPE:?}"
+        );
+        assert_eq!(IN_SCOPE.first().copied(), Some("Paris"));
+        assert_eq!(
+            specs.last().copied().flatten(),
+            Some(Spec::Amsterdam),
+            "el fork más nuevo del motor no está en scope: {IN_SCOPE:?}"
         );
     }
 }

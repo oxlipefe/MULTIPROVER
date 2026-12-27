@@ -103,6 +103,7 @@ pub const fn fork_name(spec: Spec) -> &'static str {
         Spec::Osaka => "Osaka",
         Spec::Bpo1 => "BPO1",
         Spec::Bpo2 => "BPO2",
+        Spec::Amsterdam => "Amsterdam",
     }
 }
 
@@ -161,6 +162,8 @@ impl FuzzCase {
                 // Cancun, y pasarlo siempre mantiene el caso idéntico entre
                 // forks salvo por la regla que se está probando.
                 excess_blob_gas: Some(0),
+                // El generador no produce casos de Amsterdam (ver `FORKS`).
+                slot_number: None,
                 // La ventana COMPLETA de `BLOCKHASH`. Sin esto, los dos
                 // motores no reciben la misma información: `MemoryState` es
                 // fail-closed ante un ancestro que el fixture no declara

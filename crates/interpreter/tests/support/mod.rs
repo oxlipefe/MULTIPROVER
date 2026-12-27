@@ -98,6 +98,7 @@ impl Host for NoopHost {
             base_fee: 0,
             prevrandao: B256::ZERO,
             blob_base_fee: 0,
+            slot_number: 0,
         };
         &ENV
     }

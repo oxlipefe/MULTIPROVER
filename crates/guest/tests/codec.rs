@@ -71,6 +71,7 @@ fn tx_input() -> TxInput {
             blob_excess_gas: Some(131_072),
             blob_base_fee: None,
             blob_base_fee_update_fraction: Some(3_338_477),
+            slot_number: None,
         },
         txs: vec![
             SignedTransaction::new(
@@ -192,11 +193,13 @@ fn every_fork_round_trips_to_itself_and_to_no_other() {
         Spec::Osaka,
         Spec::Bpo1,
         Spec::Bpo2,
+        Spec::Amsterdam,
     ];
     let mut bytes_por_fork = Vec::new();
     for spec in forks {
         let mut txs = tx_input();
         txs.env.spec = spec;
+        txs.env.slot_number = spec.is_enabled(Spec::Amsterdam).then_some(3);
         let encodeado = ok(encode_tx_input(&txs), "encodea");
         assert_eq!(ok(decode_tx_input(&encodeado), "decodifica").env.spec, spec);
         bytes_por_fork.push(encodeado);
@@ -212,6 +215,83 @@ fn every_fork_round_trips_to_itself_and_to_no_other() {
             assert_ne!(a, b, "dos inputs distintos encodean a los mismos bytes");
         }
     }
+}
+
+/// **El `slot_number` viaja en un `env` de Amsterdam y en ninguno más.** Un
+/// `env` que no cumple esa forma no se encodea, en los dos sentidos, y el valor
+/// cero sobrevive como cero.
+#[test]
+fn the_slot_number_travels_only_in_an_amsterdam_env() {
+    let mut amsterdam = tx_input();
+    amsterdam.env.spec = Spec::Amsterdam;
+    assert!(encode_tx_input(&amsterdam).is_err(), "Amsterdam sin slot");
+    for slot in [0, 1, u64::MAX] {
+        amsterdam.env.slot_number = Some(slot);
+        let vuelto = ok(
+            decode_tx_input(&ok(encode_tx_input(&amsterdam), "encodea")),
+            "decodifica",
+        );
+        assert_eq!(vuelto.env.slot_number, Some(slot));
+    }
+    let mut antes = tx_input();
+    antes.env.slot_number = Some(1);
+    for spec in [Spec::Paris, Spec::Osaka, Spec::Bpo2] {
+        antes.env.spec = spec;
+        assert!(encode_tx_input(&antes).is_err(), "{spec:?} con slot");
+    }
+}
+
+/// **Los bytes de un input anterior a Amsterdam no cambiaron**, y declarar
+/// Amsterdam sobre ellos no los reinterpreta: les falta el slot. Un fork que no
+/// lo tiene y lo trae, tampoco decodifica.
+#[test]
+fn an_env_with_the_wrong_fields_for_its_fork_is_refused() {
+    let mut bpo2 = tx_input();
+    bpo2.env.spec = Spec::Bpo2;
+    let mut amsterdam = bpo2.clone();
+    amsterdam.env.spec = Spec::Amsterdam;
+    amsterdam.env.slot_number = Some(1);
+    let sin_slot = ok(encode_tx_input(&bpo2), "encodea");
+    let con_slot = ok(encode_tx_input(&amsterdam), "encodea");
+    // Un slot de un byte: el único byte de diferencia en el largo.
+    assert_eq!(con_slot.len(), sin_slot.len() + 1);
+
+    let cambiar_fork = |bytes: &[u8], de: u8, a: u8| -> Vec<u8> {
+        // El `env` empieza por `[fork, chain_id = 1, number = 42]`.
+        let patron = [de, 1, 42];
+        let Some(at) = bytes.windows(3).position(|w| w == patron) else {
+            panic!("el env no está donde se esperaba");
+        };
+        let mut roto = bytes.to_vec();
+        roto[at] = a;
+        roto
+    };
+    assert!(decode_tx_input(&cambiar_fork(&sin_slot, 7, 8)).is_err());
+    assert_eq!(
+        decode_tx_input(&cambiar_fork(&con_slot, 8, 7)),
+        Err(repo_b_guest::codec::CodecError("el env trae campos de más"))
+    );
+}
+
+/// **El input de un bloque no cambió con Amsterdam**: el header viaja adentro
+/// del bloque, como bytes opacos. Entre dos forks, lo único distinto es el byte
+/// del fork, y la versión del formato es la misma.
+#[test]
+fn an_amsterdam_block_input_differs_only_in_its_fork_byte() {
+    let mut bpo2 = block_input();
+    bpo2.fork = Spec::Bpo2;
+    let mut amsterdam = block_input();
+    amsterdam.fork = Spec::Amsterdam;
+    let (a, b) = (encode_block_input(&bpo2), encode_block_input(&amsterdam));
+    assert_eq!(INPUT_VERSION, 2);
+    assert_eq!(a.len(), b.len());
+    let distintos: Vec<(u8, u8)> = a
+        .iter()
+        .zip(b.iter())
+        .filter(|(x, y)| x != y)
+        .map(|(x, y)| (*x, *y))
+        .collect();
+    assert_eq!(distintos, vec![(7, 8)]);
 }
 
 /// **Un opcional ausente no es el valor cero.** Confundirlos cambia el gas.
@@ -298,7 +378,7 @@ fn an_unknown_fork_or_version_is_refused() {
     // `[0xf8|0xf9.., len, version, fork, …]` — los dos bytes después de la
     // cabecera de la lista.
     let cabecera = usize::from(bytes[0].saturating_sub(0xf7)).saturating_add(1);
-    for (desplazamiento, valor) in [(0usize, INPUT_VERSION + 1), (1, 8), (1, 0x7f)] {
+    for (desplazamiento, valor) in [(0usize, INPUT_VERSION + 1), (1, 9), (1, 0x7f)] {
         let mut roto = bytes.clone();
         roto[cabecera + desplazamiento] = valor;
         assert!(

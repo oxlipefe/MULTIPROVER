@@ -11,15 +11,24 @@ use std::path::{Path, PathBuf};
 
 use super::driver::{self, CaseOutcome, FailKind};
 use super::fixture;
+use crate::ratchet::{self, ForkCounts, Kind, Measure};
 
 /// El scope acumulado del eje: Paris+Shanghai, después Cancun, después Prague
-/// (EIP-2935 + EIP-7685) y ahora **Osaka**, que el release nuevo trae y el
-/// anterior no tenía.
+/// (EIP-2935 + EIP-7685), Osaka y ahora **Amsterdam**, desde el primer release
+/// estable que trae sus fixtures.
 ///
 /// `"Merge"` es el alias viejo de Paris y no un fork más: lo resuelve
 /// `spec_for_fork` al mismo `Spec`. Por eso el test que compara los dos
 /// `IN_SCOPE` lo descuenta en vez de exigirlo del otro lado.
-const IN_SCOPE: [&str; 6] = ["Paris", "Merge", "Shanghai", "Cancun", "Prague", "Osaka"];
+const IN_SCOPE: [&str; 7] = [
+    "Paris",
+    "Merge",
+    "Shanghai",
+    "Cancun",
+    "Prague",
+    "Osaka",
+    "Amsterdam",
+];
 
 /// Las redes de transición en scope: cambian de fork en el primer bloque con
 /// `timestamp >= 15 000` (`network::resolve`). Solo existen como
@@ -49,7 +58,7 @@ const TOP_CLUSTERS: usize = 25;
 
 /// El tag pineado — el mismo release que consume `--eest`, y lo pinea un test
 /// del otro eje (`eest::pin_tests`).
-pub(crate) const PINNED_TAG: &str = "tests@v20.0.2";
+pub(crate) const PINNED_TAG: &str = "tests@v21.0.3";
 
 fn cache_root() -> PathBuf {
     std::env::var("EEST_CACHE_DIR").map_or_else(
@@ -80,6 +89,19 @@ pub struct Report {
     /// la nomenclatura del generador, no consenso. Se registra porque es lo
     /// único capaz de delatar un rechazo producido por la razón equivocada.
     pub rejected: BTreeMap<(String, FailKind), u32>,
+    /// Los de `rejected` que se rechazaron a mitad de ejecución, por red.
+    pub rejected_mid_execution: ForkCounts,
+    /// Bloques aceptados, en casos que pasan, cuyo `blockAccessListHash` no
+    /// verificó nadie (EIP-7928), por red.
+    pub bal_unverified: ForkCounts,
+    /// Bloques inválidos que el driver aceptó, por red. Los que solo tienen mal
+    /// la lista de accesos van aparte: son el hueco conocido.
+    pub accepted_invalid: ForkCounts,
+    pub accepted_invalid_access_list: ForkCounts,
+    /// Pasan/fallan por red del caso.
+    pub per_fork: crate::eest::ForkTally,
+    /// Una línea por caso fallido (ver `eest::write_failures`).
+    pub failures: Vec<String>,
 }
 
 impl Report {
@@ -167,6 +189,13 @@ pub fn run_with(witness: bool) -> Result<Report, String> {
             Err(e) => {
                 report.files_unparsed = report.files_unparsed.saturating_add(1);
                 report.failing = report.failing.saturating_add(1);
+                report.failures.push(crate::eest::failure_line(
+                    "?",
+                    "parse",
+                    "io",
+                    &label,
+                    &e.to_string(),
+                ));
                 report.record(
                     (FailKind::Parse, "io".to_owned()),
                     &label,
@@ -180,6 +209,13 @@ pub fn run_with(witness: bool) -> Result<Report, String> {
             Err(e) => {
                 report.files_unparsed = report.files_unparsed.saturating_add(1);
                 report.failing = report.failing.saturating_add(1);
+                report.failures.push(crate::eest::failure_line(
+                    "?",
+                    "parse",
+                    &head(&e),
+                    &label,
+                    &e,
+                ));
                 report.record((FailKind::Parse, head(&e)), &label, &e);
                 continue;
             }
@@ -193,9 +229,20 @@ pub fn run_with(witness: bool) -> Result<Report, String> {
             }
             let case_label = format!("{label}::{} [{}]", short(&test.name), test.network);
             match driver::run_case_with(test, witness) {
-                CaseOutcome::Pass(rejected) => {
+                CaseOutcome::Pass(passed) => {
                     report.passing = report.passing.saturating_add(1);
-                    for block in rejected {
+                    crate::eest::tally(&mut report.per_fork, &test.network, true);
+                    if passed.bal_unverified > 0 {
+                        ratchet::bump(
+                            &mut report.bal_unverified,
+                            &test.network,
+                            u64::from(passed.bal_unverified),
+                        );
+                    }
+                    for block in passed.rejected {
+                        if super::guest_verdict::is_mid_execution(block.reason) {
+                            ratchet::bump(&mut report.rejected_mid_execution, &test.network, 1);
+                        }
                         let entry = report
                             .rejected
                             .entry((block.expectation, block.reason))
@@ -205,7 +252,26 @@ pub fn run_with(witness: bool) -> Result<Report, String> {
                 }
                 CaseOutcome::Fail(failure) => {
                     report.failing = report.failing.saturating_add(1);
+                    crate::eest::tally(&mut report.per_fork, &test.network, false);
                     let (kind, detail) = failure.signature();
+                    match kind {
+                        FailKind::AcceptedInvalidBlock => {
+                            ratchet::bump(&mut report.accepted_invalid, &test.network, 1);
+                        }
+                        FailKind::AcceptedInvalidBlockAccessList => ratchet::bump(
+                            &mut report.accepted_invalid_access_list,
+                            &test.network,
+                            1,
+                        ),
+                        _ => {}
+                    }
+                    report.failures.push(crate::eest::failure_line(
+                        &test.network,
+                        kind.as_str(),
+                        detail,
+                        &case_label,
+                        &failure.message,
+                    ));
                     report.record((kind, detail.to_owned()), &case_label, &failure.message);
                 }
             }
@@ -241,6 +307,15 @@ pub fn print_report(report: &Report) {
         "PASS {} | FAIL {} | fuera del scope de 2.9c-4 {}",
         report.passing, report.failing, report.out_of_scope
     );
+    crate::eest::print_fork_tally(&report.per_fork);
+    let unverified: u64 = report.bal_unverified.values().sum();
+    if unverified > 0 {
+        eprintln!(
+            "[KNOWN] bal_unverified: {} bloques aceptados sin verificar su `blockAccessListHash` \
+             (EIP-7928): el motor no computa la lista de accesos, y el guest los rechaza",
+            unverified
+        );
+    }
 
     if !report.rejected.is_empty() {
         let total: u32 = report.rejected.values().copied().sum();
@@ -301,59 +376,35 @@ fn baseline_path() -> PathBuf {
 
 /// El trinquete del eje `blockchain_test`. Baseline PROPIO: mezclarlo con el de
 /// `state_test` dejaría que una mejora de un eje tape una regresión del otro.
+/// Fork por fork, por la misma razón (ver [`ratchet`]).
+///
+/// # Errors
+/// El baseline no se puede leer, le falta un campo, o algún conteo difiere.
 pub fn check_ratchet(report: &Report) -> Result<(), String> {
-    let path = baseline_path();
-    let current = report.passing;
-
-    let previous = match std::fs::read_to_string(&path) {
-        Ok(raw) => serde_json::from_str::<serde_json::Value>(&raw)
-            .ok()
-            .and_then(|v| v.get("passing").and_then(serde_json::Value::as_u64))
-            .and_then(|n| u32::try_from(n).ok()),
-        Err(_) => None,
+    let (passing, failing) = crate::eest::split_tally(&report.per_fork, report.files_unparsed);
+    let gap = |field, observed| Measure {
+        field,
+        kind: Kind::Gap,
+        observed,
     };
-
-    let Some(previous) = previous else {
-        let body = serde_json::json!({
-            "_comment": "Trinquete del eje blockchain_test (scope 2.9c-4: Paris..Prague). \
-                         Subirlo es un acto EXPLÍCITO y commiteado.",
-            "tag": PINNED_TAG,
-            "scope": "Paris..Prague",
-            "in_scope": report.in_scope_total(),
-            "passing": current,
-        });
-        let rendered = format!(
-            "{}\n",
-            serde_json::to_string_pretty(&body).unwrap_or_default()
-        );
-        std::fs::write(&path, rendered)
-            .map_err(|e| format!("no pude escribir el baseline {}: {e}", path.display()))?;
-        eprintln!();
-        eprintln!(
-            "[baseline] establecido en {current} casos pasando → {}",
-            path.display()
-        );
-        eprintln!("[baseline] COMMITEALO: a partir de acá, retroceder rompe el gate.");
-        return Ok(());
-    };
-
+    let measures = [
+        Measure {
+            field: "passing_by_fork",
+            kind: Kind::Passing,
+            observed: &passing,
+        },
+        gap("failing_by_fork", &failing),
+        gap("accepted_invalid_block_by_fork", &report.accepted_invalid),
+        gap(
+            "accepted_invalid_block_access_list_by_fork",
+            &report.accepted_invalid_access_list,
+        ),
+        gap("bal_unverified_by_fork", &report.bal_unverified),
+    ];
     eprintln!();
-    if current < previous {
-        return Err(format!(
-            "REGRESIÓN: {current} casos pasando, el baseline es {previous} (−{}). \
-             El trinquete no permite retroceder.",
-            previous - current
-        ));
-    }
-    if current > previous {
-        eprintln!(
-            "[baseline] {current} pasando vs baseline {previous} (+{}). \
-             Subí el baseline en un commit explícito.",
-            current - previous
-        );
-    } else {
-        eprintln!("[baseline] {current} pasando, sin cambio.");
-    }
+    ratchet::print_known(&measures);
+    ratchet::check(&ratchet::read_baseline(&baseline_path())?, &measures)?;
+    eprintln!("[baseline] cada fork coincide con su pin.");
     Ok(())
 }
 

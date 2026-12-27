@@ -887,6 +887,139 @@ fn every_header_field_is_bound() {
 /// no lee). Alterarlos produce otro bloque válido —con otro hash—, no el mismo.
 const EXPECTED_FREE_HEADER_FIELDS: [&str; 3] = ["gasLimit", "extraData", "mixHash"];
 
+// ---------------------------------------------------------------------------
+// Amsterdam: la lista de accesos que nadie verifica.
+// ---------------------------------------------------------------------------
+
+/// El slot del bloque de Amsterdam de estos tests.
+const SLOT: u64 = 0x00c0_ffee;
+
+/// El bloque del caso declarado de Amsterdam, con los dos campos que ese header
+/// exige: el primer bloque del fork, sobre su padre de Osaka. El resto queda
+/// igual, así que **lo único** que lo separa de un bloque aceptado es su lista de
+/// accesos.
+fn de_amsterdam(lista: B256) -> BlockInput {
+    BlockInput {
+        fork: Spec::Amsterdam,
+        ..con_header(|h| {
+            h.block_access_list_hash = Some(lista);
+            h.slot_number = Some(SLOT);
+        })
+    }
+}
+
+/// **El guest no acepta un bloque cuyo `blockAccessListHash` no verificó**, por
+/// más que todo lo demás cierre, y lo dice con su propio error. Ni siquiera el
+/// hash de la lista vacía, que es el valor que un prover pondría para pasar.
+#[test]
+fn an_amsterdam_block_is_refused_because_its_access_list_is_unverified() {
+    for lista in [
+        repo_b_guest::block::validate::EMPTY_OMMERS_HASH,
+        B256::ZERO,
+        B256::repeat_byte(0xba),
+    ] {
+        assert_eq!(
+            correr(&de_amsterdam(lista)),
+            Err(GuestError::Block(BlockError::BlockAccessListUnverified {
+                declared: lista
+            }))
+        );
+    }
+    // Por el camino de bytes del zkVM: sin journal, no hay prueba.
+    let mut buf = vec![Mode::Full.as_byte()];
+    buf.extend_from_slice(&repo_b_guest::codec::encode_block_input(&de_amsterdam(
+        B256::ZERO,
+    )));
+    assert!(run_bytes(&buf).is_err());
+}
+
+/// La regla corre última: un bloque de Amsterdam que además viola otra se
+/// rechaza por esa otra, que es lo que un cliente diría de él.
+#[test]
+fn an_amsterdam_block_with_another_defect_is_refused_by_that_defect() {
+    let mut p = partes(&de_amsterdam(B256::ZERO));
+    p.header.state_root.0[0] ^= 1;
+    let roto = BlockInput {
+        fork: Spec::Amsterdam,
+        ..armar(&p)
+    };
+    assert!(matches!(rechazo(&roto), BlockError::StateRoot { .. }));
+}
+
+/// La presencia de los dos campos, en el guest y en los dos sentidos.
+#[test]
+fn the_guest_enforces_the_amsterdam_header_fields() {
+    type Cambio = fn(&mut Header);
+    let faltantes: [(HeaderField, Cambio); 2] = [
+        (HeaderField::BlockAccessListHash, |h| {
+            h.block_access_list_hash = None;
+            h.slot_number = None;
+        }),
+        (HeaderField::SlotNumber, |h| h.slot_number = None),
+    ];
+    for (field, quitar) in faltantes {
+        let mut p = partes(&de_amsterdam(B256::ZERO));
+        quitar(&mut p.header);
+        let input = BlockInput {
+            fork: Spec::Amsterdam,
+            ..armar(&p)
+        };
+        assert_eq!(
+            rechazo(&input),
+            BlockError::MissingField {
+                field,
+                spec: Spec::Amsterdam
+            }
+        );
+    }
+    for fork in [Spec::Osaka, Spec::Bpo2] {
+        let antes = BlockInput {
+            fork,
+            ..de_amsterdam(B256::ZERO)
+        };
+        assert_eq!(
+            rechazo(&antes),
+            BlockError::UnexpectedField {
+                field: HeaderField::BlockAccessListHash,
+                spec: fork
+            }
+        );
+    }
+}
+
+/// El slot llega al motor desde el header; antes de Amsterdam no hay slot.
+#[test]
+fn the_slot_number_of_the_env_is_the_one_of_the_header() {
+    let slot = |input: &BlockInput| match check_block(input).and_then(|c| c.env()) {
+        Ok(env) => env.slot_number,
+        Err(e) => panic!("el bloque valida: {e:?}"),
+    };
+    assert_eq!(slot(&de_amsterdam(B256::ZERO)), Some(SLOT));
+    assert_eq!(slot(&input()), None);
+}
+
+/// Los modos ablacionados cortan antes de la regla, como cortan antes del
+/// `stateRoot`: miden, no afirman. Por eso no nombran el bloque, y el journal
+/// mide lo de siempre.
+#[test]
+fn the_ablated_modes_of_an_amsterdam_block_do_not_name_it() {
+    for mode in [
+        Mode::NoRoot,
+        Mode::NoTxs,
+        Mode::StateOnly,
+        Mode::Recover,
+        Mode::DecodeOnly,
+    ] {
+        let Ok(j) = run_block_input(mode, &de_amsterdam(B256::ZERO)) else {
+            panic!("{mode:?} mide");
+        };
+        assert_eq!(j.block_hash, B256::ZERO, "{mode:?}");
+        assert_eq!(j.fork, Some(Spec::Amsterdam), "{mode:?}");
+        assert_eq!(j.encode().len(), congelado().encode().len(), "{mode:?}");
+        assert!(repo_b_prover::require_full_block(&j.encode(), &esperado()).is_err());
+    }
+}
+
 /// **M2 — un sender falsificado NO puede pasar.** El envelope se re-firma con
 /// otra clave; el `transactionsRoot` se recomputa y el bloque se rearma, para
 /// que lo único que lo invalide sea quién firmó. No hay campo `sender` que

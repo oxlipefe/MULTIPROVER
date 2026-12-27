@@ -978,6 +978,7 @@ mod tests {
             blob_excess_gas: Some(0),
             blob_base_fee: Some(1),
             blob_base_fee_update_fraction: None,
+            slot_number: None,
         }
     }
 
@@ -1540,7 +1541,11 @@ mod tests {
     // ------------------------------------------ validación de tx por fork
 
     fn env_at(spec: Spec) -> BlockEnv {
-        BlockEnv { spec, ..env() }
+        BlockEnv {
+            spec,
+            slot_number: spec.is_enabled(Spec::Amsterdam).then_some(1),
+            ..env()
+        }
     }
 
     /// Tx tipo 4 válida con `to` explícito. Reusa el `set_code_tx` de más
@@ -1603,6 +1608,7 @@ mod tests {
             (Spec::Osaka, 6usize),
             (Spec::Bpo1, 6usize),
             (Spec::Bpo2, 6usize),
+            (Spec::Amsterdam, 6usize),
         ] {
             let ok = blob_tx((0..max).map(|i| kzg_hash(i as u8)).collect(), Some(1));
             assert!(

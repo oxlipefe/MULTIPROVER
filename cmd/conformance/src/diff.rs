@@ -316,6 +316,7 @@ fn spec_id(spec: Spec) -> SpecId {
         // Osaka con otra fracción, y la fracción viaja aparte
         // (`apply_block_env`, `blob::update_fraction`).
         Spec::Osaka | Spec::Bpo1 | Spec::Bpo2 => SpecId::OSAKA,
+        Spec::Amsterdam => SpecId::AMSTERDAM,
     }
 }
 
@@ -606,6 +607,8 @@ fn apply_block_env(block: &mut revm::context::BlockEnv, env: &BlockEnv) {
     block.basefee = env.base_fee;
     block.difficulty = U256::ZERO;
     block.prevrandao = Some(env.prevrandao);
+    // SLOTNUM (EIP-7843): cero antes de Amsterdam, donde el opcode no existe.
+    block.slot_num = env.slot_number.unwrap_or_default();
     // BLOBBASEFEE: misma fracción de actualización (`repo_b_evm::blob`) que
     // usa `OwnVm`, para que revm derive el mismo precio de la MISMA regla —
     // no un número copiado a mano en los dos lados.
@@ -646,6 +649,7 @@ mod tests {
             (Spec::Cancun, SpecId::CANCUN),
             (Spec::Prague, SpecId::PRAGUE),
             (Spec::Osaka, SpecId::OSAKA),
+            (Spec::Amsterdam, SpecId::AMSTERDAM),
         ];
         for (spec, esperado) in pares {
             assert_eq!(spec_id(spec), esperado, "{spec:?} mapea al fork equivocado");
@@ -684,6 +688,7 @@ mod tests {
             blob_excess_gas: Some(100 * repo_b_evm::blob::GAS_PER_BLOB),
             blob_base_fee: None,
             blob_base_fee_update_fraction: None,
+            slot_number: None,
         };
         let price = |spec| {
             use revm::context::Block as _;
@@ -693,6 +698,19 @@ mod tests {
         };
         assert!(price(Spec::Osaka) > price(Spec::Bpo1));
         assert!(price(Spec::Bpo1) > price(Spec::Bpo2));
+    }
+
+    /// El slot que ve revm es el del `env`: sin esto, un caso de Amsterdam que
+    /// lea `SLOTNUM` compararía nuestro slot contra un cero.
+    #[test]
+    fn the_oracle_sees_the_same_slot_number() {
+        let mut env = generate_case(0x1234, 1)
+            .to_state_test()
+            .block_env(Spec::Amsterdam);
+        env.slot_number = Some(0x00c0_ffee);
+        let mut block = revm::context::BlockEnv::default();
+        apply_block_env(&mut block, &env);
+        assert_eq!(block.slot_num, 0x00c0_ffee);
     }
 
     /// **Punto ciego 4 — la razón del rechazo de una tx inválida.**

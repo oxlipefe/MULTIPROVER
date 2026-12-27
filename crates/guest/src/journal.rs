@@ -143,6 +143,7 @@ pub const fn fork_id(spec: Spec) -> u8 {
         Spec::Osaka => 5,
         Spec::Bpo1 => 6,
         Spec::Bpo2 => 7,
+        Spec::Amsterdam => 8,
     }
 }
 
@@ -158,6 +159,7 @@ pub const fn fork_from_id(id: u8) -> Option<Spec> {
         5 => Some(Spec::Osaka),
         6 => Some(Spec::Bpo1),
         7 => Some(Spec::Bpo2),
+        8 => Some(Spec::Amsterdam),
         _ => None,
     }
 }
@@ -504,6 +506,7 @@ mod tests {
             (Spec::Osaka, 5),
             (Spec::Bpo1, 6),
             (Spec::Bpo2, 7),
+            (Spec::Amsterdam, 8),
         ];
         for (spec, id) in ids {
             assert_eq!(fork_id(spec), id, "{spec:?}");
@@ -514,7 +517,7 @@ mod tests {
     #[test]
     fn an_unknown_fork_is_refused_and_zero_is_none() {
         let mut bytes = sample().encode();
-        bytes[10] = 8;
+        bytes[10] = 9;
         assert_eq!(Journal::decode(&bytes), None);
         bytes[10] = 0;
         assert_eq!(Journal::decode(&bytes).map(|j| j.fork), Some(None));
@@ -526,6 +529,7 @@ mod tests {
             Spec::Osaka,
             Spec::Bpo1,
             Spec::Bpo2,
+            Spec::Amsterdam,
         ] {
             assert_eq!(fork_from_id(fork_id(spec)), Some(spec));
             assert_ne!(fork_id(spec), 0);

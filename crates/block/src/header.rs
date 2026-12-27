@@ -11,9 +11,9 @@ use alloy_rlp::{Decodable, Encodable, Header as RlpHeader};
 
 use crate::error::BlockError;
 
-/// Un header de Ethereum, de Frontier a Osaka.
+/// Un header de Ethereum, de Frontier a Amsterdam.
 ///
-/// **Los quince primeros campos son de todo header desde Frontier**; los seis
+/// **Los quince primeros campos son de todo header desde Frontier**; los ocho
 /// del final los agregó un fork, y de ahí la trampa: un encoder que emite
 /// siempre todos produce un hash equivocado en Paris, y uno que emite siempre
 /// el mínimo lo produce en Prague. Qué campos exige cada fork lo decide
@@ -49,6 +49,12 @@ pub struct Header {
     pub excess_blob_gas: Option<u64>,
     pub parent_beacon_block_root: Option<B256>,
     pub requests_hash: Option<B256>,
+    /// EIP-7928: `keccak(rlp(BAL))`, el compromiso con la lista de accesos del
+    /// bloque. La lista no viaja en el cuerpo: solo su hash.
+    pub block_access_list_hash: Option<B256>,
+    /// EIP-7843: el slot de la capa de consenso. Es un `U64` y cero es un valor
+    /// legítimo, no una ausencia. Ninguna regla lo ata al del padre.
+    pub slot_number: Option<u64>,
 }
 
 impl Header {
@@ -127,6 +133,14 @@ impl Header {
             return;
         };
         requests_hash.encode(out);
+        let Some(block_access_list_hash) = self.block_access_list_hash else {
+            return;
+        };
+        block_access_list_hash.encode(out);
+        let Some(slot_number) = self.slot_number else {
+            return;
+        };
+        slot_number.encode(out);
     }
 
     /// El largo del payload, con la MISMA cadena de prefijo que el encoder: si
@@ -158,6 +172,8 @@ impl Header {
             self.excess_blob_gas.map(|v| v.length()),
             self.parent_beacon_block_root.map(|v| v.length()),
             self.requests_hash.map(|v| v.length()),
+            self.block_access_list_hash.map(|v| v.length()),
+            self.slot_number.map(|v| v.length()),
         ];
         for field in tail {
             let Some(length) = field else { break };
@@ -233,6 +249,8 @@ impl Decodable for Header {
             excess_blob_gas: None,
             parent_beacon_block_root: None,
             requests_hash: None,
+            block_access_list_hash: None,
+            slot_number: None,
         };
         header.base_fee_per_gas = optional(p)?;
         header.withdrawals_root = optional(p)?;
@@ -240,9 +258,11 @@ impl Decodable for Header {
         header.excess_blob_gas = optional(p)?;
         header.parent_beacon_block_root = optional(p)?;
         header.requests_hash = optional(p)?;
+        header.block_access_list_hash = optional(p)?;
+        header.slot_number = optional(p)?;
         if !payload.is_empty() {
             return Err(alloy_rlp::Error::Custom(
-                "el header trae más campos que los que conoce Osaka",
+                "el header trae más campos que los que conoce Amsterdam",
             ));
         }
         *buf = rest;
@@ -308,6 +328,8 @@ pub(crate) mod tests {
             blob_gas_used: None,
             parent_beacon_block_root: None,
             requests_hash: None,
+            block_access_list_hash: None,
+            slot_number: None,
         }
     }
 
@@ -325,6 +347,119 @@ pub(crate) mod tests {
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         ));
         prague
+    }
+
+    /// El bloque 1 de `test_slotnum_value[slot_large]` del corpus, con los dos
+    /// campos de Amsterdam distintos de sus valores vacíos: la lista de accesos
+    /// no es la vacía y el slot no es cero ni entra en 32 bits.
+    pub(crate) fn amsterdam_header() -> Header {
+        let mut header = prague_genesis();
+        header.parent_hash =
+            b256("30e043cfedffb4f58ddb5798096af5497873046b83f37426f8fe444f14df9f29");
+        header.beneficiary = Address::from_slice(&[
+            0x2a, 0xdc, 0x25, 0x66, 0x50, 0x18, 0xaa, 0x1f, 0xe0, 0xe6, 0xbc, 0x66, 0x6d, 0xac,
+            0x8f, 0xc2, 0x69, 0x7f, 0xf9, 0xba,
+        ]);
+        header.state_root =
+            b256("48945640701a43a800d3720d677b1bfd20600ff6d63add830048374c4cf42dfa");
+        header.transactions_root =
+            b256("c829fe5644c1befdf71c7b59177422ac85b8ed22caffd055042f3434c46da042");
+        header.receipts_root =
+            b256("3270f2fe25b4f7fbb44babea9eab710b25d45f1496b843c67c5c5effca19aa96");
+        header.number = 1;
+        header.gas_used = 0x69e1;
+        header.timestamp = 0x03e8;
+        header.block_access_list_hash = Some(b256(
+            "6ac3fe06a689b2ea013441c081e26f939aa9439c1dc526ec9cfbee91213e1dc5",
+        ));
+        header.slot_number = Some(0x01_0000_0000);
+        header
+    }
+
+    /// El hash publicado de [`amsterdam_header`].
+    const AMSTERDAM_HASH: &str = "7055bd8c4c3b6780b678f2491b49e8eb57f7782359440e40fc1f03a72c03830c";
+
+    #[test]
+    fn an_amsterdam_header_of_the_corpus_hashes_to_its_published_value() {
+        assert_eq!(amsterdam_header().hash(), b256(AMSTERDAM_HASH));
+    }
+
+    /// Cada uno de los dos campos nuevos entra al hash, y apagar el último
+    /// presente produce el header del largo anterior.
+    #[test]
+    fn both_amsterdam_fields_move_the_hash() {
+        let published = b256(AMSTERDAM_HASH);
+        let mut other_list = amsterdam_header();
+        other_list.block_access_list_hash = Some(B256::ZERO);
+        assert_ne!(other_list.hash(), published);
+        let mut other_slot = amsterdam_header();
+        other_slot.slot_number = Some(0x01_0000_0001);
+        assert_ne!(other_slot.hash(), published);
+        let mut no_slot = amsterdam_header();
+        no_slot.slot_number = None;
+        assert_ne!(no_slot.hash(), published);
+        assert_eq!(no_slot.length(), no_slot.rlp().len());
+    }
+
+    /// El orden es `blockAccessListHash`, `slotNumber`. Los mismos dos ítems al
+    /// revés son otros bytes, otro hash, y no decodifican: el slot no mide 32
+    /// bytes.
+    #[test]
+    fn the_amsterdam_fields_in_the_other_order_are_not_the_same_header() {
+        let header = amsterdam_header();
+        let mut fields = encoded_fields(&header);
+        assert_eq!(
+            alloy_primitives::keccak256(wrap_list(&fields.concat())),
+            b256(AMSTERDAM_HASH)
+        );
+        fields.swap(BLOCK_ACCESS_LIST_HASH, SLOT_NUMBER);
+        let swapped = wrap_list(&fields.concat());
+        assert_ne!(alloy_primitives::keccak256(&swapped), b256(AMSTERDAM_HASH));
+        rejects(&swapped, alloy_rlp::Error::UnexpectedLength);
+    }
+
+    /// `slotNumber` es un entero canónico de a lo sumo 64 bits.
+    #[test]
+    fn a_non_canonical_slot_number_is_rejected() {
+        let mut header = amsterdam_header();
+        // El valor del corpus con un cero a la izquierda.
+        rejects(
+            &with_field(&header, SLOT_NUMBER, &[0x86, 0, 1, 0, 0, 0, 0]),
+            alloy_rlp::Error::LeadingZero,
+        );
+        // Cero es la cadena vacía (`0x80`), no el byte `0x00`.
+        header.slot_number = Some(0);
+        assert_eq!(
+            Header::decode_exact(&with_field(&header, SLOT_NUMBER, &[0x80])),
+            Ok(header.clone())
+        );
+        rejects(
+            &with_field(&header, SLOT_NUMBER, &[0x00]),
+            alloy_rlp::Error::LeadingZero,
+        );
+        // Un byte chico en forma larga.
+        rejects(
+            &with_field(&header, SLOT_NUMBER, &[0x81, 0x05]),
+            alloy_rlp::Error::NonCanonicalSingleByte,
+        );
+        // 2^64 no entra; 2^64 − 1 sí.
+        rejects(
+            &with_field(&header, SLOT_NUMBER, &[0x89, 1, 0, 0, 0, 0, 0, 0, 0, 0]),
+            alloy_rlp::Error::Overflow,
+        );
+        header.slot_number = Some(u64::MAX);
+        assert_eq!(Header::decode_exact(&header.rlp()), Ok(header));
+    }
+
+    /// Un `blockAccessListHash` de 31 bytes no se rellena.
+    #[test]
+    fn a_short_block_access_list_hash_is_rejected() {
+        let mut short = vec![0x9f];
+        short.extend_from_slice(&[0x11; 31]);
+        rejects(
+            &with_field(&amsterdam_header(), BLOCK_ACCESS_LIST_HASH, &short),
+            alloy_rlp::Error::UnexpectedLength,
+        );
     }
 
     /// **La trampa del gating, con los cuatro forks a la vez.** El mismo encoder
@@ -429,15 +564,17 @@ pub(crate) mod tests {
         assert_eq!(difficulty, vec![0x80]);
     }
 
-    /// El decode es la inversa exacta del encode, en los cuatro largos de tail.
+    /// El decode es la inversa exacta del encode, en todos los largos de tail.
     #[test]
     fn decode_inverts_encode_for_every_tail_length() {
-        let mut header = prague_genesis();
-        for _ in 0..6 {
+        let mut header = amsterdam_header();
+        for _ in 0..8 {
             let raw = header.rlp();
             assert_eq!(Header::decode_exact(&raw), Ok(header.clone()));
             // Apagar el último campo presente del tail.
-            if header.requests_hash.take().is_none()
+            if header.slot_number.take().is_none()
+                && header.block_access_list_hash.take().is_none()
+                && header.requests_hash.take().is_none()
                 && header.parent_beacon_block_root.take().is_none()
                 && header.excess_blob_gas.take().is_none()
                 && header.blob_gas_used.take().is_none()
@@ -462,10 +599,10 @@ pub(crate) mod tests {
     /// Un campo de más dentro de la lista (el de un fork que este tipo no
     /// conoce) no se pierde en silencio: el decode falla.
     #[test]
-    fn a_field_beyond_osaka_is_rejected() {
-        let prague = prague_genesis();
+    fn a_field_beyond_amsterdam_is_rejected() {
+        let newest = amsterdam_header();
         let mut payload = Vec::new();
-        prague.encode_fields(&mut payload);
+        newest.encode_fields(&mut payload);
         B256::ZERO.encode(&mut payload);
         let mut raw = Vec::new();
         RlpHeader {
@@ -548,7 +685,7 @@ pub(crate) mod tests {
             one(&header.mix_hash),
             one(&header.nonce),
         ];
-        let tail: [Option<&dyn Encodable>; 6] = [
+        let tail: [Option<&dyn Encodable>; 8] = [
             header
                 .base_fee_per_gas
                 .as_ref()
@@ -564,6 +701,11 @@ pub(crate) mod tests {
                 .as_ref()
                 .map(|v| v as &dyn Encodable),
             header.requests_hash.as_ref().map(|v| v as &dyn Encodable),
+            header
+                .block_access_list_hash
+                .as_ref()
+                .map(|v| v as &dyn Encodable),
+            header.slot_number.as_ref().map(|v| v as &dyn Encodable),
         ];
         for field in tail {
             let Some(field) = field else { break };
@@ -611,6 +753,8 @@ pub(crate) mod tests {
     const BASE_FEE: usize = 15;
     const BLOB_GAS_USED: usize = 17;
     const REQUESTS_HASH: usize = 20;
+    const BLOCK_ACCESS_LIST_HASH: usize = 21;
+    const SLOT_NUMBER: usize = 22;
     const PARENT_HASH: usize = 0;
 
     /// Un prefijo de lista en forma larga solo vale para un payload de 56

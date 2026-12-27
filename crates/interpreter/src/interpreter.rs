@@ -606,6 +606,7 @@ impl Interpreter {
                 Ok(Control::Advance(1))
             }
             opcode::BLOBBASEFEE => self.push_context_word(U256::from(host.env().blob_base_fee)),
+            opcode::SLOTNUM => self.push_context_word(U256::from(host.env().slot_number)),
             // --- opcodes de storage ---
             opcode::SLOAD => {
                 let key = self.stack.pop()?;
@@ -1430,6 +1431,8 @@ const fn activation_fork(opcode: u8) -> Option<Spec> {
         }
         // EIP-7939.
         opcode::CLZ => Some(Spec::Osaka),
+        // EIP-7843.
+        opcode::SLOTNUM => Some(Spec::Amsterdam),
         _ => None,
     }
 }

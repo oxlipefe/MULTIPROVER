@@ -15,9 +15,10 @@
 //! **Bloques de transición.** De los campos que un fork agrega al header, solo
 //! dos se leen del PADRE: `excessBlobGas` y `blobGasUsed`, y el primer bloque de
 //! Cancun los evalúa en cero (ver `parent_blob_gas`). `parentBeaconBlockRoot`,
-//! `withdrawalsRoot` y `requestsHash` son del propio bloque y no tienen caso de
-//! transición. El de `baseFeePerGas` (London fija `INITIAL_BASE_FEE` en su
-//! primer bloque) es pre-Merge y queda fuera del piso.
+//! `withdrawalsRoot`, `requestsHash`, `blockAccessListHash` y `slotNumber` son
+//! del propio bloque y no tienen caso de transición. El de `baseFeePerGas`
+//! (London fija `INITIAL_BASE_FEE` en su primer bloque) es pre-Merge y queda
+//! fuera del piso.
 
 use alloy_primitives::{B64, B256, Bloom};
 use repo_b_common::spec::Spec;
@@ -61,13 +62,15 @@ pub const POST_MERGE_NONCE: B64 = B64::ZERO;
 
 /// Desde qué fork existe cada campo del tail. London queda debajo del piso, así
 /// que `baseFeePerGas` es obligatorio en todo fork representable.
-const FORK_FIELDS: [(HeaderField, Spec); 6] = [
+const FORK_FIELDS: [(HeaderField, Spec); 8] = [
     (HeaderField::BaseFeePerGas, Spec::Paris),
     (HeaderField::WithdrawalsRoot, Spec::Shanghai),
     (HeaderField::BlobGasUsed, Spec::Cancun),
     (HeaderField::ExcessBlobGas, Spec::Cancun),
     (HeaderField::ParentBeaconBlockRoot, Spec::Cancun),
     (HeaderField::RequestsHash, Spec::Prague),
+    (HeaderField::BlockAccessListHash, Spec::Amsterdam),
+    (HeaderField::SlotNumber, Spec::Amsterdam),
 ];
 
 fn is_present(header: &Header, field: HeaderField) -> bool {
@@ -78,6 +81,8 @@ fn is_present(header: &Header, field: HeaderField) -> bool {
         HeaderField::ExcessBlobGas => header.excess_blob_gas.is_some(),
         HeaderField::ParentBeaconBlockRoot => header.parent_beacon_block_root.is_some(),
         HeaderField::RequestsHash => header.requests_hash.is_some(),
+        HeaderField::BlockAccessListHash => header.block_access_list_hash.is_some(),
+        HeaderField::SlotNumber => header.slot_number.is_some(),
     }
 }
 
@@ -419,6 +424,26 @@ pub fn check_requests_hash(header: &Header, computed: B256, spec: Spec) -> Resul
         return Err(BlockError::RequestsHash { declared, computed });
     }
     Ok(())
+}
+
+/// EIP-7928: el `blockAccessListHash` del header tiene que ser el de la lista de
+/// accesos que la ejecución produjo, y este motor todavía no la computa.
+///
+/// Fail-closed: desde Amsterdam un bloque con el compromiso sin verificar **no se
+/// acepta**, aunque todo lo demás cierre. El bloque puede ser
+/// perfectamente válido, pero afirmarlo exige una regla que nadie evaluó. Corre
+/// última, para que un bloque que viola otra regla se rechace por ella.
+pub fn require_verified_block_access_list(header: &Header, spec: Spec) -> Result<(), BlockError> {
+    if !spec.is_enabled(Spec::Amsterdam) {
+        return Ok(());
+    }
+    let declared = header
+        .block_access_list_hash
+        .ok_or(BlockError::MissingField {
+            field: HeaderField::BlockAccessListHash,
+            spec,
+        })?;
+    Err(BlockError::BlockAccessListUnverified { declared })
 }
 
 /// Lo que produjo la ejecución del bloque, ya reducido a lo que el header
@@ -1010,6 +1035,11 @@ mod tests {
     /// El genesis del set con exactamente los campos del tail de `spec`.
     fn genesis_of(spec: Spec) -> Header {
         let mut header = prague_genesis();
+        if spec.is_enabled(Spec::Amsterdam) {
+            // `keccak(rlp([]))`: la lista de accesos del genesis es la vacía.
+            header.block_access_list_hash = Some(EMPTY_OMMERS_HASH);
+            header.slot_number = Some(0);
+        }
         if !spec.is_enabled(Spec::Prague) {
             header.requests_hash = None;
         }
@@ -1112,7 +1142,7 @@ mod tests {
     fn every_fork_in_scope_accepts_a_valid_child_and_rejects_an_invalid_one() {
         type Break = fn(&mut Header);
         type Verdict = fn(&BlockError) -> bool;
-        let forks: [(Spec, Break, Verdict); 5] = [
+        let forks: [(Spec, Break, Verdict); 6] = [
             (
                 Spec::Paris,
                 |h| h.withdrawals_root = Some(B256::ZERO),
@@ -1162,6 +1192,19 @@ mod tests {
                 |h| h.base_fee_per_gas = Some(0),
                 |e| matches!(e, BlockError::BaseFee { .. }),
             ),
+            (
+                Spec::Amsterdam,
+                |h| h.slot_number = None,
+                |e| {
+                    matches!(
+                        e,
+                        BlockError::MissingField {
+                            field: HeaderField::SlotNumber,
+                            ..
+                        }
+                    )
+                },
+            ),
         ];
         for (spec, breaks, expected) in forks {
             let parent = genesis_of(spec);
@@ -1197,5 +1240,110 @@ mod tests {
             verdict(|h| h.difficulty = alloy_primitives::U256::MAX),
             Err(BlockError::NonZeroDifficulty)
         );
+    }
+
+    /// Amsterdam exige los dos campos nuevos, y ningún fork anterior admite
+    /// ninguno de los dos.
+    #[test]
+    fn the_amsterdam_fields_are_required_from_amsterdam_and_refused_before() {
+        let full = genesis_of(Spec::Amsterdam);
+        assert_eq!(validate_fork_fields(&full, Spec::Amsterdam), Ok(()));
+
+        type Set = fn(&mut Header);
+        let fields: [(HeaderField, Set, Set); 2] = [
+            (
+                HeaderField::BlockAccessListHash,
+                |h| h.block_access_list_hash = None,
+                |h| h.block_access_list_hash = Some(EMPTY_OMMERS_HASH),
+            ),
+            (
+                HeaderField::SlotNumber,
+                |h| h.slot_number = None,
+                |h| h.slot_number = Some(0),
+            ),
+        ];
+        for (field, drop, add) in fields {
+            let mut missing = full.clone();
+            drop(&mut missing);
+            assert_eq!(
+                validate_fork_fields(&missing, Spec::Amsterdam),
+                Err(BlockError::MissingField {
+                    field,
+                    spec: Spec::Amsterdam
+                })
+            );
+            for spec in [
+                Spec::Paris,
+                Spec::Shanghai,
+                Spec::Cancun,
+                Spec::Prague,
+                Spec::Osaka,
+                Spec::Bpo1,
+                Spec::Bpo2,
+            ] {
+                let mut early = genesis_of(spec);
+                assert_eq!(validate_fork_fields(&early, spec), Ok(()), "{spec:?}");
+                add(&mut early);
+                assert_eq!(
+                    validate_fork_fields(&early, spec),
+                    Err(BlockError::UnexpectedField { field, spec }),
+                    "{spec:?}"
+                );
+            }
+        }
+    }
+
+    /// El primer bloque de Amsterdam tiene un padre sin los campos nuevos, y no
+    /// los necesita: son del propio bloque.
+    #[test]
+    fn the_first_amsterdam_block_does_not_read_the_new_fields_from_its_parent() {
+        let parent = genesis_of(Spec::Bpo2);
+        let mut child = valid_child(&parent);
+        child.block_access_list_hash = Some(EMPTY_OMMERS_HASH);
+        child.slot_number = Some(200);
+        assert_eq!(validate_header(&child, &parent, Spec::Amsterdam), Ok(()));
+    }
+
+    /// `validate_header` de la especificación no relaciona el slot con el del
+    /// padre ni con el timestamp: uno igual o menor no invalida el header.
+    #[test]
+    fn the_slot_number_is_not_compared_with_the_parent() {
+        let mut parent = genesis_of(Spec::Amsterdam);
+        parent.slot_number = Some(100);
+        for slot in [0, 99, 100, 101, u64::MAX] {
+            let mut child = valid_child(&parent);
+            child.slot_number = Some(slot);
+            assert_eq!(
+                validate_header(&child, &parent, Spec::Amsterdam),
+                Ok(()),
+                "slot {slot}"
+            );
+        }
+    }
+
+    /// Desde Amsterdam ningún bloque pasa: el compromiso no lo verifica nadie, ni
+    /// siquiera el de la lista vacía. Antes, la regla no existe.
+    #[test]
+    fn an_unverified_block_access_list_is_never_accepted() {
+        let header = genesis_of(Spec::Amsterdam);
+        assert_eq!(
+            require_verified_block_access_list(&header, Spec::Amsterdam),
+            Err(BlockError::BlockAccessListUnverified {
+                declared: EMPTY_OMMERS_HASH
+            })
+        );
+        let mut without = header;
+        without.block_access_list_hash = None;
+        assert!(matches!(
+            require_verified_block_access_list(&without, Spec::Amsterdam),
+            Err(BlockError::MissingField { .. })
+        ));
+        for spec in [Spec::Paris, Spec::Prague, Spec::Osaka, Spec::Bpo2] {
+            assert_eq!(
+                require_verified_block_access_list(&genesis_of(spec), spec),
+                Ok(()),
+                "{spec:?}"
+            );
+        }
     }
 }

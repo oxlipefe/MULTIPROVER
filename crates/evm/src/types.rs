@@ -39,6 +39,9 @@ pub struct BlockEnv {
     pub blob_excess_gas: Option<u64>,
     pub blob_base_fee: Option<u64>,
     pub blob_base_fee_update_fraction: Option<u64>,
+    /// EIP-7843: el `slotNumber` del header, lo que apila `SLOTNUM`. `None` antes
+    /// de Amsterdam, donde ni el campo ni el opcode existen.
+    pub slot_number: Option<u64>,
 }
 
 // `Spec` se mudó a `repo_b_common`: el INTÉRPRETE también necesita el fork

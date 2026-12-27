@@ -89,7 +89,21 @@ pub(crate) fn host_env(env: &BlockEnv) -> Result<HostBlockEnv, VmError> {
         base_fee: env.base_fee,
         prevrandao: env.prevrandao,
         blob_base_fee: crate::blob::blob_base_fee(env.blob_excess_gas, env.spec)?,
+        slot_number: slot_number(env)?,
     })
+}
+
+/// EIP-7843: el slot que ve `SLOTNUM`. Desde Amsterdam es un dato obligatorio del
+/// bloque: un `env` sin él es un error de quien lo armó, nunca un cero inventado
+/// —el slot cero existe y el contrato no podría distinguirlos.
+fn slot_number(env: &BlockEnv) -> Result<u64, VmError> {
+    match env.slot_number {
+        Some(slot) => Ok(slot),
+        None if env.spec.is_enabled(Spec::Amsterdam) => Err(VmError::Internal(
+            InternalError::EvmInternal("un bloque de Amsterdam sin slot_number (EIP-7843)".into()),
+        )),
+        None => Ok(0),
+    }
 }
 
 /// EIP-7702: aplica la lista de autorizaciones de una tx tipo 4.

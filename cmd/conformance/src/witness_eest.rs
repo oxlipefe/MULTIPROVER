@@ -112,7 +112,14 @@ pub struct Report {
     /// Casos que pidieron una pieza que el witness todavía no lleva. Deuda con
     /// razón y conteo, no casos restados del denominador.
     pub deferred: u32,
+    /// Fallas del guest en `Mode::StateTest` contra el fixture, por fork. No
+    /// suman a `failing`: las juzga `compare_guest_failures` contra el pin del
+    /// baseline, que para un fork sin entrada es cero.
+    pub guest_failing_by_fork: GuestFailsByFork,
     pub failing: u32,
+    /// De `failing`, los casos que además están en `executed` (hoy: el sender
+    /// no sale de la firma). Cuentan para el exit code, no dos veces en el total.
+    pub failing_executed: u32,
     pub out_of_scope: u32,
     pub files_seen: u32,
     pub files_unparsed: u32,
@@ -133,6 +140,42 @@ impl Report {
             entry.example_case = case.to_owned();
             entry.example_message = message.chars().take(240).collect();
         }
+    }
+
+    /// Un caso que ejecutó desde el witness: clusteriza lo que salió mal y lo
+    /// suma a sus poblaciones.
+    fn record_executed(&mut self, run: &WitnessRun, case_label: &str, fork: &str) {
+        if let Err(e) = &run.root {
+            self.record((FailKind::PostRoot, head(e)), case_label, e);
+        }
+        if let Err(e) = &run.codec {
+            self.record((FailKind::Codec, head(e)), case_label, e);
+        }
+        // **Con dientes, a diferencia de `codec` y `root`**: que el sender no
+        // salga de la firma no es deuda tolerada, es la afirmación que la
+        // prueba sostiene.
+        if let Err(e) = &run.sender {
+            self.failing = self.failing.saturating_add(1);
+            self.failing_executed = self.failing_executed.saturating_add(1);
+            self.record((FailKind::Sender, head(e)), case_label, e);
+        }
+        match &run.guest {
+            Err(e) => {
+                let entry = self
+                    .guest_failing_by_fork
+                    .entry(fork.to_owned())
+                    .or_default();
+                *entry = entry.saturating_add(1);
+                self.record((FailKind::GuestStateTest, head(e)), case_label, e);
+            }
+            // Sin dientes caso a caso, pero con techo en el trinquete y con
+            // su razón en el reporte.
+            Ok(GuestJudgement::Unjudged(e)) => {
+                self.record((FailKind::GuestUnjudged, head(e)), case_label, e);
+            }
+            Ok(_) => {}
+        }
+        self.tally(run, case_label);
     }
 
     fn tally(&mut self, run: &WitnessRun, case_label: &str) {
@@ -167,7 +210,7 @@ impl Report {
     pub fn in_scope_total(&self) -> u32 {
         self.executed
             .saturating_add(self.deferred)
-            .saturating_add(self.failing)
+            .saturating_add(self.failing.saturating_sub(self.failing_executed))
     }
 }
 
@@ -235,32 +278,7 @@ pub fn run() -> Result<Report, String> {
                     // §post-root, con su conteo trinquetado. Se clusteriza para
                     // que se vea la causa, y no suma a `failing`.
                     WitnessOutcome::Executed(run) => {
-                        if let Err(e) = &run.root {
-                            report.record((FailKind::PostRoot, head(e)), &case_label, e);
-                        }
-                        if let Err(e) = &run.codec {
-                            report.record((FailKind::Codec, head(e)), &case_label, e);
-                        }
-                        // **Con dientes, a diferencia de `codec` y `root`**: que
-                        // el sender no salga de la firma no es deuda tolerada,
-                        // es la afirmación que la prueba sostiene.
-                        if let Err(e) = &run.sender {
-                            report.failing = report.failing.saturating_add(1);
-                            report.record((FailKind::Sender, head(e)), &case_label, e);
-                        }
-                        match &run.guest {
-                            Err(e) => {
-                                report.failing = report.failing.saturating_add(1);
-                                report.record((FailKind::GuestStateTest, head(e)), &case_label, e);
-                            }
-                            // Sin dientes caso a caso, pero con techo en el
-                            // trinquete y con su razón en el reporte.
-                            Ok(GuestJudgement::Unjudged(e)) => {
-                                report.record((FailKind::GuestUnjudged, head(e)), &case_label, e);
-                            }
-                            Ok(_) => {}
-                        }
-                        report.tally(&run, &case_label);
+                        report.record_executed(&run, &case_label, &case.fork);
                     }
                     WitnessOutcome::NeedsBlockHash => {
                         report.deferred = report.deferred.saturating_add(1);
@@ -512,9 +530,11 @@ fn compare_root(actual: u32, previo: u32) -> Result<(), String> {
 
 /// **El piso del juez de `Mode::StateTest`**: casos que el guest juzgó contra
 /// el fixture (root igual o rechazo por la razón esperada). Medido sobre
-/// `tests@v20.0.2`; si baja, el eje falla — un juez que deja de juzgar casos en
-/// silencio es un gate que mide una fracción.
-pub const GUEST_JUDGED_MIN: u32 = 47_013;
+/// `tests@v21.0.3` con Amsterdam en scope (46 470 coinciden + 3 558 rechazos
+/// por la razón del fixture; Paris..Osaka solos daban 45 338 + 2 797). Con
+/// las fallas del guest suman todos los que ejecutan. Si baja, el eje falla — un juez que deja de juzgar casos en silencio es un gate que
+/// mide una fracción.
+pub const GUEST_JUDGED_MIN: u32 = 50_028;
 
 /// El techo de casos sin input para el guest. Ver `GuestJudgement::Unjudged`.
 /// Cero: los 80 casos sin `secretKey` del corpus (`test_bad_v_r_s`, cuya firma
@@ -539,6 +559,80 @@ fn compare_guest(report: &Report) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+/// Fallas del guest en `Mode::StateTest`, por fork del caso.
+pub type GuestFailsByFork = BTreeMap<String, u32>;
+
+/// La clave del baseline donde se pinean las fallas del guest de un fork en
+/// construcción.
+const GUEST_FAILS_KEY: &str = "guest_failing_by_fork";
+
+/// **Las fallas del guest contra el fixture, fork por fork.** Un fork con el
+/// motor completo exige cero. Un fork en construcción (el motor todavía no
+/// implementa sus EIPs) tiene su conteo pineado en el baseline, y el número
+/// tiene que ser EXACTO: más es regresión; menos también rompe, porque bajar el
+/// pin es un acto explícito y, si no, el próximo retroceso quedaría escondido
+/// debajo de la mejora. Un fork sin entrada exige cero: no hay exención general.
+fn compare_guest_failures(
+    observed: &GuestFailsByFork,
+    pinned: &GuestFailsByFork,
+) -> Result<(), String> {
+    for fork in observed.keys().chain(pinned.keys()) {
+        let actual = observed.get(fork).copied().unwrap_or(0);
+        let pin = pinned.get(fork).copied().unwrap_or(0);
+        if actual > pin {
+            return Err(format!(
+                "REGRESIÓN en el juez de Mode::StateTest: {actual} fallas del guest en {fork}, \
+                 el baseline pinea {pin} (+{}).",
+                actual.saturating_sub(pin)
+            ));
+        }
+        if actual < pin {
+            return Err(format!(
+                "{fork}: {actual} fallas del guest, el baseline pinea {pin} (−{}). Bajá \
+                 `{GUEST_FAILS_KEY}` en el baseline en un commit explícito.",
+                pin.saturating_sub(actual)
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Lee el pin por fork del baseline. Ausente o mal formado es un error: un pin
+/// ilegible no puede leerse como cero ni como exención. Solo un fork de
+/// `ratchet::UNDER_CONSTRUCTION` admite pin.
+fn parse_guest_failures(baseline: &serde_json::Value) -> Result<GuestFailsByFork, String> {
+    let raw = baseline
+        .get(GUEST_FAILS_KEY)
+        .ok_or_else(|| format!("el baseline no trae `{GUEST_FAILS_KEY}`"))?;
+    let map = raw
+        .as_object()
+        .ok_or_else(|| format!("`{GUEST_FAILS_KEY}` del baseline no es un objeto"))?;
+    let mut pinned = GuestFailsByFork::new();
+    for (fork, count) in map {
+        if !crate::ratchet::is_under_construction(fork) {
+            return Err(format!(
+                "`{GUEST_FAILS_KEY}.{fork}`: {fork} no es un fork en construcción, exige cero y no \
+                 admite un pin"
+            ));
+        }
+        let count = count
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .ok_or_else(|| format!("`{GUEST_FAILS_KEY}.{fork}` del baseline no es un u32"))?;
+        pinned.insert(fork.clone(), count);
+    }
+    Ok(pinned)
+}
+
+fn print_known_guest_failures(pinned: &GuestFailsByFork) {
+    for (fork, count) in pinned {
+        eprintln!(
+            "[KNOWN] {fork} es un fork en construcción: {count} fallas del guest contra el \
+             fixture, pineadas en el baseline (el juez de conformance es `--eest`)."
+        );
+    }
 }
 
 /// La razón de la deuda del post-root, escrita una sola vez.
@@ -589,51 +683,23 @@ fn baseline_path() -> PathBuf {
 ///   commiteado, porque si no una regresión posterior se mediría contra un piso
 ///   que se movió sin que nadie lo revisara.
 pub fn check_ratchet(report: &Report) -> Result<(), String> {
-    let path = baseline_path();
+    check_against(report, &crate::ratchet::read_baseline(&baseline_path())?)
+}
 
-    let previous = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
-        .and_then(|v| {
-            let get = |k: &str| {
-                v.get(k)
-                    .and_then(serde_json::Value::as_u64)
-                    .and_then(|n| u32::try_from(n).ok())
-            };
-            Some((get("executed")?, get("deferred")?, get("root_ok")?))
-        });
+fn check_against(report: &Report, baseline: &serde_json::Value) -> Result<(), String> {
+    let pinned_guest_failures = parse_guest_failures(baseline)?;
+    compare_guest_failures(&report.guest_failing_by_fork, &pinned_guest_failures)?;
+    print_known_guest_failures(&pinned_guest_failures);
 
-    let Some((prev_executed, prev_deferred, prev_root_ok)) = previous else {
-        let body = serde_json::json!({
-            "_comment": "Trinquete BIDIRECCIONAL del eje `state_test` por el witness: \
-                         `executed` es un piso y `deferred` un techo. Moverlos es un acto \
-                         EXPLÍCITO y commiteado.",
-            "tag": PINNED_TAG,
-            "sha256": PINNED_SHA256,
-            "in_scope": report.in_scope_total(),
-            "executed": report.executed,
-            "deferred": report.deferred,
-            "root_ok": report.root_ok,
-            "root_deuda": report.executed.saturating_sub(report.root_ok),
-            "root_deuda_razon": DEUDA_POST_ROOT,
-            "deferred_reason": DEFERRED_REASON_BLOCK_HASH,
-        });
-        let rendered = format!(
-            "{}\n",
-            serde_json::to_string_pretty(&body).unwrap_or_default()
-        );
-        std::fs::write(&path, rendered)
-            .map_err(|e| format!("no pude escribir el baseline {}: {e}", path.display()))?;
-        eprintln!();
-        eprintln!(
-            "[baseline] establecido en {} ejecutando desde el witness y {} diferidos → {}",
-            report.executed,
-            report.deferred,
-            path.display()
-        );
-        eprintln!("[baseline] COMMITEALO: a partir de acá, retroceder rompe el gate.");
-        return Ok(());
+    let field = |name: &str| {
+        baseline
+            .get(name)
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok())
+            .ok_or_else(|| format!("el baseline no trae el conteo `{name}`"))
     };
+    let (prev_executed, prev_deferred, prev_root_ok) =
+        (field("executed")?, field("deferred")?, field("root_ok")?);
 
     eprintln!();
     compare(
@@ -711,6 +777,29 @@ mod tests {
         assert_eq!(r.in_scope_total(), 15);
     }
 
+    /// Un caso que ejecuta desde el witness y además falla (el sender no sale
+    /// de la firma) suma a `failing` para el exit code, pero en el denominador
+    /// es UN caso: contarlo en `executed` y en `failing` inflaría el total y el
+    /// cross-check contra el índice daría una diferencia que no existe.
+    #[test]
+    fn a_case_that_executes_and_fails_is_counted_once() {
+        let mut r = Report::default();
+        let run = WitnessRun {
+            bytes: 10,
+            nodes: 1,
+            root: Ok(()),
+            codec: Ok(()),
+            input: None,
+            guest: Ok(GuestJudgement::Matched),
+            sender: Err("otro sender".to_owned()),
+            executed_tx: true,
+        };
+        r.record_executed(&run, "caso", "Osaka");
+        assert_eq!(r.failing, 1, "el sender equivocado tiene dientes");
+        assert_eq!(r.executed, 1);
+        assert_eq!(r.in_scope_total(), 1);
+    }
+
     /// Un caso cuya tx fue rechazada antes de ejecutar cuenta como ejecutado
     /// desde el witness, pero **no** como "corrió la tx".
     #[test]
@@ -779,6 +868,57 @@ mod tests {
         assert!(e.contains("sin input"), "{e}");
     }
 
+    fn forks(entries: &[(&str, u32)]) -> GuestFailsByFork {
+        entries.iter().map(|(f, n)| ((*f).to_owned(), *n)).collect()
+    }
+
+    /// Un fork en construcción con tantas fallas del guest como su pin pasa.
+    #[test]
+    fn guest_failures_equal_to_the_pin_pass() {
+        let pinned = forks(&[("Amsterdam", 15)]);
+        assert_eq!(
+            compare_guest_failures(&forks(&[("Amsterdam", 15)]), &pinned),
+            Ok(())
+        );
+    }
+
+    /// Más fallas que el pin es una regresión.
+    #[test]
+    fn guest_failures_above_the_pin_fail() {
+        let pinned = forks(&[("Amsterdam", 15)]);
+        let Err(e) = compare_guest_failures(&forks(&[("Amsterdam", 16)]), &pinned) else {
+            panic!("una falla de más tiene que romper el eje");
+        };
+        assert!(e.contains("REGRESIÓN") && e.contains("Amsterdam"), "{e}");
+    }
+
+    /// Menos fallas que el pin también falla: el pin se baja en un commit
+    /// explícito, o el próximo retroceso queda escondido debajo de la mejora.
+    /// Incluye el fork pineado que ya no falla nada.
+    #[test]
+    fn guest_failures_below_the_pin_ask_for_a_new_baseline() {
+        let pinned = forks(&[("Amsterdam", 15)]);
+        for observed in [forks(&[("Amsterdam", 14)]), forks(&[])] {
+            let Err(e) = compare_guest_failures(&observed, &pinned) else {
+                panic!("una mejora sin firmar tiene que romper el eje: {observed:?}");
+            };
+            assert!(e.contains("baseline"), "{e}");
+        }
+    }
+
+    /// Un fork sin entrada explícita exige cero, aunque otro fork tenga pin:
+    /// no hay exención general.
+    #[test]
+    fn a_fork_without_a_pin_demands_zero_guest_failures() {
+        let pinned = forks(&[("Amsterdam", 15)]);
+        let observed = forks(&[("Amsterdam", 15), ("Osaka", 1)]);
+        let Err(e) = compare_guest_failures(&observed, &pinned) else {
+            panic!("una falla en un fork sin pin tiene que romper el eje");
+        };
+        assert!(e.contains("REGRESIÓN") && e.contains("Osaka"), "{e}");
+        assert_eq!(compare_guest_failures(&forks(&[]), &forks(&[])), Ok(()));
+    }
+
     /// Perder un caso que ejecutaba rompe el gate.
     #[test]
     fn the_ratchet_rejects_losing_an_executed_case() {
@@ -812,5 +952,99 @@ mod tests {
     fn improving_in_both_directions_is_green() {
         assert!(compare((101, 1), (100, 2)).is_ok());
         assert!(compare((100, 2), (100, 2)).is_ok());
+    }
+
+    /// Un reporte que cierra con [`healthy_baseline`].
+    fn healthy() -> Report {
+        Report {
+            executed: GUEST_JUDGED_MIN + 1,
+            root_ok: GUEST_JUDGED_MIN + 1,
+            guest_ok: GUEST_JUDGED_MIN,
+            guest_failing_by_fork: forks(&[("Amsterdam", 1)]),
+            ..Report::default()
+        }
+    }
+
+    fn healthy_baseline() -> serde_json::Value {
+        serde_json::json!({
+            "executed": GUEST_JUDGED_MIN + 1,
+            "deferred": 0,
+            "root_ok": GUEST_JUDGED_MIN + 1,
+            GUEST_FAILS_KEY: {"Amsterdam": 1},
+        })
+    }
+
+    /// **El trinquete completo mira las fallas del guest**, no solo la función
+    /// que las compara: con todo lo demás en orden, una de más rompe el eje.
+    #[test]
+    fn the_whole_ratchet_judges_the_guest_failures() {
+        assert_eq!(check_against(&healthy(), &healthy_baseline()), Ok(()));
+        for observed in [
+            forks(&[("Amsterdam", 2)]),
+            forks(&[]),
+            forks(&[("Amsterdam", 1), ("Osaka", 1)]),
+        ] {
+            let report = Report {
+                guest_failing_by_fork: observed,
+                ..healthy()
+            };
+            assert!(check_against(&report, &healthy_baseline()).is_err());
+        }
+    }
+
+    /// Un campo que falta es un error: ni se lee como cero ni reescribe el
+    /// archivo.
+    #[test]
+    fn a_baseline_without_a_field_is_an_error() {
+        for field in ["executed", "deferred", "root_ok", GUEST_FAILS_KEY] {
+            let mut without = healthy_baseline();
+            if let Some(object) = without.as_object_mut() {
+                object.remove(field);
+            }
+            let Err(e) = check_against(&healthy(), &without) else {
+                panic!("sin `{field}` tiene que romper");
+            };
+            assert!(e.contains(field), "{e}");
+        }
+    }
+
+    #[test]
+    fn the_guest_pin_is_parsed_strictly() {
+        let parse = |pin: serde_json::Value| {
+            parse_guest_failures(&serde_json::json!({ GUEST_FAILS_KEY: pin }))
+        };
+        assert_eq!(
+            parse(serde_json::json!({"Amsterdam": 7})),
+            Ok(forks(&[("Amsterdam", 7)]))
+        );
+        assert_eq!(parse(serde_json::json!({})), Ok(forks(&[])));
+        assert!(
+            parse_guest_failures(&serde_json::json!({})).is_err(),
+            "clave ausente"
+        );
+        for malformed in [
+            serde_json::json!(7),
+            serde_json::json!(["Amsterdam"]),
+            serde_json::json!({"Amsterdam": "7"}),
+            serde_json::json!({"Amsterdam": null}),
+            serde_json::json!({"Amsterdam": 1.5}),
+            serde_json::json!({"Amsterdam": -1}),
+            serde_json::json!({"Amsterdam": u64::from(u32::MAX) + 1}),
+        ] {
+            assert!(parse(malformed.clone()).is_err(), "{malformed}");
+        }
+    }
+
+    /// **Un fork terminado no se exime editando el JSON**, ni siquiera con el
+    /// número correcto.
+    #[test]
+    fn a_finished_fork_cannot_have_a_guest_pin() {
+        for fork in ["Paris", "Osaka", "amsterdam"] {
+            let pinned = serde_json::json!({ GUEST_FAILS_KEY: {fork: 1} });
+            let Err(e) = parse_guest_failures(&pinned) else {
+                panic!("{fork} no puede tener pin");
+            };
+            assert!(e.contains(fork), "{e}");
+        }
     }
 }

@@ -21,6 +21,7 @@ mod import;
 mod level3;
 mod level3_known;
 mod oracle;
+mod ratchet;
 mod record;
 mod runner;
 mod trace_diff;
@@ -445,7 +446,6 @@ fn run_witness_blocks() -> ExitCode {
         SENDERS_DERIVADOS, WITNESS_BLOCKS, WITNESS_BYTES, WITNESS_CHAIN_MAX, WITNESS_HEADER_BYTES,
         WITNESS_HEADERS, WITNESS_ROOTS, WITNESS_ROOTS_TRIVIALES, WITNESS_WITH_BLOCKHASH,
     };
-    use blockchain::guest_verdict::GUEST_HEADER_REJECTED;
     use std::sync::atomic::Ordering;
 
     eprintln!("== Repo B — el eje de bloques, cada bloque también desde su witness ==");
@@ -457,6 +457,10 @@ fn run_witness_blocks() -> ExitCode {
         }
     };
     blockchain::eest::print_report(&report);
+    if let Err(e) = eest::write_failures(&report.failures) {
+        eprintln!("[FAIL] {e}");
+        return ExitCode::FAILURE;
+    }
     let bloques = WITNESS_BLOCKS.load(Ordering::Relaxed);
     let bytes = WITNESS_BYTES.load(Ordering::Relaxed);
     eprintln!(
@@ -483,73 +487,40 @@ fn run_witness_blocks() -> ExitCode {
             .unwrap_or(0),
     );
     // **La recíproca del número de arriba**: los bloques que el driver rechaza
-    // y el guest también, por el mismo camino de bytes. Sin estos dos números,
-    // "el guest no aceptó ningún bloque inválido" podría ser cierto porque no
-    // vio ninguno.
+    // y el guest también, por el mismo camino de bytes. Sin estos números, "el
+    // guest no aceptó ningún bloque inválido" podría ser cierto porque no vio
+    // ninguno.
     eprintln!(
-        "el guest RECHAZÓ lo que el driver rechaza: {} por lo ejecutado (con witness) | {} por su header o su cuerpo (solo con el padre)",
+        "el guest RECHAZÓ por lo ejecutado (con witness) {} bloques que el driver rechaza; {} \
+         `undecodable_block` sin header publicado no los ve: sin header no hay fork que poner \
+         en su input",
         ROUNDTRIP_REJECTED.load(Ordering::Relaxed),
-        GUEST_HEADER_REJECTED.load(Ordering::Relaxed),
-    );
-    // Los rechazos a MITAD de ejecución, que no llegan a `finish_block`: el
-    // guest corre con el witness de lo que el driver alcanzó a tocar. Un
-    // rechazo por witness insuficiente no es un acierto de la regla y se cuenta
-    // aparte; un bloque ACEPTADO ya falló su caso.
-    //
-    // Y el total tiene que ser el de los rechazos de esas clases que el eje
-    // registró: si el camino se apagara en silencio, el desglose saldría vacío
-    // y nada más lo diría.
-    let esperados: u64 = report
-        .rejected
-        .iter()
-        .filter(|((_, kind), _)| blockchain::guest_verdict::is_mid_execution(*kind))
-        .map(|(_, count)| u64::from(*count))
-        .sum();
-    let Ok(verdicts) = blockchain::guest_verdict::GUEST_EXEC_VERDICTS.lock() else {
-        eprintln!("[FAIL] el registro de veredictos del guest quedó envenenado");
-        return ExitCode::FAILURE;
-    };
-    let vistos: u64 = verdicts.values().sum();
-    eprintln!(
-        "el guest vio {vistos} de {esperados} bloques rechazados a mitad de ejecución \
-         (los {} `undecodable_block` sin header publicado no los ve: sin header no hay fork \
-         que poner en su input):",
         blockchain::driver::UNDECODABLE_WITHOUT_HEADER.load(Ordering::Relaxed),
     );
-    for ((kind, verdict), count) in verdicts.iter() {
-        eprintln!("  {count:>7}  {kind}  ⇒  {}", verdict.as_str());
-    }
-    if vistos != esperados {
-        eprintln!(
-            "[FAIL] el guest vio {vistos} rechazos a mitad de ejecución y el eje registró {esperados}"
-        );
-        return ExitCode::FAILURE;
-    }
+    let judgement = match blockchain::guest_verdict::JUDGEMENT.lock() {
+        Ok(judgement) => blockchain::guest_verdict::Judgement {
+            registered: report.rejected_mid_execution.clone(),
+            ..judgement.clone()
+        },
+        Err(_) => {
+            eprintln!("[FAIL] el registro de veredictos del guest quedó envenenado");
+            return ExitCode::FAILURE;
+        }
+    };
+    judgement.print();
     // Ver no es juzgar: solo un veredicto atribuido es el guest aplicando la
     // regla. Cada caso ya falla por su cuenta; esto lo dice además en el total,
-    // para que un `vistos == esperados` hecho de veredictos vacíos no pase.
-    let sin_juicio: u64 = verdicts
-        .iter()
-        .filter(|((_, verdict), _)| *verdict != blockchain::guest_verdict::GuestVerdict::Attributed)
-        .map(|(_, count)| *count)
-        .sum();
+    // también en un fork en construcción.
+    let sin_juicio = judgement.unattributed();
     if sin_juicio > 0 {
-        eprintln!(
-            "[FAIL] {sin_juicio} de {vistos} rechazos a mitad de ejecución no los atribuyó el guest"
-        );
+        eprintln!("[FAIL] {sin_juicio} rechazos a mitad de ejecución no los atribuyó el guest");
         return ExitCode::FAILURE;
     }
-    // El trinquete del juicio del guest: los conteos por clase y veredicto, y
-    // los rechazos por header, contra su baseline pineado.
-    if let Err(e) = blockchain::guest_verdict::check_ratchet(
-        &verdicts,
-        GUEST_HEADER_REJECTED.load(Ordering::Relaxed),
-    ) {
+    if let Err(e) = judgement.check_ratchet() {
         eprintln!("[FAIL] {e}");
         return ExitCode::FAILURE;
     }
     eprintln!("[baseline] el juicio del guest coincide con su baseline pineado");
-    drop(verdicts);
     if let Ok(sizes) = ROUNDTRIP_SIZES.lock() {
         let mut sorted = sizes.clone();
         sorted.sort_unstable();
@@ -723,6 +694,10 @@ fn run_eest() -> ExitCode {
         }
     };
     eest::print_report(&report);
+    if let Err(e) = eest::write_failures(&report.failures) {
+        eprintln!("[FAIL] {e}");
+        return ExitCode::FAILURE;
+    }
     match eest::check_ratchet(&report) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -747,6 +722,10 @@ fn run_eest_blockchain() -> ExitCode {
         }
     };
     blockchain::eest::print_report(&report);
+    if let Err(e) = eest::write_failures(&report.failures) {
+        eprintln!("[FAIL] {e}");
+        return ExitCode::FAILURE;
+    }
     match blockchain::eest::check_ratchet(&report) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

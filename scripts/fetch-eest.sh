@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fetch pineado y verificado del release de execution-spec-tests (EEST).
 #
-# El artefacto NO se vendorea (515 MB): vive en un cache gitignoreado. Este
+# El artefacto NO se vendorea (~945 MB): vive en un cache gitignoreado. Este
 # script es la materialización de la higiene de content-addressing de
 # §1 — el harness consume un artefacto cuyo hash está FIJADO acá, no "lo que
 # haya en el release hoy".
@@ -16,14 +16,14 @@ set -euo pipefail
 # `ethereum/execution-spec-tests` fue ARCHIVADO el 2026-07-02: los fixtures se
 # publican desde entonces en `ethereum/execution-specs`, con tag `tests@vN` y un
 # solo asset (`fixtures_stable` ya no existe).
-TAG="tests@v20.0.2"
+TAG="tests@v21.0.3"
 # El `@` del tag se percent-encodea en la URL pero NO en el nombre del cache:
 # el directorio se llama igual que el tag, que es lo que pinea el código.
-TAG_URL="tests%40v20.0.2"
+TAG_URL="tests%40v21.0.3"
 ASSET="fixtures.tar.gz"
-# "Patch Osaka/BPO2 mainnet fixture release for tests@v20.0.0" (2026-08-27).
-# Cubre Paris/Cancun/Prague/Osaka; NO Amsterdam.
-SHA256="1280540950a4c3470a421416b6f35458a9b635827265c29e5aef1ae839ae1788"
+# Release estable (`isPrerelease=false`) del 2026-11-20, 944 748 649 B.
+# Cubre de Frontier a Amsterdam (incluye EIP-7928, block access lists).
+SHA256="46bd48fb71a23da084218fe856fe442ab0c8d00c85c1c1aead0d2a965804fd24"
 URL="https://github.com/ethereum/execution-specs/releases/download/${TAG_URL}/${ASSET}"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -42,7 +42,7 @@ if [[ -f "${STAMP}" ]]; then
 fi
 
 if [[ ! -f "${TARBALL}" ]]; then
-  echo "Descargando EEST ${TAG} (${ASSET}, ~515 MB)…"
+  echo "Descargando EEST ${TAG} (${ASSET}, ~945 MB)…"
   curl -sSL --fail -o "${TARBALL}.part" "${URL}"
   mv "${TARBALL}.part" "${TARBALL}"
 fi

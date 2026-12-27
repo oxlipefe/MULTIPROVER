@@ -34,6 +34,10 @@
 //! elemento**, que es explícito y no se puede confundir con el valor cero — y
 //! confundirlos cambiaría el gas (`blob_base_fee` ausente no es
 //! `blob_base_fee = 0`).
+//!
+//! **El `slot_number` viaja solo en un `env` de Amsterdam**, donde es
+//! obligatorio: los bytes de un `env` anterior son los de siempre. Un `env` que
+//! no cumpla esa forma no se encodea, en vez de perder el campo en silencio.
 
 use alloc::vec::Vec;
 
@@ -257,7 +261,8 @@ pub fn decode_block_input(raw: &[u8]) -> R<BlockInput> {
 ///
 /// # Errors
 /// Si alguna tx no es representable como envelope de consenso (una tipada sin
-/// `chainId`). **Es un rechazo y no un envelope a medio armar.**
+/// `chainId`), o si el `slot_number` del `env` no es el que su fork
+/// pide. **Es un rechazo y no un input a medio armar.**
 pub fn encode_tx_input(input: &TxInput) -> R<Vec<u8>> {
     let mut body = Vec::new();
     INPUT_VERSION.encode(&mut body);
@@ -266,7 +271,7 @@ pub fn encode_tx_input(input: &TxInput) -> R<Vec<u8>> {
     encode_bytes_list(&input.witness.codes, &mut w);
     list_of(&w, &mut body);
     input.pre_state_root.encode(&mut body);
-    encode_env(&input.env, &mut body);
+    encode_env(&input.env, &mut body)?;
     let mut txs = Vec::new();
     for tx in &input.txs {
         let envelope = tx.encode_2718().map_err(|e| CodecError(e.0))?;
@@ -312,7 +317,7 @@ pub fn decode_tx_input(raw: &[u8]) -> R<TxInput> {
 // Piezas.
 // ---------------------------------------------------------------------------
 
-fn encode_env(env: &BlockEnv, out: &mut Vec<u8>) {
+fn encode_env(env: &BlockEnv, out: &mut Vec<u8>) -> R<()> {
     let mut inner = Vec::new();
     fork_id(env.spec).encode(&mut inner);
     env.chain_id.encode(&mut inner);
@@ -325,12 +330,21 @@ fn encode_env(env: &BlockEnv, out: &mut Vec<u8>) {
     encode_opt(env.blob_excess_gas.as_ref(), &mut inner);
     encode_opt(env.blob_base_fee.as_ref(), &mut inner);
     encode_opt(env.blob_base_fee_update_fraction.as_ref(), &mut inner);
+    match (env.spec.is_enabled(Spec::Amsterdam), env.slot_number) {
+        (true, Some(slot)) => slot.encode(&mut inner),
+        (false, None) => {}
+        (true, None) => return Err(CodecError("un env de Amsterdam sin slot_number")),
+        (false, Some(_)) => {
+            return Err(CodecError("un env anterior a Amsterdam con slot_number"));
+        }
+    }
     list_of(&inner, out);
+    Ok(())
 }
 
 fn decode_env(buf: &mut &[u8]) -> R<BlockEnv> {
     let mut b = open_list(buf)?;
-    let env = BlockEnv {
+    let mut env = BlockEnv {
         spec: fork_from_id(u8::decode(&mut b)?).ok_or(CodecError("fork desconocido"))?,
         chain_id: u64::decode(&mut b)?,
         number: u64::decode(&mut b)?,
@@ -342,7 +356,11 @@ fn decode_env(buf: &mut &[u8]) -> R<BlockEnv> {
         blob_excess_gas: decode_opt(&mut b)?,
         blob_base_fee: decode_opt(&mut b)?,
         blob_base_fee_update_fraction: decode_opt(&mut b)?,
+        slot_number: None,
     };
+    if env.spec.is_enabled(Spec::Amsterdam) {
+        env.slot_number = Some(u64::decode(&mut b)?);
+    }
     if !b.is_empty() {
         return Err(CodecError("el env trae campos de más"));
     }

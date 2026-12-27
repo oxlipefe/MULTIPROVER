@@ -103,6 +103,8 @@ pub const BASEFEE: u8 = 0x48;
 pub const BLOBHASH: u8 = 0x49;
 /// EIP-7516 — `fake_exponential` de EIP-4844 ya calculado en `Host::env`.
 pub const BLOBBASEFEE: u8 = 0x4A;
+/// EIP-7843 — el slot del bloque (`Host::env`).
+pub const SLOTNUM: u8 = 0x4B;
 pub const POP: u8 = 0x50;
 pub const MLOAD: u8 = 0x51;
 pub const MSTORE: u8 = 0x52;

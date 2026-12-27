@@ -999,18 +999,51 @@ fn explained_by_the_access_list_field(block: &TestBlock, failure: &Failure) -> b
         return crate::runner::names_any(exception, &["INVALID_BLOCK_HASH"]);
     }
     failure.kind == FailKind::UndecodableBlock
-        && lacks_only_the_access_list_hash(&header.fields)
+        && lacks_only_the_access_list_hash(&header.fields, &block.rlp)
         && crate::runner::names_any(exception, &["INVALID_BAL_HASH"])
 }
 
-/// ¿El hueco del tail es exactamente el `blockAccessListHash`?
-fn lacks_only_the_access_list_hash(fields: &repo_b_block::Header) -> bool {
-    fields.block_access_list_hash.is_none()
-        && tail_has_gap(fields)
-        && !tail_has_gap(&repo_b_block::Header {
-            block_access_list_hash: Some(B256::ZERO),
-            ..fields.clone()
-        })
+/// ¿Los bytes del header son exactamente los campos publicados sin el
+/// `blockAccessListHash`?
+///
+/// Se mira el RLP crudo y no solo lo que el fixture publica: es lo que no
+/// decodifica. Si con el campo puesto en su lugar el header es canónico, que falte
+/// es lo único que tiene mal.
+fn lacks_only_the_access_list_hash(fields: &repo_b_block::Header, block_rlp: &[u8]) -> bool {
+    if fields.block_access_list_hash.is_some() || fields.slot_number.is_none() {
+        return false;
+    }
+    let with_hash = |hash| repo_b_block::Header {
+        block_access_list_hash: hash,
+        ..fields.clone()
+    };
+    let whole = with_hash(Some(B256::ZERO));
+    // Los campos anteriores al hash, y el slot, que es lo único que va detrás.
+    let before = repo_b_block::Header {
+        slot_number: None,
+        ..with_hash(None)
+    };
+    if tail_has_gap(&whole) {
+        return false;
+    }
+    let (Some(received), Some(whole), Some(before)) = (
+        list_payload(block_rlp).and_then(list_payload),
+        list_payload(&whole.rlp()).map(<[u8]>::to_vec),
+        list_payload(&before.rlp()).map(<[u8]>::to_vec),
+    ) else {
+        return false;
+    };
+    // El hash ocupa sus 32 bytes más el prefijo.
+    let after = before.len().saturating_add(33);
+    whole
+        .get(after..)
+        .is_some_and(|slot| received == [before.as_slice(), slot].concat())
+}
+
+/// El contenido de la lista RLP con la que empiezan estos bytes.
+fn list_payload(mut raw: &[u8]) -> Option<&[u8]> {
+    let list = alloy_rlp::Header::decode(&mut raw).ok()?;
+    raw.get(..list.payload_length).filter(|_| list.list)
 }
 
 /// ¿El `expectException` de un bloque explica un rechazo de clase `kind`?
@@ -2524,6 +2557,17 @@ pub(super) mod tests {
             slot_number: Some(0),
             ..shanghai_header()
         };
+        // Lo que viaja: los campos presentes, sin lugar para el que falta.
+        let on_the_wire = |fields: &repo_b_block::Header| {
+            let prefix = repo_b_block::Header {
+                slot_number: None,
+                ..fields.clone()
+            };
+            let prefix = list_payload(&prefix.rlp()).map(<[u8]>::to_vec);
+            let slot = fields.slot_number.map(alloy_rlp::encode);
+            let header = list_of(&[prefix.unwrap_or_default(), slot.unwrap_or_default()]);
+            Bytes::from(list_of(&[header, vec![0xc0], vec![0xc0], vec![0xc0]]))
+        };
         let block = |fields: &repo_b_block::Header, exception: &str| TestBlock {
             expect_exception: Some(format!("BlockException.{exception}")),
             header: Some(BlockHeader {
@@ -2533,7 +2577,7 @@ pub(super) mod tests {
             transactions: Vec::new(),
             withdrawals: None,
             ommers: Some(0),
-            rlp: Bytes::new(),
+            rlp: on_the_wire(fields),
             block_access_list: None,
         };
         let unexpected = |field| {
@@ -2576,6 +2620,23 @@ pub(super) mod tests {
             },
         ] {
             assert!(!explained(&block(&other, "INVALID_BAL_HASH"), &undecodable));
+        }
+        // Lo que cuenta es lo que viaja: con otro defecto en los bytes, que al
+        // header publicado le falte el campo no explica que no decodifique.
+        let fine = block(&without, "INVALID_BAL_HASH");
+        let mut other_number = without.clone();
+        other_number.number = 77;
+        for rlp in [
+            Bytes::new(),
+            Bytes::from_static(&[0xc0]),
+            Bytes::from(alloy_rlp::encode(U256::from(7))),
+            on_the_wire(&other_number),
+        ] {
+            let broken = TestBlock {
+                rlp,
+                ..fine.clone()
+            };
+            assert!(!explained(&broken, &undecodable));
         }
         // Y un rechazo por otra regla tampoco.
         assert!(!explained(

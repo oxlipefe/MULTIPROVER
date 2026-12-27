@@ -141,6 +141,8 @@ fn run_system_call(
             },
             state_changes: Vec::new(),
             block_gas: BlockGas::default(),
+            // Mirar si hay código ya es leer la cuenta.
+            accesses: journal.accesses(),
         });
     }
 
@@ -217,6 +219,7 @@ fn run_system_call(
         result,
         state_changes,
         block_gas: BlockGas::default(),
+        accesses: journal.accesses(),
     })
 }
 

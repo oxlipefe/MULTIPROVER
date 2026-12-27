@@ -33,6 +33,7 @@ use repo_b_interpreter::host::{
     StateLoad, TxEnv as HostTxEnv,
 };
 
+use crate::access_recorder::Accesses;
 use crate::error::{InternalError, StateError, VmError};
 use crate::result::StateChanges;
 use crate::state::State;
@@ -147,6 +148,10 @@ pub struct Journal<'a> {
     /// consenso EQUIVOCADA en silencio, que es justo lo que este repo no
     /// acepta: la ausencia se declara y `selfdestruct` falla ruidoso.
     spec: Option<Spec>,
+    /// EIP-7928: las cuentas que la ejecución leyó, en el orden que sea. **No es
+    /// journaled**: un revert deshace lo escrito, no el hecho de haber leído. Se
+    /// llena desde Amsterdam; antes nadie la pide.
+    accessed: BTreeSet<Address>,
     /// Overlay de balances. Read-through al `State` la primera vez;
     /// desde acá salen `BALANCE`/`SELFBALANCE`/`EXTCODEHASH` (EIP-161) y el
     /// diff final. Es el journal —no `own_vm`— quien mueve balance, porque con
@@ -186,6 +191,7 @@ impl<'a> Journal<'a> {
             host_env: HostBlockEnv::default(),
             host_tx: HostTxEnv::default(),
             spec: None,
+            accessed: BTreeSet::new(),
             balances: BTreeMap::new(),
             nonces: BTreeMap::new(),
             code: BTreeMap::new(),
@@ -668,6 +674,26 @@ impl<'a> Journal<'a> {
         changes
     }
 
+    /// EIP-7928: lo que la ejecución tocó, incluido lo de los frames revertidos.
+    /// Vacío antes de Amsterdam.
+    ///
+    /// Los slots salen del overlay de storage: tocar uno —leerlo o escribirlo— lo
+    /// mete ahí, y un revert le restaura el valor sin sacarlo.
+    pub(crate) fn accesses(&self) -> Accesses {
+        if !self.records_accesses() {
+            return Accesses::default();
+        }
+        Accesses {
+            accounts: self.accessed.clone(),
+            slots: self.storage.keys().copied().collect(),
+        }
+    }
+
+    fn records_accesses(&self) -> bool {
+        self.spec
+            .is_some_and(|spec| spec.is_enabled(Spec::Amsterdam))
+    }
+
     /// Consume el primer error del `State` ocurrido durante la ejecución.
     /// El caller DEBE chequearlo antes de aceptar el resultado (fail-closed).
     pub fn take_error(&mut self) -> Option<StateError> {
@@ -760,7 +786,13 @@ impl<'a> Journal<'a> {
     /// `(balance, nonce, code_hash)` del `State`, sin overlay. Read-through
     /// fail-closed: un error se registra y el caller lo convierte en `VmError`
     /// (jamás se aproxima como cuenta inexistente).
+    ///
+    /// Los overlays se llenan desde acá, así que **la primera lectura de cada
+    /// cuenta pasa por este punto**: es donde EIP-7928 la da por tocada.
     fn account_info(&mut self, addr: Address) -> (U256, u64, B256) {
+        if self.records_accesses() {
+            self.accessed.insert(addr);
+        }
         match self.state_account_info(addr) {
             Ok(info) => info,
             Err(err) => {
@@ -897,6 +929,14 @@ impl<'a> Journal<'a> {
 }
 
 impl Host for Journal<'_> {
+    fn is_account_cold(&self, addr: Address) -> bool {
+        !self.warm_addresses.contains(&addr)
+    }
+
+    fn is_slot_cold(&self, addr: Address, key: U256) -> bool {
+        !self.warm_slots.contains(&(addr, key))
+    }
+
     fn sload(&mut self, addr: Address, key: U256) -> StateLoad<U256> {
         let is_cold = self.warm_slot(addr, key);
         StateLoad {

@@ -579,8 +579,8 @@ impl Interpreter {
             // --- account access ajeno ---
             opcode::BALANCE => {
                 let addr = address_from_word(self.stack.pop()?);
+                self.charge_account_access(host.is_account_cold(addr))?;
                 let load = host.load_account(addr);
-                self.charge_account_access(load.is_cold)?;
                 self.stack.push(load.data.balance)?;
                 Ok(Control::Advance(1))
             }
@@ -621,9 +621,9 @@ impl Interpreter {
             }
             opcode::EXTCODESIZE => {
                 let addr = address_from_word(self.stack.pop()?);
-                let code = host.code_by_address(addr);
-                self.charge_account_access(code.is_cold)?;
+                self.charge_account_access(host.is_account_cold(addr))?;
                 self.gas.consume(self.costs.code_read)?;
+                let code = host.code_by_address(addr);
                 self.stack.push(len_as_word(code.data.len()))?;
                 Ok(Control::Advance(1))
             }
@@ -636,8 +636,8 @@ impl Interpreter {
             opcode::RETURNDATACOPY => self.returndatacopy_op(),
             opcode::EXTCODEHASH => {
                 let addr = address_from_word(self.stack.pop()?);
+                self.charge_account_access(host.is_account_cold(addr))?;
                 let load = host.load_account(addr);
-                self.charge_account_access(load.is_cold)?;
                 self.stack.push(extcodehash_word(&load.data))?;
                 Ok(Control::Advance(1))
             }
@@ -690,13 +690,13 @@ impl Interpreter {
             // --- opcodes de storage ---
             opcode::SLOAD => {
                 let key = self.stack.pop()?;
-                let load = host.sload(self.context.address, key);
-                let gas_cost = if load.is_cold {
+                let gas_cost = if host.is_slot_cold(self.context.address, key) {
                     cost::COLD_SLOAD
                 } else {
                     cost::WARM_ACCESS
                 };
                 self.gas.consume(gas_cost)?;
+                let load = host.sload(self.context.address, key);
                 self.stack.push(load.data)?;
                 Ok(Control::Advance(1))
             }
@@ -987,6 +987,10 @@ impl Interpreter {
 
     /// EIP-2929: costo de un acceso a CUENTA (BALANCE/EXTCODESIZE/
     /// EXTCODECOPY/EXTCODEHASH) — distinto del de storage (`(addr, slot)`).
+    ///
+    /// **Se cobra ANTES de pedirle el dato al host.** Desde Amsterdam (EIP-7928)
+    /// lo leído queda en la lista de accesos del bloque aunque el frame revierta,
+    /// así que una lectura que no se pudo pagar no puede haber ocurrido.
     fn charge_account_access(&mut self, is_cold: bool) -> Result<(), Halt> {
         self.gas.consume(self.costs.account(is_cold))
     }
@@ -996,13 +1000,16 @@ impl Interpreter {
     /// `copy_to_memory`/CODECOPY), zero-padded más allá del código real.
     fn extcodecopy_op(&mut self, host: &mut dyn Host) -> Result<Control, Halt> {
         let addr = address_from_word(self.stack.pop()?);
-        let code = host.code_by_address(addr);
-        self.charge_account_access(code.is_cold)?;
+        self.charge_account_access(host.is_account_cold(addr))?;
         self.gas.consume(self.costs.code_read)?;
         let dest = self.stack.pop()?;
         let src_offset = self.stack.pop()?;
         let len = self.stack.pop()?;
-        self.copy_to_memory(dest, src_offset, len, &code.data)?;
+        // La copia y la memoria también van antes de leer la cuenta. Con largo
+        // cero la cuenta se lee igual.
+        let (dest, len) = self.charge_copy(dest, len)?;
+        let code = host.code_by_address(addr);
+        self.write_copy(dest, src_offset, len, &code.data)?;
         Ok(Control::Advance(1))
     }
 
@@ -1036,10 +1043,10 @@ impl Interpreter {
     /// `remaining` posterior a todos ellos):
     /// 1. access del target (EIP-2929: cold 2600 / warm 100)
     /// 2. `G_callvalue` (9000) si CALL/CALLCODE con `value > 0`
-    /// 3. `G_newaccount` (25000) solo si CALL con `value > 0` a cuenta muerta
-    /// 4. EIP-7702: `+100` si el target está delegado, `+2500` más si la
+    /// 3. expansión de memoria (ventana de args y de retorno)
+    /// 4. `G_newaccount` (25000) solo si CALL con `value > 0` a cuenta muerta
+    /// 5. EIP-7702: `+100` si el target está delegado, `+2500` más si la
     ///    dirección DELEGADA está fría
-    /// 5. expansión de memoria (ventana de args y de retorno)
     /// 6. `min(pedido, remaining − ⌊remaining/64⌋)` (EIP-150), cobrado
     /// 7. `+2300` de stipend al sub-frame si mueve value (gratis para el caller)
     fn call_op(&mut self, host: &mut dyn Host, kind: CallKind) -> Result<Control, Halt> {
@@ -1064,13 +1071,17 @@ impl Interpreter {
         let out_len_raw = self.stack.pop()?;
 
         // (1) access del target.
-        let target_account = host.load_account(code_address);
-        self.charge_account_access(target_account.is_cold)?;
+        self.charge_account_access(host.is_account_cold(code_address))?;
         // (2) surcharge por mover value.
         if moves_value {
             self.gas.consume(self.costs.call_value)?;
         }
-        // (3) creación de cuenta: SOLO CALL, solo con value, solo si está
+        // (3) las dos ventanas de memoria. Recién con todo esto pagado se lee la
+        // cuenta: lo que sigue depende de lo que haya en ella.
+        let (in_offset, in_len) = self.memory_window(in_offset_raw, in_len_raw)?;
+        let (out_offset, out_len) = self.memory_window(out_offset_raw, out_len_raw)?;
+        let target_account = host.load_account(code_address);
+        // (4) creación de cuenta: SOLO CALL, solo con value, solo si está
         // muerta (EIP-161: inexistente o vacía). Desde Amsterdam es gas de
         // estado y se cobra después de todo el de ejecución (paso 5).
         let is_amsterdam = self.spec.is_enabled(Spec::Amsterdam);
@@ -1078,17 +1089,19 @@ impl Interpreter {
         if creates_account && !is_amsterdam {
             self.gas.consume(cost::NEW_ACCOUNT)?;
         }
-        // (4) EIP-7702: resolver la delegación es un acceso a cuenta PROPIO,
+        // (5) EIP-7702: resolver la delegación es un acceso a cuenta PROPIO,
         // cobrado ADEMÁS del de `code_address`, al precio que le toque a la
         // dirección delegada (revm: `load_account_delegated`). Una
         // cuenta vacía nunca tiene designator, así que el early-return de revm
         // para `is_empty` no cambia nada acá.
         if let Some(delegated) = host.load_delegated_account(code_address) {
             self.charge_account_access(delegated.is_cold)?;
+            // Pagado el acceso, la cuenta delegada se lee aunque la call no
+            // llegue a abrir su frame (EIP-7928).
+            if is_amsterdam {
+                host.load_account(delegated.data);
+            }
         }
-        // (5) las dos ventanas de memoria.
-        let (in_offset, in_len) = self.memory_window(in_offset_raw, in_len_raw)?;
-        let (out_offset, out_len) = self.memory_window(out_offset_raw, out_len_raw)?;
         let input = if in_len == 0 {
             Bytes::new()
         } else {
@@ -1230,11 +1243,11 @@ impl Interpreter {
     /// `gas_params::selfdestruct_cost`):
     /// 1. gate de static ANTES de popear (EIP-214).
     /// 2. base `G_selfdestruct` (5000) — en revm es el `static_gas` del opcode.
-    /// 3. pop del `beneficiary` y efecto en el host (transfer + marca 6780).
-    /// 4. `+G_newaccount` (25000) si la cuenta tenía balance Y el beneficiary
-    ///    estaba muerto (EIP-161) ANTES del transfer.
-    /// 5. `+2600` si el beneficiary estaba frío. **A diferencia de
+    /// 3. pop del `beneficiary` y `+2600` si estaba frío. **A diferencia de
     ///    BALANCE/EXTCODE\*, warm no cobra nada extra** sobre los 5000.
+    /// 4. efecto en el host (transfer + marca 6780).
+    /// 5. `+G_newaccount` (25000) si la cuenta tenía balance Y el beneficiary
+    ///    estaba muerto (EIP-161) ANTES del transfer.
     /// 6. **Sin refund**: EIP-3529 (London) lo eliminó; el fork target es
     ///    Prague.
     ///
@@ -1245,6 +1258,9 @@ impl Interpreter {
         }
         self.gas.consume(cost::SELFDESTRUCT)?;
         let beneficiary = address_from_word(self.stack.pop()?);
+        if host.is_account_cold(beneficiary) {
+            self.gas.consume(self.costs.selfdestruct_cold)?;
+        }
         let load = host.selfdestruct(self.context.address, beneficiary);
         let SelfDestructResult {
             had_value,
@@ -1255,9 +1271,6 @@ impl Interpreter {
         let creates_account = had_value && !target_exists;
         if creates_account && !is_amsterdam {
             self.gas.consume(cost::NEW_ACCOUNT)?;
-        }
-        if load.is_cold {
-            self.gas.consume(self.costs.selfdestruct_cold)?;
         }
         if creates_account && is_amsterdam {
             self.gas.consume(amsterdam::ACCOUNT_WRITE)?;
@@ -1433,15 +1446,33 @@ impl Interpreter {
         len_raw: U256,
         source: &[u8],
     ) -> Result<(), Halt> {
+        let (dest, len) = self.charge_copy(dest_raw, len_raw)?;
+        self.write_copy(dest, src_offset_raw, len, source)
+    }
+
+    /// La mitad que cobra de un *COPY: palabras copiadas y expansión de memoria.
+    /// Devuelve `(destino, largo)`; con largo cero el destino no se valida.
+    fn charge_copy(&mut self, dest_raw: U256, len_raw: U256) -> Result<(u64, u64), Halt> {
         let len = u64::try_from(len_raw).map_err(|_| Halt::OutOfGas)?;
         let words = len.div_ceil(32);
         let copy_cost = words.checked_mul(cost::COPY).ok_or(Halt::OutOfGas)?;
         self.gas.consume(copy_cost)?;
         if len == 0 {
-            return Ok(());
+            return Ok((0, 0));
         }
         let dest = word_offset(dest_raw)?;
         self.memory.expand(dest, len, &mut self.gas)?;
+        Ok((dest, len))
+    }
+
+    /// La mitad que copia, sobre memoria ya pagada con [`Self::charge_copy`].
+    fn write_copy(
+        &mut self,
+        dest: u64,
+        src_offset_raw: U256,
+        len: u64,
+        source: &[u8],
+    ) -> Result<(), Halt> {
         let src_offset = usize::try_from(src_offset_raw).unwrap_or(usize::MAX);
         self.memory.write_padded(dest, source, src_offset, len)
     }

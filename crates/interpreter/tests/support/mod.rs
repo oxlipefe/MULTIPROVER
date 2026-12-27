@@ -46,6 +46,14 @@ pub fn run_frame(mut interpreter: Interpreter, host: &mut dyn Host) -> Interpret
 pub struct NoopHost;
 
 impl Host for NoopHost {
+    fn is_account_cold(&self, _addr: Address) -> bool {
+        true
+    }
+
+    fn is_slot_cold(&self, _addr: Address, _key: U256) -> bool {
+        true
+    }
+
     fn sload(&mut self, _addr: Address, _key: U256) -> StateLoad<U256> {
         StateLoad {
             data: U256::ZERO,

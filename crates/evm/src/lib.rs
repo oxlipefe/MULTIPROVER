@@ -13,6 +13,7 @@
 
 extern crate alloc;
 
+pub(crate) mod access_recorder;
 pub mod blob;
 pub mod block;
 pub mod crypto;

@@ -36,6 +36,7 @@ use repo_b_interpreter::result::{Halt, InterpreterOutcome};
 use repo_b_interpreter::schedule::AccessCosts;
 use repo_b_interpreter::{StateGas, amsterdam};
 
+use crate::access_recorder::Accesses;
 use crate::error::{ConsensusError, HaltReason, InternalError, VmError};
 use crate::frames::{self, CreateOpening, Frame, PlainRunner};
 use crate::journal::{Checkpoint, Journal};
@@ -53,6 +54,8 @@ pub(crate) struct TxOutcome {
     pub state_changes: StateChanges,
     /// Lo que la tx le consume al bloque. Cero en una system call.
     pub block_gas: BlockGas,
+    /// EIP-7928: lo que tocó. Vacío antes de Amsterdam.
+    pub accesses: Accesses,
 }
 
 /// Inputs de la ejecución de una tx. Agrupados en un struct para que
@@ -733,6 +736,7 @@ fn settle(
         result,
         state_changes,
         block_gas,
+        accesses: journal.accesses(),
     })
 }
 

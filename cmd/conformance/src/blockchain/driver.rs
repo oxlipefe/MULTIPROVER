@@ -1022,9 +1022,6 @@ fn lacks_only_the_access_list_hash(fields: &repo_b_block::Header, block_rlp: &[u
         slot_number: None,
         ..with_hash(None)
     };
-    if tail_has_gap(&whole) {
-        return false;
-    }
     let (Some(received), Some(whole), Some(before)) = (
         list_payload(block_rlp).and_then(list_payload),
         list_payload(&whole.rlp()).map(<[u8]>::to_vec),
@@ -1032,7 +1029,8 @@ fn lacks_only_the_access_list_hash(fields: &repo_b_block::Header, block_rlp: &[u
     ) else {
         return false;
     };
-    // El hash ocupa sus 32 bytes más el prefijo.
+    // El hash ocupa sus 32 bytes más el prefijo. Con otro hueco antes, el header
+    // se corta ahí y no llega a esa posición.
     let after = before.len().saturating_add(33);
     whole
         .get(after..)

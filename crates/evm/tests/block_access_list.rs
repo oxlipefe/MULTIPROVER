@@ -28,6 +28,8 @@ const SYSTEM_B: Address = Address::new([0x92; 20]);
 const RICH: u64 = 1_000_000_000_000;
 /// Lo que paga una tx sin value a una cuenta existente antes de ejecutar.
 const INTRINSIC: u64 = 15_000;
+/// El primer acceso a una cuenta.
+const COLD_ACCOUNT: u64 = 3_000;
 
 fn base_state() -> MemState {
     MemState::new()
@@ -559,6 +561,45 @@ fn an_account_born_and_destroyed_in_a_tx_lists_only_reads() {
     assert_eq!(*expect_entry(&list, COLD), untouched(COLD));
 }
 
+/// Un destino sin nonce ni código pero con storage es una colisión, y averiguarlo
+/// no es leer ninguno de sus slots.
+#[test]
+fn a_collision_with_leftover_storage_reads_no_slot() {
+    let target = target_of(&DEPLOY_STOP);
+    let state = base_state()
+        .with_contract(CONTRACT, &create2(0, &DEPLOY_STOP), 0)
+        .with_eoa(target, 3, 0)
+        .with_slot(target, 0, 5);
+    let list = Block {
+        txs: vec![call(0, CONTRACT)],
+        ..Block::default()
+    }
+    .run(&state);
+    assert_eq!(*expect_entry(&list, target), untouched(target));
+}
+
+/// Una dirección que recibe fondos y después se crea: cada tx lista lo suyo, y el
+/// balance que ya tenía no es un cambio de la creación.
+#[test]
+fn an_account_credited_and_then_created_lists_each_change_once() {
+    let target = target_of(&DEPLOY_STOP);
+    let run = |value: u8| {
+        let state = base_state().with_contract(CONTRACT, &create2(value, &DEPLOY_STOP), 9);
+        let list = Block {
+            txs: vec![tx(0, Some(target), 7, &[], 2_000_000), call(1, CONTRACT)],
+            ..Block::default()
+        }
+        .run(&state);
+        let created = expect_entry(&list, target);
+        assert_eq!(created.nonce_changes.len(), 1);
+        assert_eq!(created.nonce_changes[0].index, 2);
+        assert_eq!(created.code_changes[0].index, 2);
+        created.balance_changes.clone()
+    };
+    assert_eq!(run(0), balances(&[(1, 7)]));
+    assert_eq!(run(2), balances(&[(1, 7), (2, 9)]));
+}
+
 // ------------------------------------------------------------- EIP-7702
 
 fn authorizing(authorizations: &[Authorization], gas_limit: u64) -> Transaction {
@@ -646,6 +687,60 @@ fn an_authority_that_changes_code_in_two_txs_lists_both_in_order() {
             new_code: delegation_designator(address),
         })
     );
+}
+
+/// Las autorizaciones se cobran antes de mirar al destinatario: si el gas se acaba
+/// ahí, el destinatario no entra, y la autoridad queda leída y sin cambios.
+#[test]
+fn running_out_of_gas_in_the_authorizations_never_reaches_the_recipient() {
+    let authority = Address::new([1; 20]);
+    let state = base_state().with_contract(CONTRACT, &[0x00], 0);
+    let run = |gas_limit| {
+        Block {
+            txs: vec![authorizing(
+                &[Authorization {
+                    chain_id: U256::from(1),
+                    address: COLD,
+                    nonce: 0,
+                    authority: Some(authority),
+                }],
+                gas_limit,
+            )],
+            ..Block::default()
+        }
+        .try_run(&state)
+    };
+    // El primer límite que paga el intrínseco no paga la cuenta nueva.
+    let Some(short) = (INTRINSIC..200_000)
+        .step_by(500)
+        .find_map(|gas| run(gas).ok())
+    else {
+        panic!("algún límite paga el intrínseco");
+    };
+    assert_eq!(entry(&short, CONTRACT), None);
+    assert_eq!(*expect_entry(&short, authority), untouched(authority));
+    assert_eq!(expect_entry(&short, SENDER).nonce_changes.len(), 1);
+    let Ok(paid) = run(5_000_000) else {
+        panic!("con gas de sobra corre");
+    };
+    assert_eq!(*expect_entry(&paid, CONTRACT), untouched(CONTRACT));
+}
+
+/// El delegado del destinatario se lee recién cuando se pagó su acceso.
+#[test]
+fn the_delegate_of_the_recipient_is_read_once_paid() {
+    let run = |gas| {
+        Block {
+            txs: vec![tx(0, Some(DELEGATED), 0, &[], gas)],
+            ..Block::default()
+        }
+        .run(&base_state())
+    };
+    let list = run(INTRINSIC + COLD_ACCOUNT);
+    assert_eq!(*expect_entry(&list, COLD), untouched(COLD));
+    let list = run(INTRINSIC + COLD_ACCOUNT - 1);
+    assert_eq!(entry(&list, COLD), None);
+    assert_eq!(*expect_entry(&list, DELEGATED), untouched(DELEGATED));
 }
 
 // ------------------------------------------- withdrawals y system calls

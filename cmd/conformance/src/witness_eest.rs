@@ -112,6 +112,10 @@ pub struct Report {
     /// Casos que pidieron una pieza que el witness todavía no lleva. Deuda con
     /// razón y conteo, no casos restados del denominador.
     pub deferred: u32,
+    /// Fallas del guest en `Mode::StateTest` contra el fixture, por fork. No
+    /// suman a `failing`: las juzga `compare_guest_failures` contra el pin del
+    /// baseline, que para un fork sin entrada es cero.
+    pub guest_failing_by_fork: GuestFailsByFork,
     pub failing: u32,
     pub out_of_scope: u32,
     pub files_seen: u32,
@@ -250,7 +254,11 @@ pub fn run() -> Result<Report, String> {
                         }
                         match &run.guest {
                             Err(e) => {
-                                report.failing = report.failing.saturating_add(1);
+                                let entry = report
+                                    .guest_failing_by_fork
+                                    .entry(case.fork.clone())
+                                    .or_default();
+                                *entry = entry.saturating_add(1);
                                 report.record((FailKind::GuestStateTest, head(e)), &case_label, e);
                             }
                             // Sin dientes caso a caso, pero con techo en el
@@ -542,6 +550,74 @@ fn compare_guest(report: &Report) -> Result<(), String> {
     Ok(())
 }
 
+/// Fallas del guest en `Mode::StateTest`, por fork del caso.
+pub type GuestFailsByFork = BTreeMap<String, u32>;
+
+/// La clave del baseline donde se pinean las fallas del guest de un fork en
+/// construcción.
+const GUEST_FAILS_KEY: &str = "guest_failing_by_fork";
+
+/// **Las fallas del guest contra el fixture, fork por fork.** Un fork con el
+/// motor completo exige cero. Un fork en construcción (el motor todavía no
+/// implementa sus EIPs) tiene su conteo pineado en el baseline, y el número
+/// tiene que ser EXACTO: más es regresión; menos también rompe, porque bajar el
+/// pin es un acto explícito y, si no, el próximo retroceso quedaría escondido
+/// debajo de la mejora. Un fork sin entrada exige cero: no hay exención general.
+fn compare_guest_failures(
+    observed: &GuestFailsByFork,
+    pinned: &GuestFailsByFork,
+) -> Result<(), String> {
+    for fork in observed.keys().chain(pinned.keys()) {
+        let actual = observed.get(fork).copied().unwrap_or(0);
+        let pin = pinned.get(fork).copied().unwrap_or(0);
+        if actual > pin {
+            return Err(format!(
+                "REGRESIÓN en el juez de Mode::StateTest: {actual} fallas del guest en {fork}, \
+                 el baseline pinea {pin} (+{}).",
+                actual.saturating_sub(pin)
+            ));
+        }
+        if actual < pin {
+            return Err(format!(
+                "{fork}: {actual} fallas del guest, el baseline pinea {pin} (−{}). Bajá \
+                 `{GUEST_FAILS_KEY}` en el baseline en un commit explícito.",
+                pin.saturating_sub(actual)
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Lee el pin por fork del baseline. Ausente = ningún fork en construcción.
+/// Presente pero mal formado = error: un pin ilegible no puede leerse como cero
+/// ni como exención.
+fn parse_guest_failures(baseline: &serde_json::Value) -> Result<GuestFailsByFork, String> {
+    let Some(raw) = baseline.get(GUEST_FAILS_KEY) else {
+        return Ok(GuestFailsByFork::new());
+    };
+    let map = raw
+        .as_object()
+        .ok_or_else(|| format!("`{GUEST_FAILS_KEY}` del baseline no es un objeto"))?;
+    let mut pinned = GuestFailsByFork::new();
+    for (fork, count) in map {
+        let count = count
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .ok_or_else(|| format!("`{GUEST_FAILS_KEY}.{fork}` del baseline no es un u32"))?;
+        pinned.insert(fork.clone(), count);
+    }
+    Ok(pinned)
+}
+
+fn print_known_guest_failures(pinned: &GuestFailsByFork) {
+    for (fork, count) in pinned {
+        eprintln!(
+            "[KNOWN] {fork} es un fork en construcción: {count} fallas del guest contra el \
+             fixture, pineadas en el baseline (el juez de conformance es `--eest`)."
+        );
+    }
+}
+
 /// La razón de la deuda del post-root, escrita una sola vez.
 ///
 /// El witness alcanza para **leer** y no siempre para **escribir**, y el
@@ -592,17 +668,26 @@ fn baseline_path() -> PathBuf {
 pub fn check_ratchet(report: &Report) -> Result<(), String> {
     let path = baseline_path();
 
-    let previous = std::fs::read_to_string(&path)
+    let baseline = std::fs::read_to_string(&path)
         .ok()
-        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
-        .and_then(|v| {
-            let get = |k: &str| {
-                v.get(k)
-                    .and_then(serde_json::Value::as_u64)
-                    .and_then(|n| u32::try_from(n).ok())
-            };
-            Some((get("executed")?, get("deferred")?, get("root_ok")?))
-        });
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok());
+    let pinned_guest_failures = match &baseline {
+        Some(v) => parse_guest_failures(v)?,
+        None => GuestFailsByFork::new(),
+    };
+    let previous = baseline.as_ref().and_then(|v| {
+        let get = |k: &str| {
+            v.get(k)
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|n| u32::try_from(n).ok())
+        };
+        Some((get("executed")?, get("deferred")?, get("root_ok")?))
+    });
+
+    // Antes que nada, también al establecer un baseline nuevo: sin pin, un
+    // fork con fallas del guest no puede salir verde.
+    compare_guest_failures(&report.guest_failing_by_fork, &pinned_guest_failures)?;
+    print_known_guest_failures(&pinned_guest_failures);
 
     let Some((prev_executed, prev_deferred, prev_root_ok)) = previous else {
         let body = serde_json::json!({
@@ -778,6 +863,57 @@ mod tests {
             panic!("uno sin input de más tiene que romper el techo");
         };
         assert!(e.contains("sin input"), "{e}");
+    }
+
+    fn forks(entries: &[(&str, u32)]) -> GuestFailsByFork {
+        entries.iter().map(|(f, n)| ((*f).to_owned(), *n)).collect()
+    }
+
+    /// Un fork en construcción con tantas fallas del guest como su pin pasa.
+    #[test]
+    fn guest_failures_equal_to_the_pin_pass() {
+        let pinned = forks(&[("Amsterdam", 15)]);
+        assert_eq!(
+            compare_guest_failures(&forks(&[("Amsterdam", 15)]), &pinned),
+            Ok(())
+        );
+    }
+
+    /// Más fallas que el pin es una regresión.
+    #[test]
+    fn guest_failures_above_the_pin_fail() {
+        let pinned = forks(&[("Amsterdam", 15)]);
+        let Err(e) = compare_guest_failures(&forks(&[("Amsterdam", 16)]), &pinned) else {
+            panic!("una falla de más tiene que romper el eje");
+        };
+        assert!(e.contains("REGRESIÓN") && e.contains("Amsterdam"), "{e}");
+    }
+
+    /// Menos fallas que el pin también falla: el pin se baja en un commit
+    /// explícito, o el próximo retroceso queda escondido debajo de la mejora.
+    /// Incluye el fork pineado que ya no falla nada.
+    #[test]
+    fn guest_failures_below_the_pin_ask_for_a_new_baseline() {
+        let pinned = forks(&[("Amsterdam", 15)]);
+        for observed in [forks(&[("Amsterdam", 14)]), forks(&[])] {
+            let Err(e) = compare_guest_failures(&observed, &pinned) else {
+                panic!("una mejora sin firmar tiene que romper el eje: {observed:?}");
+            };
+            assert!(e.contains("baseline"), "{e}");
+        }
+    }
+
+    /// Un fork sin entrada explícita exige cero, aunque otro fork tenga pin:
+    /// no hay exención general.
+    #[test]
+    fn a_fork_without_a_pin_demands_zero_guest_failures() {
+        let pinned = forks(&[("Amsterdam", 15)]);
+        let observed = forks(&[("Amsterdam", 15), ("Osaka", 1)]);
+        let Err(e) = compare_guest_failures(&observed, &pinned) else {
+            panic!("una falla en un fork sin pin tiene que romper el eje");
+        };
+        assert!(e.contains("REGRESIÓN") && e.contains("Osaka"), "{e}");
+        assert_eq!(compare_guest_failures(&forks(&[]), &forks(&[])), Ok(()));
     }
 
     /// Perder un caso que ejecutaba rompe el gate.

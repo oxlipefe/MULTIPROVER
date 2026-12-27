@@ -1,5 +1,5 @@
 {
-  "_comment": "Trinquete del juicio del guest en `--witness-blocks`: cuántos bloques que el driver rechaza juzgó el guest, por clase de rechazo y veredicto, y cuántos por su header o su cuerpo. Pineado EXACTO en los dos sentidos: bajar un atribuido es una regresión y subirlo (o que aparezca una clase o un veredicto) es un cambio que se firma moviendo este archivo en un commit explícito. Solo se pinean veredictos atribuidos: cualquier otro falla su caso. Corpus entero de `tests@v21.0.3`, scope Paris..Osaka + seis transiciones (56 191 casos, 4 880 bloques rechazados; 12 `undecodable_block` sin header publicado no los ve el guest). Contra tests@v20.0.2 suben `execute_error` 3 055 → 3 111, `signature` 100 → 130 y los rechazos por header o cuerpo 1 473 → 1 476: son los bloques inválidos de la cobertura nueva del release, todos atribuidos.",
+  "_comment": "Trinquete del juicio del guest en `--witness-blocks`: cuántos bloques que el driver rechaza juzgó el guest, por clase de rechazo y veredicto, y cuántos por su header o su cuerpo. Pineado EXACTO en los dos sentidos: bajar un atribuido es una regresión y subirlo (o que aparezca una clase o un veredicto) es un cambio que se firma moviendo este archivo en un commit explícito. Solo se pinean veredictos atribuidos: cualquier otro falla su caso. Corpus entero de `tests@v21.0.3`, scope Paris..Osaka + seis transiciones (56 191 casos, 4 880 bloques rechazados; 12 `undecodable_block` sin header publicado no los ve el guest). Contra tests@v20.0.2 suben `execute_error` 3 055 → 3 111, `signature` 100 → 130 y los rechazos por header o cuerpo 1 473 → 1 476: son los bloques inválidos de la cobertura nueva del release, todos atribuidos. Amsterdam va aparte en `under_construction`, con el mismo criterio exacto: el guest vio 12 656 rechazos a mitad de ejecución y el eje registró 939, porque solo registra los de casos que pasan; además rechaza 1 711 bloques que el driver acepta, solo porque nadie verifica su lista de accesos (EIP-7928).",
   "guest_header_rejected": 1476,
   "guest_mid_execution": {
     "deposit_layout ⇒ atribuido": 46,
@@ -10,5 +10,20 @@
     "system_call ⇒ atribuido": 12,
     "system_contract_empty ⇒ atribuido": 4
   },
-  "tag": "tests@v21.0.3"
+  "tag": "tests@v21.0.3",
+  "under_construction": {
+    "Amsterdam": {
+      "access_list_refused": 1711,
+      "guest_header_rejected": 747,
+      "guest_mid_execution": {
+        "deposit_layout ⇒ atribuido": 23,
+        "envelope ⇒ atribuido": 1,
+        "execute_error ⇒ atribuido": 12572,
+        "requests ⇒ atribuido": 25,
+        "signature ⇒ atribuido": 31,
+        "system_call ⇒ atribuido": 4
+      },
+      "registered_mid_execution": 939
+    }
+  }
 }

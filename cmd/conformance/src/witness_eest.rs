@@ -531,8 +531,8 @@ fn compare_root(actual: u32, previo: u32) -> Result<(), String> {
 /// **El piso del juez de `Mode::StateTest`**: casos que el guest juzgó contra
 /// el fixture (root igual o rechazo por la razón esperada). Medido sobre
 /// `tests@v21.0.3` con Amsterdam en scope (46 470 coinciden + 3 558 rechazos
-/// por la razón del fixture; Paris..Osaka solos daban 45 338 + 2 797); si baja,
-/// el eje falla — un juez que deja de juzgar casos en silencio es un gate que
+/// por la razón del fixture; Paris..Osaka solos daban 45 338 + 2 797). Con
+/// las fallas del guest suman todos los que ejecutan. Si baja, el eje falla — un juez que deja de juzgar casos en silencio es un gate que
 /// mide una fracción.
 pub const GUEST_JUDGED_MIN: u32 = 50_028;
 
@@ -599,18 +599,24 @@ fn compare_guest_failures(
     Ok(())
 }
 
-/// Lee el pin por fork del baseline. Ausente = ningún fork en construcción.
-/// Presente pero mal formado = error: un pin ilegible no puede leerse como cero
-/// ni como exención.
+/// Lee el pin por fork del baseline. Ausente o mal formado es un error: un pin
+/// ilegible no puede leerse como cero ni como exención. Solo un fork de
+/// `ratchet::UNDER_CONSTRUCTION` admite pin.
 fn parse_guest_failures(baseline: &serde_json::Value) -> Result<GuestFailsByFork, String> {
-    let Some(raw) = baseline.get(GUEST_FAILS_KEY) else {
-        return Ok(GuestFailsByFork::new());
-    };
+    let raw = baseline
+        .get(GUEST_FAILS_KEY)
+        .ok_or_else(|| format!("el baseline no trae `{GUEST_FAILS_KEY}`"))?;
     let map = raw
         .as_object()
         .ok_or_else(|| format!("`{GUEST_FAILS_KEY}` del baseline no es un objeto"))?;
     let mut pinned = GuestFailsByFork::new();
     for (fork, count) in map {
+        if !crate::ratchet::is_under_construction(fork) {
+            return Err(format!(
+                "`{GUEST_FAILS_KEY}.{fork}`: {fork} no es un fork en construcción, exige cero y no \
+                 admite un pin"
+            ));
+        }
         let count = count
             .as_u64()
             .and_then(|n| u32::try_from(n).ok())
@@ -677,60 +683,23 @@ fn baseline_path() -> PathBuf {
 ///   commiteado, porque si no una regresión posterior se mediría contra un piso
 ///   que se movió sin que nadie lo revisara.
 pub fn check_ratchet(report: &Report) -> Result<(), String> {
-    let path = baseline_path();
+    check_against(report, &crate::ratchet::read_baseline(&baseline_path())?)
+}
 
-    let baseline = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok());
-    let pinned_guest_failures = match &baseline {
-        Some(v) => parse_guest_failures(v)?,
-        None => GuestFailsByFork::new(),
-    };
-    let previous = baseline.as_ref().and_then(|v| {
-        let get = |k: &str| {
-            v.get(k)
-                .and_then(serde_json::Value::as_u64)
-                .and_then(|n| u32::try_from(n).ok())
-        };
-        Some((get("executed")?, get("deferred")?, get("root_ok")?))
-    });
-
-    // Antes que nada, también al establecer un baseline nuevo: sin pin, un
-    // fork con fallas del guest no puede salir verde.
+fn check_against(report: &Report, baseline: &serde_json::Value) -> Result<(), String> {
+    let pinned_guest_failures = parse_guest_failures(baseline)?;
     compare_guest_failures(&report.guest_failing_by_fork, &pinned_guest_failures)?;
     print_known_guest_failures(&pinned_guest_failures);
 
-    let Some((prev_executed, prev_deferred, prev_root_ok)) = previous else {
-        let body = serde_json::json!({
-            "_comment": "Trinquete BIDIRECCIONAL del eje `state_test` por el witness: \
-                         `executed` es un piso y `deferred` un techo. Moverlos es un acto \
-                         EXPLÍCITO y commiteado.",
-            "tag": PINNED_TAG,
-            "sha256": PINNED_SHA256,
-            "in_scope": report.in_scope_total(),
-            "executed": report.executed,
-            "deferred": report.deferred,
-            "root_ok": report.root_ok,
-            "root_deuda": report.executed.saturating_sub(report.root_ok),
-            "root_deuda_razon": DEUDA_POST_ROOT,
-            "deferred_reason": DEFERRED_REASON_BLOCK_HASH,
-        });
-        let rendered = format!(
-            "{}\n",
-            serde_json::to_string_pretty(&body).unwrap_or_default()
-        );
-        std::fs::write(&path, rendered)
-            .map_err(|e| format!("no pude escribir el baseline {}: {e}", path.display()))?;
-        eprintln!();
-        eprintln!(
-            "[baseline] establecido en {} ejecutando desde el witness y {} diferidos → {}",
-            report.executed,
-            report.deferred,
-            path.display()
-        );
-        eprintln!("[baseline] COMMITEALO: a partir de acá, retroceder rompe el gate.");
-        return Ok(());
+    let field = |name: &str| {
+        baseline
+            .get(name)
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok())
+            .ok_or_else(|| format!("el baseline no trae el conteo `{name}`"))
     };
+    let (prev_executed, prev_deferred, prev_root_ok) =
+        (field("executed")?, field("deferred")?, field("root_ok")?);
 
     eprintln!();
     compare(
@@ -983,5 +952,99 @@ mod tests {
     fn improving_in_both_directions_is_green() {
         assert!(compare((101, 1), (100, 2)).is_ok());
         assert!(compare((100, 2), (100, 2)).is_ok());
+    }
+
+    /// Un reporte que cierra con [`healthy_baseline`].
+    fn healthy() -> Report {
+        Report {
+            executed: GUEST_JUDGED_MIN + 1,
+            root_ok: GUEST_JUDGED_MIN + 1,
+            guest_ok: GUEST_JUDGED_MIN,
+            guest_failing_by_fork: forks(&[("Amsterdam", 1)]),
+            ..Report::default()
+        }
+    }
+
+    fn healthy_baseline() -> serde_json::Value {
+        serde_json::json!({
+            "executed": GUEST_JUDGED_MIN + 1,
+            "deferred": 0,
+            "root_ok": GUEST_JUDGED_MIN + 1,
+            GUEST_FAILS_KEY: {"Amsterdam": 1},
+        })
+    }
+
+    /// **El trinquete completo mira las fallas del guest**, no solo la función
+    /// que las compara: con todo lo demás en orden, una de más rompe el eje.
+    #[test]
+    fn the_whole_ratchet_judges_the_guest_failures() {
+        assert_eq!(check_against(&healthy(), &healthy_baseline()), Ok(()));
+        for observed in [
+            forks(&[("Amsterdam", 2)]),
+            forks(&[]),
+            forks(&[("Amsterdam", 1), ("Osaka", 1)]),
+        ] {
+            let report = Report {
+                guest_failing_by_fork: observed,
+                ..healthy()
+            };
+            assert!(check_against(&report, &healthy_baseline()).is_err());
+        }
+    }
+
+    /// Un campo que falta es un error: ni se lee como cero ni reescribe el
+    /// archivo.
+    #[test]
+    fn a_baseline_without_a_field_is_an_error() {
+        for field in ["executed", "deferred", "root_ok", GUEST_FAILS_KEY] {
+            let mut without = healthy_baseline();
+            if let Some(object) = without.as_object_mut() {
+                object.remove(field);
+            }
+            let Err(e) = check_against(&healthy(), &without) else {
+                panic!("sin `{field}` tiene que romper");
+            };
+            assert!(e.contains(field), "{e}");
+        }
+    }
+
+    #[test]
+    fn the_guest_pin_is_parsed_strictly() {
+        let parse = |pin: serde_json::Value| {
+            parse_guest_failures(&serde_json::json!({ GUEST_FAILS_KEY: pin }))
+        };
+        assert_eq!(
+            parse(serde_json::json!({"Amsterdam": 7})),
+            Ok(forks(&[("Amsterdam", 7)]))
+        );
+        assert_eq!(parse(serde_json::json!({})), Ok(forks(&[])));
+        assert!(
+            parse_guest_failures(&serde_json::json!({})).is_err(),
+            "clave ausente"
+        );
+        for malformed in [
+            serde_json::json!(7),
+            serde_json::json!(["Amsterdam"]),
+            serde_json::json!({"Amsterdam": "7"}),
+            serde_json::json!({"Amsterdam": null}),
+            serde_json::json!({"Amsterdam": 1.5}),
+            serde_json::json!({"Amsterdam": -1}),
+            serde_json::json!({"Amsterdam": u64::from(u32::MAX) + 1}),
+        ] {
+            assert!(parse(malformed.clone()).is_err(), "{malformed}");
+        }
+    }
+
+    /// **Un fork terminado no se exime editando el JSON**, ni siquiera con el
+    /// número correcto.
+    #[test]
+    fn a_finished_fork_cannot_have_a_guest_pin() {
+        for fork in ["Paris", "Osaka", "amsterdam"] {
+            let pinned = serde_json::json!({ GUEST_FAILS_KEY: {fork: 1} });
+            let Err(e) = parse_guest_failures(&pinned) else {
+                panic!("{fork} no puede tener pin");
+            };
+            assert!(e.contains(fork), "{e}");
+        }
     }
 }

@@ -1,11 +1,19 @@
 {
-  "_comment": "Trinquete: el piso de casos EEST pasando. Subirlo es un acto EXPLÍCITO y commiteado. Release tests@v21.0.3. Scope Paris..Amsterdam: 33 474 (Paris..Prague) + 14 664 (Osaka) + 16 907 (Amsterdam) = 65 045. Paris..Osaka pasa entero (48 138/48 138). Amsterdam es RED medido, sin implementar ningún EIP del fork: pasan 1 815 de 16 907 y fallan 15 092. Las fallas, por causa: 8 254 txs rechazadas por el tope de 2^24 de EIP-7825, que en Amsterdam pasa a 2^32-1 con el reservorio de gas de estado de EIP-8037 (los fixtures de Amsterdam usan 120 M de gas por tx y este rechazo tapa todo lo demás de esos casos); 5 418 + 244 de state root y 78 de logs por el schedule de gas y las reglas nuevas (2780, 7976, 7981, 8037, 8038, 7708, 7954); 782 txs válidas rechazadas por gas intrínseco; y 274 `accepted_invalid_tx` (192 INTRINSIC_GAS_TOO_LOW + 82 INTRINSIC_GAS_BELOW_FLOOR_GAS_COST), la dirección peligrosa. El piso no puede bajar.",
-  "accepted_invalid_tx_amsterdam": 274,
-  "in_scope": 65045,
-  "passing": 49953,
-  "passing_amsterdam": 1815,
-  "passing_osaka": 14664,
-  "passing_paris_prague": 33474,
+  "_comment": "Trinquete del eje state_test, por fork y EXACTO en los dos sentidos: menos es regresión, más se firma moviendo este archivo en un commit explícito. Release tests@v21.0.3, 65 045 casos en scope. Paris..Osaka pasa entero (48 138) y no admite un pin de fallas. Amsterdam es un fork en construcción: pasan 1 815 de 16 907. Sus 15 092 fallas, por causa: 8 254 txs rechazadas por el tope de 2^24 de EIP-7825, que en Amsterdam relaja EIP-8037 y que tapa todo lo demás de esos casos; 5 683 de state root y 78 de logs por el schedule de gas y las reglas nuevas (2780, 7976, 7981, 8037, 8038, 7708, 7954); 784 txs válidas rechazadas por gas intrínseco; 19 por el tope de initcode (7954); y 274 txs inválidas aceptadas (192 INTRINSIC_GAS_TOO_LOW + 82 INTRINSIC_GAS_BELOW_FLOOR_GAS_COST), la dirección peligrosa, pineadas aparte.",
+  "accepted_invalid_tx_by_fork": {
+    "Amsterdam": 274
+  },
+  "failing_by_fork": {
+    "Amsterdam": 15092
+  },
+  "passing_by_fork": {
+    "Amsterdam": 1815,
+    "Cancun": 11578,
+    "Osaka": 14664,
+    "Paris": 3889,
+    "Prague": 13919,
+    "Shanghai": 4088
+  },
   "sha256": "46bd48fb71a23da084218fe856fe442ab0c8d00c85c1c1aead0d2a965804fd24",
   "tag": "tests@v21.0.3"
 }

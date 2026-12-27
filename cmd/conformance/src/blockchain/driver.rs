@@ -1527,7 +1527,9 @@ fn verify_roundtrip(
         repo_b_block::require_verified_block_access_list(&args.header.fields, args.spec).err();
     match (veredicto, guest) {
         (None, Err(repo_b_guest::GuestError::Block(e))) if Some(&e) == sin_verificar.as_ref() => {
-            ROUNDTRIP_BAL_REFUSED.fetch_add(1, Ordering::Relaxed);
+            if let Ok(mut judgement) = super::guest_verdict::JUDGEMENT.lock() {
+                crate::ratchet::bump(&mut judgement.access_list_refused, &args.test.network, 1);
+            }
             Ok(())
         }
         (None, Ok(journal)) if sin_verificar.is_some() => Err(fail(format!(
@@ -1624,9 +1626,6 @@ pub static ROUNDTRIP_CLOSING_NONEMPTY: AtomicU64 = AtomicU64::new(0);
 /// por el mismo camino de bytes. Sin este número, "el guest no aceptó ningún
 /// bloque inválido" podría ser cierto porque no vio ninguno.
 pub static ROUNDTRIP_REJECTED: AtomicU64 = AtomicU64::new(0);
-/// Bloques que el driver acepta y el guest rechaza **solo** porque nadie
-/// verificó su `blockAccessListHash` (EIP-7928).
-pub static ROUNDTRIP_BAL_REFUSED: AtomicU64 = AtomicU64::new(0);
 pub static ROUNDTRIP_BYTES: AtomicU64 = AtomicU64::new(0);
 /// El tamaño del input de CADA bloque. La distribución es el entregable: un
 /// promedio no ve la cola, y su p99 sí.

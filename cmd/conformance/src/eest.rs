@@ -7,14 +7,14 @@
 //! entregable es el **número honesto + el mapa de causas raíz**: sin clustering,
 //! 39 025 fallas son 39 025 iteraciones.
 //!
-//! El exit code implementa el **trinquete**: falla si el
-//! harness crashea o si el número de casos pasando **retrocede** contra el
-//! baseline versionado. Nunca sale 0 por "no encontré fixtures" (fail-closed).
+//! El exit code implementa el **trinquete**: falla si el harness crashea o si
+//! algún conteo de algún fork difiere del baseline versionado. Nunca sale 0 por "no encontré fixtures" (fail-closed).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::fixture::{self, spec_for_fork};
+use crate::ratchet::{self, ForkCounts, Kind, Measure};
 use crate::runner::{self, CaseOutcome, FailKind};
 
 /// Forks en scope de Repo B (post-Merge).
@@ -78,6 +78,9 @@ pub struct Report {
     pub clusters: BTreeMap<(FailKind, String), Cluster>,
     /// Pasan/fallan por fork del caso.
     pub per_fork: ForkTally,
+    /// Txs que el fixture declara inválidas y el motor ejecutó, por fork: la
+    /// dirección peligrosa, contada aparte del resto de las fallas.
+    pub accepted_invalid: ForkCounts,
     /// Una línea por caso fallido (ver [`write_failures`]).
     pub failures: Vec<String>,
 }
@@ -282,6 +285,9 @@ pub fn run() -> Result<Report, String> {
                         report.failing = report.failing.saturating_add(1);
                         tally(&mut report.per_fork, &case.fork, false);
                         let (kind, detail) = failure.signature();
+                        if kind == FailKind::AcceptedInvalidTx {
+                            ratchet::bump(&mut report.accepted_invalid, &case.fork, 1);
+                        }
                         report.failures.push(failure_line(
                             &case.fork,
                             kind.as_str(),
@@ -371,67 +377,53 @@ fn baseline_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("eest-baseline.json")
 }
 
-/// El trinquete: el piso nunca baja.
+/// Un caso que ni siquiera se pudo leer no tiene fork: se cuenta bajo esta
+/// clave, que ningún baseline puede pinear.
+const UNPARSED: &str = "archivos no parseables";
+
+/// Los que pasan y los que fallan, por fork, en la forma del trinquete. Los
+/// archivos no parseables son una falla sin fork.
+pub(crate) fn split_tally(per_fork: &ForkTally, unparsed: u32) -> (ForkCounts, ForkCounts) {
+    let (mut passing, mut failing) = (ForkCounts::new(), ForkCounts::new());
+    for (fork, (pass, fail)) in per_fork {
+        passing.insert(fork.clone(), u64::from(*pass));
+        if *fail > 0 {
+            failing.insert(fork.clone(), u64::from(*fail));
+        }
+    }
+    if unparsed > 0 {
+        failing.insert(UNPARSED.to_owned(), u64::from(unparsed));
+    }
+    (passing, failing)
+}
+
+/// El trinquete del eje, fork por fork (ver [`ratchet`]).
 ///
-/// - Sin baseline: se **establece** y se avisa que hay que commitearlo. No es
-///   "subir el baseline", es fijarlo por primera vez.
-/// - Con baseline: retroceder es **falla dura**. Mejorar NO actualiza el
-///   archivo solo — subirlo es un acto explícito y commiteado,
-///   porque si no, una regresión posterior se mediría contra un piso que se
-///   movió sin que nadie lo revisara.
+/// # Errors
+/// El baseline no se puede leer, le falta un campo, o algún conteo difiere.
 pub fn check_ratchet(report: &Report) -> Result<(), String> {
-    let path = baseline_path();
-    let current = report.passing;
-
-    let previous = match std::fs::read_to_string(&path) {
-        Ok(raw) => serde_json::from_str::<serde_json::Value>(&raw)
-            .ok()
-            .and_then(|v| v.get("passing").and_then(serde_json::Value::as_u64))
-            .and_then(|n| u32::try_from(n).ok()),
-        Err(_) => None,
-    };
-
-    let Some(previous) = previous else {
-        let body = serde_json::json!({
-            "_comment": "Trinquete: el piso de casos EEST pasando. \
-                         Subirlo es un acto EXPLÍCITO y commiteado.",
-            "tag": PINNED_TAG,
-            "sha256": PINNED_SHA256,
-            "in_scope": report.in_scope_total(),
-            "passing": current,
-        });
-        let rendered = format!(
-            "{}\n",
-            serde_json::to_string_pretty(&body).unwrap_or_default()
-        );
-        std::fs::write(&path, rendered)
-            .map_err(|e| format!("no pude escribir el baseline {}: {e}", path.display()))?;
-        eprintln!();
-        eprintln!(
-            "[baseline] establecido en {current} casos pasando → {}",
-            path.display()
-        );
-        eprintln!("[baseline] COMMITEALO: a partir de acá, retroceder rompe el gate.");
-        return Ok(());
-    };
-
+    let (passing, failing) = split_tally(&report.per_fork, report.files_unparsed);
+    let measures = [
+        Measure {
+            field: "passing_by_fork",
+            kind: Kind::Passing,
+            observed: &passing,
+        },
+        Measure {
+            field: "failing_by_fork",
+            kind: Kind::Gap,
+            observed: &failing,
+        },
+        Measure {
+            field: "accepted_invalid_tx_by_fork",
+            kind: Kind::Gap,
+            observed: &report.accepted_invalid,
+        },
+    ];
     eprintln!();
-    if current < previous {
-        return Err(format!(
-            "REGRESIÓN: {current} casos pasando, el baseline es {previous} (−{}). \
-             El trinquete no permite retroceder.",
-            previous - current
-        ));
-    }
-    if current > previous {
-        eprintln!(
-            "[baseline] {current} pasando vs baseline {previous} (+{}). \
-             Subí el baseline en un commit explícito.",
-            current - previous
-        );
-    } else {
-        eprintln!("[baseline] {current} pasando, sin cambio.");
-    }
+    ratchet::print_known(&measures);
+    ratchet::check(&ratchet::read_baseline(&baseline_path())?, &measures)?;
+    eprintln!("[baseline] cada fork coincide con su pin.");
     Ok(())
 }
 

@@ -527,4 +527,27 @@ mod tests {
         j.fork = Some(Spec::Bpo2);
         assert!(require_full_block(&j.encode(), &expected).is_ok());
     }
+
+    /// Amsterdam no está en el calendario de mainnet: ningún header de esa cadena
+    /// lo espera, tampoco el último que el calendario cubre.
+    #[test]
+    fn an_amsterdam_journal_is_refused_for_every_mainnet_block() {
+        use repo_b_common::chainspec::{MAINNET_BPO2_TIMESTAMP, MAINNET_SCHEDULE_REVIEWED_UNTIL};
+        for timestamp in [MAINNET_BPO2_TIMESTAMP, MAINNET_SCHEDULE_REVIEWED_UNTIL] {
+            let header = mainnet_header(30_000_000, timestamp);
+            let Some(expected) = ExpectedBlock::mainnet(&header) else {
+                panic!("un bloque dentro del calendario tiene fork");
+            };
+            let mut j = journal();
+            j.block_hash = expected.block_hash;
+            j.fork = Some(Spec::Amsterdam);
+            assert_eq!(
+                require_full_block(&j.encode(), &expected),
+                Err(Refusal::Fork {
+                    expected: Spec::Bpo2,
+                    published: Some(Spec::Amsterdam)
+                })
+            );
+        }
+    }
 }

@@ -37,3 +37,24 @@ impl Spec {
         *self >= target
     }
 }
+
+/// La revisión de una especificación: el tag de `ethereum/execution-specs` y su
+/// commit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SpecRevision {
+    pub tag: &'static str,
+    pub commit: &'static str,
+    /// Los EIPs que el fork declara en esa revisión, en orden.
+    pub eips: &'static [u16],
+}
+
+/// **Qué es "Amsterdam" en este motor.** En esa revisión el fork todavía no tiene
+/// fecha (`Unscheduled`): lo que se ejecuta bajo [`Spec::Amsterdam`] vale para ella,
+/// y no para lo que una red active si su definición cambia antes.
+pub const AMSTERDAM_REVISION: SpecRevision = SpecRevision {
+    tag: "tests@v21.0.3",
+    commit: "391d8a05d5cb182542ac7e7330c858b6ee03f990",
+    eips: &[
+        2780, 7708, 7778, 7843, 7928, 7954, 7976, 7981, 7997, 8024, 8037, 8038, 8246, 8282,
+    ],
+};

@@ -623,4 +623,20 @@ mod scope_tests {
             "el fork más nuevo del motor no está en scope: {IN_SCOPE:?}"
         );
     }
+
+    /// Lo que el motor llama Amsterdam es lo que juzgan estos fixtures: el mismo
+    /// tag, y los EIPs que el fork declara ahí (`forks/amsterdam/__init__.py`).
+    #[test]
+    fn the_amsterdam_revision_is_the_one_of_the_fixtures() {
+        let revision = repo_b_common::spec::AMSTERDAM_REVISION;
+        assert_eq!(revision.tag, super::PINNED_TAG);
+        assert_eq!(revision.tag, crate::blockchain::eest::PINNED_TAG);
+        assert_eq!(revision.commit.len(), 40);
+        assert_eq!(
+            revision.eips,
+            [
+                2780, 7708, 7778, 7843, 7928, 7954, 7976, 7981, 7997, 8024, 8037, 8038, 8246, 8282
+            ]
+        );
+    }
 }

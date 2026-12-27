@@ -29,6 +29,7 @@ use crate::error::{ConsensusError, InternalError, VmError};
 use crate::execution;
 use crate::result::{ExecutionOutcome, ExecutionResult, StateChanges};
 use crate::state::State;
+use crate::tx_gas::IntrinsicGas;
 use crate::types::{AccountInfo, BlockEnv, CallRequest, Spec, StateOverrides};
 use crate::vm::Vm;
 
@@ -69,7 +70,7 @@ pub const MAX_BLOBS_PER_TX_OSAKA: usize = 6;
 /// halt** del frame raíz.
 pub const AUTH_EXISTING_ACCOUNT_REFUND: u64 = TX_AUTH_PER_EMPTY_ACCOUNT_GAS - TX_AUTH_BASE_GAS;
 /// Bytes por palabra de la EVM (el `⌈len/32⌉` de EIP-3860).
-const WORD_BYTES: u64 = 32;
+pub(crate) const WORD_BYTES: u64 = 32;
 /// EIP-4844 — primer byte válido de un blob versioned hash (KZG). Verificado
 /// contra `revm` (`primitives::eip4844::VERSIONED_HASH_VERSION_KZG`). Acá se
 /// valida SOLO el formato del hash — nunca se verifica el commitment KZG real
@@ -252,7 +253,7 @@ fn apply_withdrawals(block: &mut BlockContext) -> Result<(), VmError> {
 }
 
 /// Bytes cero / no-cero de la calldata (la base de EIP-2028 y EIP-7623).
-fn calldata_bytes(input: &[u8]) -> Result<(u64, u64), VmError> {
+pub(crate) fn calldata_bytes(input: &[u8]) -> Result<(u64, u64), VmError> {
     let zero_bytes = u64::try_from(input.iter().filter(|b| **b == 0).count())
         .map_err(|_| internal("calldata irrepresentable"))?;
     let total_bytes =
@@ -649,28 +650,12 @@ impl Vm for OwnVm {
         if tx.gas_limit > env.gas_limit {
             return Err(invalid_tx("gas limit de la tx excede el del bloque"));
         }
-        let required_gas = intrinsic_gas(
-            &tx.input,
-            is_create,
-            &tx.access_list,
-            &tx.authorization_list,
-            env.spec,
-        )?;
-        // EIP-7623 (Prague): la tx debe cubrir el MAYOR de intrinsic_gas y
-        // floor_gas. Verificado contra revm (`validate_initial_tx_gas`): el
-        // source hace DOS chequeos independientes con DOS variantes de error
-        // (`CallGasCostMoreThanGasLimit`, `GasFloorMoreThanGasLimit`) — acá se
-        // colapsan en un `max()` porque `a > L || b > L ⟺ max(a,b) > L`: el
-        // resultado observable (tx válida o no) es idéntico, y el Rust
-        // `ConsensusError` no es un campo que el diferencial compare (el
-        // efecto observable es el mismo: tx inválida).
-        let floor_gas = calldata_floor_gas(&tx.input)?;
-        let floor_applies = env.spec.is_enabled(Spec::Prague);
-        let effective_minimum = if floor_applies {
-            required_gas.max(floor_gas)
-        } else {
-            required_gas
-        };
+        // EIP-7623 (Prague): la tx debe cubrir el MAYOR del intrínseco y el
+        // floor. revm hace dos chequeos con dos variantes de error; acá es un
+        // solo máximo porque `a > L || b > L ⟺ max(a,b) > L`: el resultado
+        // observable (tx válida o no) es idéntico.
+        let intrinsic = IntrinsicGas::of(tx, env.spec)?;
+        let effective_minimum = intrinsic.minimum();
         if tx.gas_limit < effective_minimum {
             return Err(consensus(ConsensusError::IntrinsicGasTooLow {
                 required: effective_minimum,
@@ -736,9 +721,9 @@ impl Vm for OwnVm {
             env,
             state,
             to: tx.to,
-            intrinsic_gas: required_gas,
+            intrinsic_gas: intrinsic.execution,
             effective_price,
-            floor_gas,
+            floor_gas: intrinsic.floor,
             blob_gas_used: blob.as_ref().map_or(0, |charge| charge.gas_used),
         })?;
 

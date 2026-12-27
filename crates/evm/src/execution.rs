@@ -62,9 +62,9 @@ pub(crate) struct TxRequest<'a> {
     /// Precio efectivo EIP-1559 (`Host::tx().gas_price`), ya calculado por el
     /// caller (`own_vm::gas_prices`).
     pub effective_price: u128,
-    /// EIP-7623 (Prague), pre-calculado por `own_vm::calldata_floor_gas`: el
-    /// piso de gas que `settle` aplica al gas COBRADO real (no solo al
-    /// reportado) cuando `env.spec` habilita Prague. Pasarlo ya calculado
+    /// EIP-7623 (Prague), pre-calculado por `tx_gas::IntrinsicGas`: el piso de
+    /// gas que `settle` aplica al gas COBRADO real (no solo al reportado); cero
+    /// en los forks donde no existe. Pasarlo ya calculado
     /// evita que `execute_tx`/`trace_tx` puedan divergir en cómo lo derivan.
     pub floor_gas: u64,
     /// EIP-4844, pre-calculado por `own_vm::total_blob_gas`: 0
@@ -149,7 +149,9 @@ fn apply_authorizations(
         if journal.nonce(authority) != authorization.nonce {
             continue;
         }
-        if journal.authorization_refunds(authority) {
+        // EIP-2780: desde Amsterdam el intrínseco cobra solo lo que toda tupla
+        // cuesta, así que ya no hay un caso pesimista que devolver.
+        if !env.spec.is_enabled(Spec::Amsterdam) && journal.authorization_refunds(authority) {
             refunded_accounts = refunded_accounts
                 .checked_add(1)
                 .ok_or_else(|| internal("overflow contando autorizaciones con refund"))?;
@@ -459,8 +461,7 @@ fn settle(
     // floor_gas`); con el refund de EIP-7702 sobreviviendo al halt, el gas
     // cobrado ya puede caer por debajo del floor — el clamp corre igual para
     // las tres ramas, sin un caso especial que pueda desincronizarse.
-    let floor_applies = request.env.spec.is_enabled(Spec::Prague);
-    let (result, gas_charged) = if floor_applies && gas_charged < request.floor_gas {
+    let (result, gas_charged) = if gas_charged < request.floor_gas {
         (
             apply_calldata_floor(result, request.floor_gas),
             request.floor_gas,
@@ -590,20 +591,15 @@ pub fn trace_tx(
             return Ok(None);
         }
     }
+    let intrinsic = crate::tx_gas::IntrinsicGas::of(tx, env.spec)?;
     let request = TxRequest {
         tx,
         env,
         state,
         to: tx.to,
-        intrinsic_gas: crate::own_vm::intrinsic_gas(
-            &tx.input,
-            tx.to.is_none(),
-            &tx.access_list,
-            &tx.authorization_list,
-            env.spec,
-        )?,
+        intrinsic_gas: intrinsic.execution,
         effective_price: crate::own_vm::gas_prices(tx, env)?.0,
-        floor_gas: crate::own_vm::calldata_floor_gas(&tx.input)?,
+        floor_gas: intrinsic.floor,
         blob_gas_used: crate::own_vm::total_blob_gas(tx)?,
     };
     let mut journal = open_journal(&request)?;

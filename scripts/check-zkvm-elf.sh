@@ -37,9 +37,9 @@ ELF="${1:?uso: check-zkvm-elf.sh <elf>}"
 EN_EL_ELF=(repo_b_interpreter repo_b_evm repo_b_witness)
 # **La recuperación ECDSA, que es de dónde sale el sender.** Necesaria pero NO
 # suficiente, y decirlo es parte del chequeo: `k256` ya entraba al ELF por el
-# precompile ECRECOVER desde 2.8a, así que su presencia no prueba que el camino
+# precompile ECRECOVER, así que su presencia no prueba que el camino
 # nuevo esté adentro. Un grep no puede contestar esa pregunta —el código puede
-# estar inlineado, la lección de 3.4a— y por eso la respuesta real es OTRA: el
+# estar inlineado— y por eso la respuesta real es OTRA: el
 # input del guest **ya no lleva el sender**, así que un ELF que no recupere no
 # puede producir el post-state root del caso congelado. Eso lo verifica
 # `cargo run -p zkvm -- run`, y esto de acá solo caza el caso burdo.

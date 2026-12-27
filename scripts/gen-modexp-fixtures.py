@@ -8,8 +8,7 @@ cmd/conformance/fixtures/diff/README.md).
 
 El vector "eip198_example_1" (base=3, exponente/modulo de 32 bytes) es el
 vector real de EIP-198, el mismo que trae
-revm-precompile-34.0.0/src/modexp.rs::tests::TESTS -- ver el de
-013 it.1.
+revm-precompile-34.0.0/src/modexp.rs::tests::TESTS.
 
     FIXTURE_DIR=cmd/conformance/fixtures/diff/modexp python3 scripts/gen-modexp-fixtures.py
 """

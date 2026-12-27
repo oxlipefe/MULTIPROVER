@@ -78,7 +78,7 @@ pub struct MutCase {
     /// diferencia es una creencia.
     pub stream_delta: Option<(usize, usize)>,
     /// **Saltos que siguen aterrizando en un `JUMPDEST`**, antes y después de
-    /// la mutación de bytecode. Es la trampa del §4.1 medida directamente: los
+    /// la mutación de bytecode. Los
     /// saltos de la EVM son ABSOLUTOS, así que correr los `JUMPDEST` deja un
     /// `PUSH2 0x0042 ; JUMP` cayendo en cualquier lado. Mutar el stream los
     /// re-resuelve por etiqueta; mutar bytes no puede.
@@ -148,7 +148,7 @@ pub fn mutate_case(
 
 /// El caso `index` **sin mutar**: el fixture semilla tal cual.
 ///
-/// No es una comodidad: es el modo de contraste del §5 (M2). Sin él, "los
+/// No es una comodidad: es el modo de contraste. Sin él, "los
 /// operadores aportan" sería una creencia — con él, la métrica de vecindad
 /// tiene contra qué medirse, igual que la gramática tiene el modo uniforme.
 pub fn passthrough_case(seed: u64, index: u64, corpus: &SeedCorpus) -> Option<MutCase> {
@@ -195,12 +195,11 @@ fn apply_one(case: &mut MutCase, rng: &mut Rng, byte_level: bool) {
     let Some((name, _)) = OPERATORS.get(index) else {
         return;
     };
-    // El modo de contraste del §5 (M3): los cuatro operadores de bytecode se
+    // El modo de contraste por bytes: los cuatro operadores de bytecode se
     // reemplazan por uno solo que muta **bytes crudos**. Existe para que la
     // métrica de profundidad tenga contra qué medirse, igual que el modo
-    // uniforme de la gramática — el punto entero del §4.1 es que mutar bytes
-    // rompe los inmediatos de `PUSH` y corre los `JUMPDEST`, y eso hay que
-    // poder MEDIRLO en vez de creerlo.
+    // uniforme de la gramática: mutar bytes rompe los inmediatos de `PUSH` y corre
+    // los `JUMPDEST`, y eso hay que poder MEDIRLO en vez de creerlo.
     let changed = match *name {
         _ if byte_level && name.starts_with("code.") => mutate_raw_byte(case, rng),
         "code.replace-op" => mutate_code(case, rng, CodeOp::ReplaceOp),
@@ -998,7 +997,7 @@ mod tests {
     }
 
     /// El pass-through **no muta nada**: es la referencia contra la que se mide
-    /// la métrica de vecindad (M2). Si esto mutara, el contraste no mediría.
+    /// la métrica de vecindad. Si esto mutara, el contraste no mediría.
     #[test]
     fn the_passthrough_mode_changes_nothing() {
         let corpus = synthetic_corpus();
@@ -1043,7 +1042,7 @@ mod tests {
         );
     }
 
-    /// La trampa del §4.1: el bytecode mutado **sigue siendo decodificable a sí
+    /// El bytecode mutado **sigue siendo decodificable a sí
     /// mismo**. Si el mutador hubiera roto un inmediato de `PUSH`, el
     /// round-trip del stream fallaría y el "caso mínimo" del shrinker sería
     /// otro programa desde el primer paso.

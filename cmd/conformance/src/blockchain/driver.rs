@@ -91,8 +91,8 @@ pub enum FailKind {
     /// **El sender que la firma produce no es el que el fixture declara.**
     ///
     /// Categoría propia y no `Witness`, por la misma razón que separó
-    /// `DepositLayout` de `Requests`: la regla es nueva (4.1c) y bajo la clave
-    /// vieja quedaría tapada — un bug de la recuperación se leería como un
+    /// `DepositLayout` de `Requests`: bajo una clave
+    /// ajena quedaría tapada — un bug de la recuperación se leería como un
     /// bloque que no se reproduce desde su witness, que es otra cosa.
     Sender,
     /// El bloque no se pudo reproducir ejecutándolo **solo desde el witness**.
@@ -344,7 +344,7 @@ pub enum CaseOutcome {
 }
 
 /// La forma del bloque, como sub-clave de cluster: distingue "el motor está mal"
-/// de "esto es multi-tx / multi-bloque y va a 2.9c-5". Acotada a propósito.
+/// de "esto solo pasa en multi-tx o multi-bloque". Acotada a propósito.
 fn shape(test: &BlockchainTest, block: &TestBlock) -> &'static str {
     if test.blocks.len() > 1 {
         return "multi-bloque";
@@ -1476,9 +1476,8 @@ fn verify_from_witness(
             ),
         )));
     }
-    // **El post-state root, recomputado SOLO desde el witness.** Es la mitad
-    // del DoD que el harness venía contestando con el estado completo — que es
-    // exactamente lo que un guest no tiene.
+    // **El post-state root, recomputado SOLO desde el witness**, no con el estado
+    // completo, que es exactamente lo que un guest no tiene.
     let esperado = compute_state_root(&completo.post);
     // **El bloque, por el punto de entrada del guest.** El input se codifica
     // del lado del host, se decodifica del lado del guest, y el guest valida y
@@ -1764,7 +1763,7 @@ pub static ROUNDTRIP_SKIP: AtomicU64 = AtomicU64::new(0);
 /// Sin este número, "0 fallas de `Sender`" podría ser cierto por vacuidad.
 pub static SENDERS_DERIVADOS: AtomicU64 = AtomicU64::new(0);
 /// De esos, cuántos `authority` de EIP-7702 recuperaron. Se cuenta aparte
-/// porque es la mitad del §2.4 que el corpus casi no ejercita.
+/// porque el corpus casi no los ejercita.
 pub static AUTHORITIES_DERIVADAS: AtomicU64 = AtomicU64::new(0);
 /// De esos, los que no tenían un solo cambio de estado: pasan trivialmente.
 pub static WITNESS_ROOTS_TRIVIALES: AtomicU64 = AtomicU64::new(0);

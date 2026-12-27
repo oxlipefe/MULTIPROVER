@@ -2,7 +2,7 @@
 //!
 //! El intérprete NO importa el seam de `repo-b-evm` (dirección de
 //! dependencias): `evm` mapea `Halt → HaltReason` y `InterpreterOutcome →
-//! ExecutionResult` en Fase 2. El mapping debe ser total (sin `_`).
+//! ExecutionResult`. El mapping debe ser total (sin `_`).
 
 use repo_b_common::primitives::Bytes;
 

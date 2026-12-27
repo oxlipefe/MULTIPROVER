@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Genera cmd/conformance/fixtures/diff/tx-validation/*.json.
 
-Este slice agrega RECHAZOS (gating por fork de los tipos 3/4, tope de blobs,
+El set prueba RECHAZOS (gating por fork de los tipos 3/4, tope de blobs,
 to==None en tipo 4, EIP-2681). Una tx rechazada no produce post-state, asi que
 el diferencial compara dos motores que no ejecutaron nada -- es facil que de
 [SAME] por vacuidad. **El juez de los rechazos es EEST**, que chequea las tres
@@ -23,7 +23,7 @@ DELEGATE = "0x" + "d0" * 20
 # Autoridad fresca: NO el sender. La tx bumpea el nonce del sender ANTES
 # de aplicar autorizaciones, asi que una tupla con `authority: SENDER` y
 # `nonce: 0` se saltea por el chequeo de NONCE y enmascara lo que el caso
-# dice probar. Es el mismo enmascaramiento que ya mordio en 2.7c.
+# dice probar.
 AUTHORITY = "0x" + "f0" * 20
 
 RICH = "0x3635c9adc5dea00000"

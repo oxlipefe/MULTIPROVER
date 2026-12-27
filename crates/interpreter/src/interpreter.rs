@@ -1,5 +1,5 @@
 //! El loop de ejecución: dispatch por `match` exhaustivo sobre el byte del
-//! opcode (decisión de Fase 1: legibilidad/verificabilidad > perf).
+//! opcode (legibilidad/verificabilidad > perf).
 //!
 //! Semántica de consenso implementada acá:
 //! - Caer del final del código = STOP implícito.
@@ -287,7 +287,7 @@ impl Interpreter {
     /// sin la feature este método NO EXISTE — cero contaminación del guest.
     ///
     /// El tracer OBSERVA: usa el mismo `step`/`apply_control` que `run`, así
-    /// que no puede divergir en semántica de ejecución (Prohibido del task).
+    /// que no puede divergir en semántica de ejecución.
     ///
     /// El `RefundTrackingHost` lo construye **el executor**, no este método:
     /// con frames anidados el refund acumulado de EIP-3155 cruza los frames, y
@@ -404,9 +404,8 @@ impl Interpreter {
         // EIP-2718 aplicado a opcodes: uno ANTERIOR a su fork **no existe**, y
         // ejecutarlo haltea con `OpcodeNotFound` consumiendo todo el gas — no
         // es un revert ni un no-op. La tabla se consulta **una vez, acá**:
-        // repartir seis `if` por el `match` es exactamente la duplicación que
-        // 2.9b-3a eliminó en precompiles (dos lugares que tienen que coincidir
-        // terminan sin coincidir).
+        // repartir seis `if` por el `match` sería duplicarla, y dos lugares que
+        // tienen que coincidir terminan sin coincidir.
         if let Some(activated_in) = activation_fork(op)
             && !self.spec.is_enabled(activated_in)
         {
@@ -1063,7 +1062,7 @@ impl Interpreter {
     }
 
     /// CALL/CALLCODE/DELEGATECALL/STATICCALL — el opcode resuelve la tabla de
-    /// contexto (spec §3) y TODO el gas; el executor solo abre el frame.
+    /// contexto y TODO el gas; el executor solo abre el frame.
     ///
     /// Orden de cobro (verificado contra revm, que cobra la memoria antes de los
     /// fijos; el total y las rutas de fallo son idénticos porque el 63/64 se
@@ -1307,7 +1306,7 @@ impl Interpreter {
         Ok(Control::Stop)
     }
 
-    /// Tabla de contexto de la spec §3, en un solo lugar: quién es `ADDRESS`,
+    /// Tabla de contexto de las calls, en un solo lugar: quién es `ADDRESS`,
     /// quién `CALLER`, qué `CALLVALUE` ve el sub-frame y qué se transfiere.
     fn call_inputs(
         &self,
@@ -1552,7 +1551,7 @@ fn word_from_b256(hash: B256) -> U256 {
 }
 
 /// BLOCKHASH: fuera de la ventana `[number-256, number-1]` ⇒ 0 SIN consultar
-/// al host (protocolo, no fallo de lectura). EIP-2935: ver KNOWN en `opcode.rs`.
+/// al host (protocolo, no fallo de lectura). EIP-2935 no cambia el opcode.
 fn block_hash_word(host: &mut dyn Host, number_raw: U256) -> U256 {
     let current = host.env().number;
     let Ok(number) = u64::try_from(number_raw) else {

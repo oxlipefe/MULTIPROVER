@@ -45,7 +45,7 @@ fn balance_of(changes: &StateChanges, addr: Address) -> Option<U256> {
 /// temprano (el camino de Prague) y dejando que lo haga `finish_block` (el
 /// camino de todo fork anterior). **El diff tiene que ser el mismo.**
 ///
-/// Es la aserción de que el mecanismo no abre la ventana que 026 quería cerrar:
+/// Es la aserción de que el mecanismo no abre una ventana:
 /// olvidarse de acreditar temprano produce el MISMO bloque, no uno sin
 /// withdrawals.
 #[test]

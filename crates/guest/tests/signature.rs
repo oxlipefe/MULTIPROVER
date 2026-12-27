@@ -224,7 +224,7 @@ fn the_canonical_envelope_round_trips() {
     }
 }
 
-/// **Tests adversariales del decoder** (§9 de `CLAUDE.md`): es input externo, y
+/// **Tests adversariales del decoder**: es input externo, y
 /// el corpus solo produce envelopes bien formados — la robustez no la puede
 /// juzgar.
 #[test]

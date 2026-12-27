@@ -6,7 +6,7 @@
 //! Los otros dos tienen un blind spot que es de **estructura**, no de
 //! presupuesto:
 //!
-//! | | gramática (2.9d-2) | mutación de EEST (2.9d-3) |
+//! | | gramática | mutación de EEST |
 //! |---|---|---|
 //! | envelope 2930/4844/7702 | **imposible**: `FuzzCase` los construye en `None` | lo **hereda** del fixture semilla |
 //! | un cruce que EEST no trae | imposible | **imposible**: ningún operador crea una access list, una autorización ni un designator de 23 bytes |
@@ -48,9 +48,9 @@ use crate::fuzz::seeds::{SeedCase, SeedCorpus, normalize_seed};
 /// del tope como un test: una `_provenance` ahí sería un caso sin `env`.
 const PROVENANCE_KEY: &str = "_provenance";
 
-/// Los campos obligatorios de la procedencia (§5). No alcanza con "qué ataca":
+/// Los campos obligatorios de la procedencia. No alcanza con "qué ataca":
 /// **por qué los otros dos no llegan** es lo que justifica el costo de tener un
-/// tercer generador, y es lo que M1 después mide.
+/// tercer generador.
 const REQUIRED_PROVENANCE: &[&str] = &[
     "targets",
     "why",
@@ -70,9 +70,9 @@ pub struct Provenance {
     pub targets: String,
     /// Qué regla de consenso pone en juego.
     pub why: String,
-    /// Por qué la gramática de 2.9d-2 no llega.
+    /// Por qué la gramática no llega.
     pub unreachable_by_grammar: String,
-    /// Por qué la mutación de EEST de 2.9d-3 no llega.
+    /// Por qué la mutación de EEST no llega.
     pub unreachable_by_eest_mutation: String,
 }
 
@@ -94,8 +94,8 @@ pub struct DirectedCorpus {
 /// - un archivo no parsea ⇒ error, **a diferencia del corpus de EEST**, que
 ///   cuenta y sigue: aquél es un cache de 515 MB ajeno, éste es nuestro y está
 ///   versionado, así que un archivo roto es un bug del repo, no del release;
-/// - falta la procedencia o alguno de sus campos ⇒ error (§5);
-/// - la semilla declara un valor esperado ⇒ error (§2).
+/// - falta la procedencia o alguno de sus campos ⇒ error;
+/// - la semilla declara un valor esperado ⇒ error.
 pub fn load(dir: &Path) -> Result<DirectedCorpus, String> {
     if !dir.is_dir() {
         return Err(format!(
@@ -197,7 +197,7 @@ fn provenance_of(file: &str, case: &str, body: &Value) -> Result<Provenance, Str
     })
 }
 
-/// **La regla del §2, mecánica.** Una semilla no puede traer un valor esperado:
+/// Una semilla no puede traer un valor esperado:
 /// el oráculo es revm + EEST, y un número escrito por un LLM sería un tercer
 /// oráculo que miente. Se mira el JSON crudo y no el `PostCase` parseado porque
 /// lo que hay que prohibir es que el campo **esté escrito**, no que sobreviva
@@ -225,7 +225,7 @@ fn reject_expected_values(file: &str, case: &str, body: &Value) -> Result<(), St
                 if entry.get(key).is_some() {
                     return Err(format!(
                         "{file}: el caso `{case}` [{fork}] declara `post.{key}`. \
-                         Una semilla dirigida NO lleva valores esperados (§2): el juez es \
+                         Una semilla dirigida NO lleva valores esperados: el juez es \
                          revm, no el fixture"
                     ));
                 }
@@ -236,7 +236,7 @@ fn reject_expected_values(file: &str, case: &str, body: &Value) -> Result<(), St
 }
 
 /// Dónde vive el corpus dirigido. **Versionado en el repo**, junto a los
-/// fixtures del diferencial: es la mitad del §3 que hace que la campaña se
+/// fixtures del diferencial: es lo que hace que la campaña se
 /// reproduzca sin volver a llamar a ningún LLM.
 pub fn default_directed_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/fuzz-seeds")
@@ -247,7 +247,7 @@ mod tests {
     use super::*;
 
     /// El corpus versionado carga, no está vacío y **toda** semilla declara su
-    /// procedencia completa. Es el test que M5 pone en rojo.
+    /// procedencia completa.
     #[test]
     fn the_versioned_corpus_loads_and_every_seed_declares_its_provenance() {
         let corpus = match load(&default_directed_dir()) {
@@ -313,7 +313,7 @@ mod tests {
     /// Ninguna semilla es decorativa: cada una declara al menos un tema que no
     /// sea el fork. Una semilla que solo dijera "Prague" no ejercita nada, y
     /// un corpus con semillas así reportaría "0 divergencias" sin haber
-    /// mirado — el modo vacuo que este proyecto caza desde 2.9b-3a.
+    /// mirado.
     #[test]
     fn no_directed_seed_is_decorative() {
         let Ok(corpus) = load(&default_directed_dir()) else {
@@ -337,9 +337,8 @@ mod tests {
     ///
     /// La primera versión de este test cargaba dos veces y comparaba las dos
     /// cargas — y una mutación que reordena el corpus **no la ponía en rojo**,
-    /// porque las dos cargas se reordenaban igual. Es la misma forma del
-    /// hallazgo de M6 de 2.9d-3: la mutación no encontró un bug, encontró que
-    /// la prueba no probaba.
+    /// porque las dos cargas se reordenaban igual: la mutación no encontró un bug,
+    /// encontró que la prueba no probaba.
     ///
     /// El índice del caso semilla es la mitad del `(semilla, índice)` que
     /// reproduce un hallazgo; si el orden se mueve, el hallazgo archivado
@@ -421,7 +420,7 @@ mod tests {
         "unreachable_by_grammar": "no hay envelope",
         "unreachable_by_eest_mutation": "no hay semilla" },"#;
 
-    /// **M5.** Una semilla sin procedencia no se carga: se rechaza con el
+    /// Una semilla sin procedencia no se carga: se rechaza con el
     /// nombre del caso y el campo que falta.
     #[test]
     fn a_seed_without_provenance_is_rejected() {
@@ -435,8 +434,8 @@ mod tests {
         }
     }
 
-    /// Una procedencia incompleta tampoco pasa: los cuatro campos son el §5, y
-    /// el que falta se nombra.
+    /// Una procedencia incompleta tampoco pasa: los cuatro campos son obligatorios,
+    /// y el que falta se nombra.
     #[test]
     fn a_partial_provenance_is_rejected_naming_the_missing_field() {
         let dir = scratch("partial");
@@ -457,7 +456,7 @@ mod tests {
         }
     }
 
-    /// **M2, mecánica.** Una semilla que trae un valor esperado se rechaza: el
+    /// Una semilla que trae un valor esperado se rechaza: el
     /// oráculo es revm + EEST y un número escrito por el LLM sería un tercer
     /// oráculo que miente.
     #[test]
@@ -484,7 +483,7 @@ mod tests {
         }
     }
 
-    /// **M4.** Una semilla malformada **falla closed y con error claro**: no
+    /// Una semilla malformada **falla closed y con error claro**: no
     /// paniquea, no se saltea en silencio y no deja correr el resto. A
     /// diferencia del cache de EEST —ajeno y de 515 MB—, este corpus está
     /// versionado: un archivo roto es un bug del repo.
@@ -505,8 +504,7 @@ mod tests {
             // **La semilla BUENA va al lado a propósito.** Sin ella, saltear
             // el archivo roto dejaría el corpus vacío y el `Err` vendría del
             // chequeo de vacuidad: el test pasaría con la implementación que
-            // este test existe para prohibir. Lo destapó la mutación M4, que
-            // salió muda en la primera versión.
+            // este test existe para prohibir.
             write(&dir, "z-buena.json", &seed(GOOD_PROVENANCE, ""));
             write(&dir, "a.json", body);
             let result = load(&dir);
@@ -525,7 +523,7 @@ mod tests {
     }
 
     /// Un directorio ausente o vacío no es un corpus chico: es la misma regla
-    /// fail-closed que aplica `run_dir` y que M5 de 2.9d-3 dejó medida.
+    /// fail-closed que aplica `run_dir`.
     #[test]
     fn a_missing_or_empty_directory_is_a_loud_error() {
         match load(Path::new("/no/existe/este/corpus")) {

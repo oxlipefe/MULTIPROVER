@@ -41,7 +41,7 @@ pub fn run_frame(mut interpreter: Interpreter, host: &mut dyn Host) -> Interpret
 
 /// Host que no hace nada: SLOAD/TLOAD devuelven cero siempre-frío, las
 /// escrituras se descartan. Para tests que no ejercitan storage — evita que
-/// cada test de la Fase 1/ tenga que armar un `MockHost`.
+/// cada test tenga que armar un `MockHost`.
 #[derive(Debug, Default)]
 pub struct NoopHost;
 

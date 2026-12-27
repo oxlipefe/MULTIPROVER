@@ -65,7 +65,7 @@ fn read_fq(bytes: &[u8]) -> Result<Fq, ()> {
 
 /// Lee un `Fq2` de 64 bytes. **Orden invertido, verificado contra `read_fq2`
 /// de revm: el componente `y` (segunda coordenada) se lee PRIMERO, después
-/// `x`** — la trampa de transcripción central del slice que lo escribió.
+/// `x`** — es fácil transcribirlo al revés.
 fn read_fq2(bytes: &[u8]) -> Result<Fq2, ()> {
     let y = read_fq(&bytes[..FQ_LEN])?;
     let x = read_fq(&bytes[FQ_LEN..2 * FQ_LEN])?;

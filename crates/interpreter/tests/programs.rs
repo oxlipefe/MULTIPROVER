@@ -1,6 +1,6 @@
 //! Tests de programas: bytecode completo a través de `Interpreter::run`.
 //! Cubren la trichotomy, el conteo de gas exacto, el wrapping de protocolo y
-//! los paths adversariales (gate de Fase 1: stack effects, gas, edge cases).
+//! los paths adversariales (stack effects, gas, edge cases).
 //!
 //! Convención de stack (Yellow Paper): el operando µ_s[0] es el TOPE. Por eso
 //! los programas apilan en orden inverso: p.ej. para MSTORE(offset, value) se

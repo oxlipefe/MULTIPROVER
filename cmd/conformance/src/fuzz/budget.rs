@@ -18,9 +18,8 @@
 //!    `OutOfGas` de la EVM, que consume todo el gas del frame. Perder una
 //!    campaña es barato; una flota colgada que factura sola, no.
 //! 4. **Fail-closed, sin default silencioso.** Sin presupuesto configurado la
-//!    campaña **no arranca**. Es el patrón `Option<Spec>` de 2.9b-3c: un default
-//!    contesta la pregunta equivocada en silencio, y acá la pregunta equivocada
-//!    cuesta plata.
+//!    campaña **no arranca**: un default contesta la pregunta equivocada en
+//!    silencio, y acá la pregunta equivocada cuesta plata.
 //!
 //! ## Por qué micro-dólares enteros
 //!
@@ -31,8 +30,8 @@
 
 /// El techo absoluto que puede configurarse, en micro-dólares.
 ///
-/// Sale de la decisión del humano (2026-08-19): **flota chica con tope bajo**,
-/// del orden de US$50–200/mes. No es el presupuesto: es el máximo que el
+/// La flota es **chica y con tope bajo**, del orden de US$50–200/mes. No es el
+/// presupuesto: es el máximo que el
 /// presupuesto puede declarar. Existe para que un dedo de más —`--fleet-budget
 /// 20000` en vez de `200`— no compile un experimento de US$20 000.
 pub const FLEET_BUDGET_CEILING_MICROS: u64 = 200_000_000;
@@ -78,7 +77,7 @@ impl Charge {
     /// Un consumo real por encima de lo reservado no puede pasar —el proveedor
     /// cobra por reloj y el reloj lo cortamos nosotros—, pero si pasara se
     /// clampea: el presupuesto no se puede exceder por una cuenta del
-    /// proveedor, que es justamente lo que el §3.4 no acepta.
+    /// proveedor.
     pub fn settle(self, budget: &mut Budget, actual_micros: u64) -> u64 {
         let actual = actual_micros.min(self.reserved_micros);
         let refund = self.reserved_micros.saturating_sub(actual);
@@ -120,8 +119,7 @@ impl Budget {
         })
     }
 
-    /// **Fail-closed (§3.2).** Sin presupuesto configurado no hay campaña. El
-    /// `Option` es el patrón de `Option<Spec>` de 2.9b-3c: la ausencia se
+    /// **Fail-closed.** Sin presupuesto configurado no hay campaña: la ausencia se
     /// contesta con un error nombrado, nunca con un default.
     pub fn from_config(limit_micros: Option<u64>) -> Result<Self, String> {
         let Some(limit) = limit_micros else {
@@ -225,8 +223,8 @@ pub fn micros_to_usd(micros: u64) -> String {
 mod tests {
     use super::*;
 
-    /// **M6.** Sin presupuesto configurado la campaña no arranca. Es la mitad
-    /// fail-closed del §3.2: el `Option` no tiene default.
+    /// Sin presupuesto configurado la campaña no arranca: el `Option` no tiene
+    /// default.
     #[test]
     fn without_a_configured_budget_the_fleet_does_not_start() {
         let Err(message) = Budget::from_config(None) else {
@@ -247,7 +245,7 @@ mod tests {
         assert!(Budget::new(FLEET_BUDGET_FLOOR_MICROS).is_ok());
     }
 
-    /// **M1, la mitad del presupuesto que es de verdad gas.** Se cobra el techo
+    /// **El presupuesto es gas de verdad.** Se cobra el techo
     /// ANTES: el cuarto runner no se levanta, y el gasto queda por debajo del
     /// tope aunque los tres anteriores hayan consumido menos de lo cobrado.
     #[test]
@@ -289,7 +287,7 @@ mod tests {
     }
 
     /// Un cobro que el proveedor liquida por ENCIMA de lo reservado no puede
-    /// mover el tope. El §3.4 en una línea: la cuenta es nuestra.
+    /// mover el tope: la cuenta es nuestra.
     #[test]
     fn a_provider_overcharge_cannot_move_our_cap() {
         let Ok(mut budget) = Budget::new(10_000_000) else {

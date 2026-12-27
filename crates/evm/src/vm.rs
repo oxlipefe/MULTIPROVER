@@ -1,6 +1,6 @@
 //! Seam `Vm` — el ÚNICO contrato entre el cliente y el motor de ejecución
 //! (vendoreado de zeth, **NO redefinir**). `revm` lo implementa hoy en zeth; el
-//! EVM propio lo implementará en Fase 2, drop-in detrás del seam `Vm` de Repo A.
+//! EVM propio lo implementa acá, drop-in detrás del seam `Vm` de Repo A.
 
 use repo_b_common::primitives::{Address, Bytes};
 use repo_b_common::transaction::Transaction;

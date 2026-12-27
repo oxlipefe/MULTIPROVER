@@ -27,9 +27,8 @@
 //!
 //! El barrido no exige "cero divergencias": exige **cero divergencias NUEVAS**.
 //! Una divergencia deliberada del inventario (hoy: EIP-7610, que el corpus
-//! dirigido trae a propósito) se cuenta, se muestra y se etiqueta. Es la regla
-//! del red-team, y 2.9c-5 le puso número: excusar en vez de clasificar dejó
-//! pasar 2 545 casos con la razón equivocada.
+//! dirigido trae a propósito) se cuenta, se muestra y se etiqueta: excusar en vez
+//! de clasificar ya dejó pasar 2 545 casos con la razón equivocada.
 //!
 //! Que el corpus traiga **las dos clases desde el día uno** —338 casos que
 //! coinciden y 1 clasificado— no es casualidad afortunada: un barrido que solo
@@ -313,7 +312,7 @@ pub fn sweep(corpus: &RegressionCorpus) -> RegressionReport {
 mod tests {
     use super::*;
 
-    /// **M4 en su forma estática.** El corpus de regresión está SEMBRADO: los
+    /// El corpus de regresión está SEMBRADO: los
     /// 22 sets históricos, el corpus dirigido y el trinquete, por encima del
     /// piso medido. Un loop de regresión con corpus vacío corre en 0 s, sale
     /// verde y deja volver a pasar cualquier bug ya cazado.

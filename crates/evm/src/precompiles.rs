@@ -40,8 +40,7 @@ pub(crate) const IDENTITY: u8 = 0x04;
 /// MODEXP. `aurora-engine-modexp` es el eslabón de peor pedigrí de auditoría
 /// del set (bignum a mano de un solo equipo), por eso llegó aislado.
 pub(crate) const MODEXP: u8 = 0x05;
-/// BN254. Primer slice de este repo
-/// que usa criptografía de curvas elípticas de pairing (`arkworks`).
+/// BN254: curvas elípticas de pairing (`arkworks`).
 pub(crate) const BN254_ADD: u8 = 0x06;
 pub(crate) const BN254_MUL: u8 = 0x07;
 pub(crate) const BN254_PAIRING: u8 = 0x08;
@@ -134,7 +133,7 @@ const PRECOMPILES: &[([u8; 20], u8, Spec)] = &[
 /// Las tres puertas del motor (`frames::open_frame`, el frame raíz de
 /// `execution::prepare` y `Journal::prewarm_tx`) consumen ESTA función o
 /// `active_addresses`. Si el prewarm y el dispatch pudieran discrepar, el bug
-/// que este slice cierra volvería por la ventana.
+/// (una precompile activa en un lado e inexistente en el otro) volvería.
 pub(crate) fn precompile_for(address: Address, spec: Spec) -> Option<u8> {
     let id = PRECOMPILES
         .iter()
@@ -410,8 +409,8 @@ fn identity(input: &[u8], gas_limit: u64) -> Result<Output, ()> {
 /// source, no asumida): "s" alto NO se rechaza.** `k256`
 /// (`ecdsa::Signature::normalize_s`) normaliza cualquier `s` alto a su
 /// complemento `n - s` y flipea el bit de paridad de `v` — la EIP-2 de "low
-/// s" es una regla de VALIDACIÓN DE TX (`Transaction.sender`, fuera de este
-/// slice), no del precompile. Una firma de `s` alto recupera la MISMA
+/// s" es una regla de VALIDACIÓN DE TX (`Transaction.sender`), no del
+/// precompile. Una firma de `s` alto recupera la MISMA
 /// dirección que su contraparte de `s` bajo (malleability clásica de
 /// secp256k1) — ver el fixture `ecrecover.json`.
 fn ecrecover(input: &[u8], gas_limit: u64) -> Result<Output, ()> {
@@ -446,7 +445,7 @@ fn ecrecover(input: &[u8], gas_limit: u64) -> Result<Output, ()> {
 /// `None` = firma inválida en cualquiera de sus formas (rango de `r`/`s`,
 /// `RecoveryId` inválido — inalcanzable acá porque `recid_byte` ya viene de
 /// `{0,1}` tras el `v` normalizado, o recuperación que no da un punto
-/// válido). El caller lo traduce a "éxito con output vacío" (§4).
+/// válido). El caller lo traduce a "éxito con output vacío".
 fn recover_address(sig_bytes: &[u8], recid_byte: u8, msg: &[u8]) -> Option<Bytes> {
     let signature: [u8; 64] = sig_bytes.try_into().ok()?;
     let message: [u8; 32] = msg.try_into().ok()?;
@@ -575,7 +574,7 @@ fn right_pad(input: &[u8], len: usize) -> Vec<u8> {
 /// consume gas real. El ÚNICO `Err(())` es "no se puede correr" — sin gas
 /// suficiente (incluido el caso de un `base_len`/`mod_len` declarado que no
 /// entra en `usize`, que revm modela con su propio halt reason pero que acá
-/// comparte el mismo `Err(())` del resto del módulo, mismo criterio que 012).
+/// comparte el mismo `Err(())` del resto del módulo).
 fn modexp(input: &[u8], gas_limit: u64, spec: Spec) -> Result<Output, ()> {
     let min_gas = if spec.is_enabled(Spec::Osaka) {
         MODEXP_OSAKA_MIN_GAS
@@ -787,8 +786,7 @@ fn left_pad_modexp_output(output: &[u8], mod_len: usize) -> Bytes {
 /// modelo correcto, no hace falta un segundo tipo de fallo.
 ///
 /// Backend real: `arkworks` (`ark-bn254`/`ark-ec`/`ark-ff`/`ark-serialize`),
-/// el MISMO que el `revm` pineado acá activa sin el feature `bn` (research
-/// de, re-confirmado en el de este task).
+/// el MISMO que el `revm` pineado acá activa sin el feature `bn`.
 /// Verificado línea a línea contra `revm-precompile-34.0.0/src/bn254/
 /// arkworks.rs` — no reconstrucción de memoria.
 /// ADD (`0x06`). Costo FLAT.
@@ -1022,8 +1020,7 @@ mod blake2b {
 /// `<versioned_hash 32><z 32><y 32><commitment 48><proof 48>` (EIP-4844).
 /// EXACTO, sin right-pad (mismo criterio estricto que
 /// BLAKE2F). `z`/`y` son escalares big-endian — al revés de la trampa
-/// little-endian de BLAKE2F, verificar contra el source, no
-/// asumir consistencia entre slices.
+/// little-endian de BLAKE2F: cada precompile fija el suyo.
 const KZG_INPUT_LEN: usize = 192;
 /// Costo FLAT — el más simple de los seis precompiles
 /// en este eje: ni por bytes (SHA256/RIPEMD160) ni por rounds (BLAKE2F) ni
@@ -1068,7 +1065,7 @@ const KZG_RETURN_VALUE: [u8; 64] = [
 /// KZG point evaluation (`0x0A`, EIP-4844). Verifica que `commitment`
 /// evalúa a `y` en el punto `z` (formalmente: `p(z) = y` para el polinomio
 /// comprometido por `commitment`), usando `proof` como testigo — vía el
-/// pairing check de la Spec §5, puerto directo de
+/// pairing check de abajo ([`verify_kzg_proof`]), puerto directo de
 /// `kzg_point_evaluation/arkworks.rs::verify_kzg_proof` de revm.
 ///
 /// A diferencia de BN254 (que reduce escalares fuera de rango módulo el
@@ -1135,7 +1132,7 @@ fn read_canonical_scalar(bytes: &[u8]) -> Result<[u8; BLS12_SCALAR_BYTES], ()> {
     Ok(scalar)
 }
 
-/// El pairing check de la Spec §5: `e(P-y, -G₂) · e(proof, X-z) == 1`, con
+/// El pairing check de EIP-4844: `e(P-y, -G₂) · e(proof, X-z) == 1`, con
 /// `P-y = commitment - [y]G₁` y `X-z = [τ]₂ - [z]G₂`.
 ///
 /// **La composición se queda del lado del motor y no cruza el seam**, aunque el
@@ -1174,7 +1171,7 @@ fn verify_kzg_proof(
 
 /// EIP-2537. Un `Fp` de 48 bytes se codifica
 /// padded a 64 (16 bytes de cero + el valor big-endian) — "32-byte
-/// aligned" según el EIP. Padding no-cero es un fallo INMEDIATO (§3),
+/// aligned" según el EIP. Padding no-cero es un fallo INMEDIATO,
 /// verificado ANTES de intentar parsear el valor.
 const BLS12_FP_LENGTH: usize = 48;
 const BLS12_PADDED_FP_LENGTH: usize = 64;
@@ -1400,8 +1397,8 @@ fn bls12_g2_msm(input: &[u8], gas_limit: u64) -> Result<Output, ()> {
 /// PAIRING (`0x0f`). Gas `32600·k + 37700`. Input vacío es FALLO
 /// explícito — AL REVÉS de BN254/PAIRING, que trata el vacío como éxito
 /// vacuo; no generalizar entre las dos familias.
-/// Filtro de puntos al infinito ANTES del chequeo de subgrupo (EIP-2537
-/// §6): un par con G1 O G2 al infinito se SALTEA del cómputo real, pero
+/// Filtro de puntos al infinito ANTES del chequeo de subgrupo (EIP-2537):
+/// un par con G1 O G2 al infinito se SALTEA del cómputo real, pero
 /// el punto NO-infinito del par (si existe) SÍ se valida igual (parseo +
 /// subgrupo). Si todos los pares terminan salteados, el resultado es
 /// `true` por vacuidad.
@@ -1880,9 +1877,9 @@ mod tests {
         assert!(run(MODEXP, &input, 10_000).is_err());
     }
 
-    /// El caso de seguridad central del slice: `exp_len`
+    /// El caso de seguridad central de MODEXP: `exp_len`
     /// declarado como un valor que NO entra en `usize` (acá, `2^248`) satura
-    /// a `usize::MAX` en vez de fallar (§3) — pero con `base_len==0 &&
+    /// a `usize::MAX` en vez de fallar — pero con `base_len==0 &&
     /// mod_len==0`, `multiplication_complexity` es CERO, así que el atajo de
     /// éxito-vacío intercepta el caso ANTES de que el executor intente
     /// tallar/asignar algo proporcional a `exp_len`. Si esta guardia
@@ -2144,8 +2141,7 @@ mod tests {
     /// `h0 = IV XOR (0x01010000|digest_len)` es EXACTAMENTE la inicialización
     /// estándar de BLAKE2b-512 para un mensaje de un solo bloque —
     /// verificado independientemente contra `hashlib.blake2b(b"abc",
-    /// digest_size=64)` de Python (no contra este motor ni de memoria), ver
-    /// el.
+    /// digest_size=64)` de Python (no contra este motor ni de memoria).
     #[test]
     fn blake2f_f_of_a_single_block_hash_matches_the_standard_blake2b_of_abc() {
         let input = hex_vec(
@@ -2305,13 +2301,12 @@ mod tests {
     /// cuadrada real de `x³+4` en `Fq`) pero FUERA del subgrupo de orden
     /// primo (el cofactor de G1 en BLS12-381 es ~76 bits — casi cualquier
     /// `x` válido cae fuera del subgrupo; generado offline con un
-    /// mini-proyecto Cargo standalone que usa `ark-bls12-381` directo,
-    /// mismo patrón que el vector de ECRECOVER de 012 — ver de
-    /// 016 it.3). Distingue esta clase de `..._is_not_a_valid_g1_point`
+    /// mini-proyecto Cargo standalone que usa `ark-bls12-381` directo).
+    /// Distingue esta clase de `..._is_not_a_valid_g1_point`
     /// (bytes de flags inconsistentes, rechazado en la decompresión misma)
     /// — acá la decompresión SÍ produce un punto, el chequeo de subgrupo es
     /// lo único que lo rechaza (`deserialize_compressed` CHECKED,
-    /// §4/`Prohibido`: nunca `_unchecked` para input externo).
+    /// nunca `_unchecked` para input externo).
     #[test]
     fn kzg_point_evaluation_fails_when_the_commitment_is_on_curve_but_off_subgroup() {
         let input = hex_vec(
@@ -2330,8 +2325,7 @@ mod tests {
 
     /// Generador de G1, padded — generado offline con un
     /// mini-proyecto Cargo standalone de `ark-bls12-381`
-    /// (`G1Affine::generator()`), mismo patrón que el vector off-subgroup
-    /// de 016.
+    /// (`G1Affine::generator()`), igual que el vector off-subgroup de KZG.
     const BLS12_G1_GENERATOR: &str = "0000000000000000000000000000000017f1d3a73197d7942695638c4fa9ac0fc3688c4f9774b905a14e3a3f171bac586c55e83ff97a1aeffb3af00adb22c6bb0000000000000000000000000000000008b3f481e3aaa0f1a09e30ed741d8ae4fcf5e095d5d00af600db18cb2c04b3edd03cc744a2888ae40caa232946c5e7e1";
     const BLS12_G2_GENERATOR: &str = "00000000000000000000000000000000024aa2b2f08f0a91260805272dc51051c6e47ad4fa403b02b4510b647ae3d1770bac0326a805bbefd48056c8c121bdb80000000000000000000000000000000013e02b6052719f607dacd3a088274f65596bd0d09920b61ab5da61bbdc7f5049334cf11213945d57e5ac7d055d042b7e000000000000000000000000000000000ce5d527727d6e118cc9cdc6da2e351aadfd9baa8cbdd3a76d429a695160d12c923ac9cc3baca289e193548608b82801000000000000000000000000000000000606c4a02ea734cc32acd2b02bc28b99cb3e287e85a763af267492ab572e99ab3f370d275cec1da1aaa9075ff05f79be";
     /// `2·G1_GENERATOR`, verificado con el mismo mini-proyecto.
@@ -2344,7 +2338,7 @@ mod tests {
     const BLS12_G2_THREE_G: &str = "00000000000000000000000000000000122915c824a0857e2ee414a3dccb23ae691ae54329781315a0c75df1c04d6d7a50a030fc866f09d516020ef82324afae0000000000000000000000000000000009380275bbc8e5dcea7dc4dd7e0550ff2ac480905396eda55062650f8d251c96eb480673937cc6d9d6a44aaa56ca66dc000000000000000000000000000000000b21da7955969e61010c7a1abc1a6f0136961d1e3b20b1a7326ac738fef5c721479dfd948b52fdf2455e44813ecfd8920000000000000000000000000000000008f239ba329b3967fe48d718a36cfe5f62a7e42e0bf1c1ed714150a166bfbd6bcf6b3b58b975b9edea56d53f23a0e849";
     /// Punto REAL en la curva pero FUERA del subgrupo de orden primo
     /// (`x=5`, la raíz cuadrada real de `x³+4` en `Fq`) — mismo vector que
-    /// 016 pero en formato sin comprimir `(x,y)` padded, no comprimido.
+    /// el de KZG pero en formato sin comprimir `(x,y)` padded, no comprimido.
     const BLS12_G1_ON_CURVE_OFF_SUBGROUP: &str = "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005000000000000000000000000000000000d3c6da1211ebe797bc0790f1e6e7d669b180a8e59196825506d2bb2185f53715df092c8a7ceb64843ea7df67dbad60d";
     const BLS12_G2_ON_CURVE_OFF_SUBGROUP: &str = "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000018c6b864ae17dc9da64203ffefb966306425a7bc6aeb7c75247438372716284a4173830420cd476ba1a365b95bfcec3800000000000000000000000000000000172e93db764a8400a7d5071b6b6f5de0da2f0f4a063119abca014006b7c40a2cfe291a1924e65db0d6d0fcfbf3bf3d5c";
 
@@ -2413,8 +2407,7 @@ mod tests {
     }
 
     /// `k=2`: `[G,G]·[1,2]` debería dar `3·G` — AUTO-VERIFICABLE (no solo
-    /// "revm coincide"), ejercita la tabla de descuento con `k>1` (task
-    /// 017 §9).
+    /// "revm coincide"), ejercita la tabla de descuento con `k>1`.
     #[test]
     fn bls12_g1_msm_with_two_pairs_matches_three_times_the_generator() {
         let input = hex_vec(
@@ -2508,8 +2501,8 @@ mod tests {
     }
 
     /// Un par con el punto G1 al infinito se saltea del cómputo real; si
-    /// es el único par, el resultado es `true` por vacuidad (EIP-2537
-    /// §6) — mismo criterio que BN254, aplicado acá al FILTRO, no
+    /// es el único par, el resultado es `true` por vacuidad (EIP-2537)
+    /// — mismo criterio que BN254, aplicado acá al FILTRO, no
     /// al input vacío completo (que sigue rechazado, ver el test de
     /// arriba).
     #[test]

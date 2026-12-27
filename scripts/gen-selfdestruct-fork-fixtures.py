@@ -188,9 +188,8 @@ CREATED_IN_TX = [
         # destapo. `own_vm::intrinsic_gas` suma el costo por palabra de
         # EIP-3860 SIN gatear por fork, y 3860 es Shanghai+. Con un initcode de
         # 22 bytes (1 palabra) eso son exactamente 2 gas de mas en Paris, que
-        # es la divergencia que midio el comparador. Es un bug REAL y ya
-        # catalogado, pero es de 2.9b-3b (gating de 3860), no de este slice:
-        # meterlo aca le robaria el cambio de seam y su review.
+        # es la divergencia que midio el comparador. Es el gating de 3860, no
+        # SELFDESTRUCT: por eso Paris no esta en esta lista.
         ["Shanghai", "Cancun", "Prague"],
         to="",
         data="0x" + selfdestruct_to(HEIR),

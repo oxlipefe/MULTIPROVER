@@ -121,7 +121,7 @@ fn halt_case_golden_trace() {
     // `gas_cost` es el delta real del paso (3), no el gas que el frame
     // consumirá después por la trichotomy: el spend-all del Halt ocurre tras
     // emitir el record. Es la semántica de EIP-3155 y la del inspector de
-    // revm — verificado paso a paso en el diferencial de 004.
+    // revm — verificado paso a paso en el diferencial.
     let code = [0x01];
     let got = trace(&code, 10);
 
@@ -129,7 +129,7 @@ fn halt_case_golden_trace() {
     assert_eq!(got, expected);
 
     // La traza no cambia la semántica: el outcome final sigue siendo el
-    // mismo Halt que reportaría `run` (Prohibido del task: el tracer OBSERVA).
+    // mismo Halt que reportaría `run`: el tracer OBSERVA.
     let mut sink = Collector::default();
     let mut host = NoopHost;
     let mut tracked = RefundTrackingHost::new(&mut host);

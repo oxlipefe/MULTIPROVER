@@ -1,4 +1,4 @@
-//! EIP-2930 access list (mínimo vendoreado; reconciliar con zeth en Fase 5).
+//! EIP-2930 access list (mínimo vendoreado; a reconciliar con zeth).
 
 use alloc::vec::Vec;
 

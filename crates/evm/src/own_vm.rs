@@ -1,14 +1,13 @@
 //! `OwnVm` — la implementación propia del seam `Vm`.
 //!
-//! ****: `OwnVm` valida la tx y delega la ejecución a
+//! `OwnVm` valida la tx y delega la ejecución a
 //! `execution::execute_tx`, que corre el árbol de frames sobre el `Journal`
 //! (storage, logs, entorno, extcode, **calls anidadas**, refunds, revert).
 //! Este módulo se quedó con lo que le corresponde: las reglas de consenso
-//! **de la tx** (nonce, balance, EIP-3607/1559/2028/7623) y los gates
-//! fail-closed del slice. TODO lo demás sigue siendo `Err` explícito o
+//! **de la tx** (nonce, balance, EIP-3607/1559/2028/7623) y sus gates
+//! fail-closed. Lo que el motor no sabe ejecutar es `Err` explícito o
 //! `Halt` — ejecutar "aproximadamente" sería divergencia silenciosa de
-//! consenso. Las precompiles y los tipos de tx 2930/4844/7702
-//! siguen fail-closed.
+//! consenso.
 
 use alloc::format;
 use alloc::string::ToString;
@@ -77,7 +76,7 @@ pub(crate) const WORD_BYTES: u64 = 32;
 /// EIP-4844 — primer byte válido de un blob versioned hash (KZG). Verificado
 /// contra `revm` (`primitives::eip4844::VERSIONED_HASH_VERSION_KZG`). Acá se
 /// valida SOLO el formato del hash — nunca se verifica el commitment KZG real
-/// (precompile `0x0A`; Prohibido de este slice).
+/// (eso es de la precompile `0x0A`).
 const VERSIONED_HASH_VERSION_KZG: u8 = 0x01;
 
 /// Lo que el motor lleva mientras un bloque está abierto.
@@ -396,7 +395,7 @@ fn authorization_list_gas(authorization_list: &AuthorizationList) -> Result<u64,
 /// que el source: tokens de calldata + access list + stipend, y RECIÉN
 /// DESPUÉS el término de creación) — no hay orden-dependencia observable
 /// porque es una suma, pero el orden de líneas sigue al oráculo. Los DOS
-/// términos de creación son obligatorios (verificado en el).
+/// términos de creación son obligatorios.
 pub fn intrinsic_gas(
     input: &[u8],
     is_create: bool,
@@ -588,7 +587,7 @@ struct BlobCharge {
 /// EIP-4844: validación de una tx de blob — verificado contra
 /// revm (`revm-handler::validate_eip4844_tx` + `Transaction::kind()`, cuya
 /// doc dice "is Call for EIP-4844 and EIP-7702 transactions"). **Hallazgo del
-/// oráculo** (no anticipado por el spec de este slice): revm=38.0.0 NO
+/// oráculo**: revm=38.0.0 NO
 /// re-chequea `to`/`kind` en runtime dentro de `validate_tx_env` — el error
 /// `InvalidTransaction::BlobCreateTransaction` existe en
 /// `revm-context-interface` pero está MUERTO (sin un solo `return Err` que lo
@@ -825,8 +824,8 @@ fn validate_and_execute(
     // cuenta sin código es una tx PERFECTAMENTE VÁLIDA del protocolo: el
     // frame raíz corre bytecode vacío, ejecuta cero opcodes y devuelve
     // `Success` con `gas_used == intrinsic`; la calldata simplemente no la
-    // lee nadie. El gate que vivía acá era un resto de la Fase 1 (cuando
-    // `OwnVm` solo hacía transferencias puras) y, contra el set real de
+    // lee nadie. El gate que vivía acá era un resto de cuando
+    // `OwnVm` solo hacía transferencias puras y, contra el set real de
     // EEST, era el cluster `execute_error/internal error` de **907 casos**.
     // `execution::prepare` ya resuelve este camino sin ayuda:
     // `code_to_execute(to)` devuelve `Bytes::new()`.
@@ -1018,7 +1017,7 @@ impl Vm for OwnVm {
         _state: &dyn State,
         _overrides: Option<&StateOverrides>,
     ) -> Result<ExecutionOutcome, VmError> {
-        Err(internal("eth_call no implementado hasta Fase 2"))
+        Err(internal("eth_call no implementado"))
     }
 }
 
@@ -1193,7 +1192,7 @@ mod tests {
             .unwrap_or_else(|| panic!("update del receiver"));
         assert_eq!(receiver.balance, Some(U256::from(7u64)));
         assert_eq!(receiver.nonce, None);
-        // Tip 0: el coinbase NO se toca (EIP-161, slice).
+        // Tip 0: el coinbase NO se toca (EIP-161).
         assert!(find_update(&outcome.state_changes, COINBASE).is_none());
     }
 
@@ -1473,9 +1472,8 @@ mod tests {
     /// **Mandar calldata a una cuenta sin código es una tx VÁLIDA** — no un
     /// error. El frame raíz corre bytecode vacío, ejecuta cero opcodes, y la
     /// tx cuesta exactamente su gas intrínseco: nadie lee la calldata, pero se
-    /// paga igual. Hasta el acá había un gate
-    /// `Internal` heredado de la Fase 1 que rechazaba este camino; contra EEST
-    /// era el cluster `execute_error/internal error` de **907 casos**.
+    /// paga igual. Un gate `Internal` que rechace este camino
+    /// es, contra EEST, el cluster `execute_error/internal error` de **907 casos**.
     ///
     /// Gas: 21000 (`G_transaction`) + 16 (`G_txdatanonzero` × 1 byte no-cero) =
     /// 21016, pero el **floor de EIP-7623** manda: 21000 + 10 × 4 tokens =
@@ -1797,7 +1795,7 @@ mod tests {
         );
     }
 
-    /// El punto de mayor riesgo del slice: el blob fee se
+    /// El punto de mayor riesgo de una blob tx: el blob fee se
     /// debita del sender y NO se acredita a NADIE — ni al coinbase (a
     /// diferencia del tip de ejecución). Acá tip = 0 (max_fee_per_gas ==
     /// base_fee) para aislar el efecto del blob fee del de la ejecución.
@@ -1955,10 +1953,8 @@ mod tests {
         ));
     }
 
-    /// **Corrección de un registro de 2.7c.** Aquel slice concluyó que
-    /// "`to == None` en una tx tipo 4 NO se rechaza", verificándolo contra
-    /// revm. La observación sobre revm era correcta —`validate_tx_env` no tiene
-    /// ese chequeo— pero la conclusión estaba mal enunciada: **es una
+    /// **`to == None` en una tx tipo 4 SE RECHAZA, aunque revm no lo haga.**
+    /// `validate_tx_env` no tiene ese chequeo, pero eso **es una
     /// afirmación sobre el código de revm, no sobre el protocolo.** revm no lo
     /// necesita porque su sistema de tipos hace el caso irrepresentable.
     ///
@@ -1967,9 +1963,8 @@ mod tests {
     /// Nosotros parseamos fixtures arbitrarios, así que el estado inválido SÍ
     /// se puede construir y hay que rechazarlo fail-closed.
     ///
-    /// Es exactamente la misma forma que el hallazgo de 2.7b
-    /// (`BlobCreateTransaction` era dead code en revm y el `to = Some` de 4844
-    /// se implementó igual), y la resolución es consistente con aquella.
+    /// Es la misma forma que el `to = Some` de 4844: `BlobCreateTransaction` es
+    /// dead code en revm y la regla se implementa igual.
     /// **"revm no lo chequea" ≠ "no hay que chequearlo".**
     #[test]
     fn a_set_code_tx_without_to_is_rejected_even_though_revm_has_no_such_check() {

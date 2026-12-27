@@ -37,8 +37,7 @@ const EF_PREFIX: u8 = 0xEF;
 
 /// Cómo se corre un frame. La ÚNICA diferencia entre ejecutar y trazar: el
 /// loop de frames, el commit/revert y el `resume` son literalmente el mismo
-/// código, así que trazar no puede divergir de ejecutar (misma regla que
-/// `build_frame` en 004).
+/// código, así que trazar no puede divergir de ejecutar.
 pub(crate) trait FrameRunner {
     fn run(
         &mut self,
@@ -388,8 +387,8 @@ fn resolve_precompile(
         journal.revert_to(checkpoint);
     }
     // Reusa el MISMO traductor que cierra un frame de mensaje real: un
-    // precompile resuelto sigue la trichotomy Success/Halt (nunca Revert, los
-    // cuatro de este slice no la producen), y `subcall_outcome` ya sabe
+    // precompile resuelto sigue la trichotomy Success/Halt (nunca Revert:
+    // ninguno la produce), y `subcall_outcome` ya sabe
     // convertir eso a lo que ve el caller.
     // Una precompile no crea estado: el reservorio vuelve intacto.
     subcall_outcome(&outcome, inputs.gas_limit, StateGas::new(inputs.state_gas))
@@ -775,8 +774,8 @@ mod tests {
         assert!(!opened(&mut journal, CALL_DEPTH_LIMIT + 1, &call));
     }
 
-    /// Dirección de IDENTITY (`0x04`), un precompile IMPLEMENTADO por este
-    /// slice: `open_frame` lo resuelve (`FrameOpening::Resolved`), no lo
+    /// Dirección de IDENTITY (`0x04`), un precompile IMPLEMENTADO:
+    /// `open_frame` lo resuelve (`FrameOpening::Resolved`), no lo
     /// rechaza.
     fn identity_precompile() -> Address {
         let mut bytes = [0u8; 20];
@@ -932,7 +931,7 @@ mod tests {
     }
 
     /// El nonce del creador se bumpea ANTES del checkpoint de la creación: una
-    /// colisión lo deja bumpeado igual. Es el footgun de consenso del slice.
+    /// colisión lo deja bumpeado igual. Es el footgun de consenso de CREATE.
     #[test]
     fn a_colliding_create_keeps_the_creator_nonce_bumped() {
         let state = BalancesOnly::default();

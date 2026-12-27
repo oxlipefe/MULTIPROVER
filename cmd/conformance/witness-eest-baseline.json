@@ -1,13 +1,31 @@
 {
-  "_comment": "Trinquete BIDIRECCIONAL del eje `state_test` por el witness: `executed` es un piso y `deferred` un techo. Moverlos es un acto EXPLÍCITO y commiteado. Release tests@v21.0.3, scope Paris..Amsterdam (65 045 casos). Los 65 042 que ejecutan desde el witness reproducen la corrida con estado completo y cierran el post-state root desde el witness. OJO con la lectura: este eje contrasta la corrida con estado completo contra la MISMA corrida alimentada solo por el witness; el juez de conformance es `--eest`. Lo que SÍ compara contra el fixture es el guest en Mode::StateTest: exige 0 fallas en todos los forks (`guest_failing_by_fork` vacío).",
-  "deferred": 3,
+  "_comment": "Trinquete BIDIRECCIONAL del eje `state_test` por el witness: los que ejecutan, los que cierran el post-state root y los diferidos se pinean fork por fork y EXACTOS en los dos sentidos. Moverlos es un acto EXPLÍCITO y commiteado. Release tests@v21.0.3, scope Paris..Amsterdam (65 045 casos). Los 65 042 que ejecutan desde el witness reproducen la corrida con estado completo y cierran el post-state root desde el witness. OJO con la lectura: este eje contrasta la corrida con estado completo contra la MISMA corrida alimentada solo por el witness; el juez de conformance es `--eest`. Lo que SÍ compara contra el fixture es el guest en Mode::StateTest: exige 0 fallas en todos los forks (`guest_failing_by_fork` vacío).",
+  "deferred_by_fork": {
+    "Cancun": 1,
+    "Paris": 1,
+    "Shanghai": 1
+  },
   "deferred_reason": "BLOCKHASH en un `state_test` se sirve de la convención del formato (keccak del número), y no hay header que la produzca: EEST marca estos casos `state_test_only`. La regla del opcode la prueba el eje de bloques, con headers reales.",
-  "executed": 65042,
+  "executed_by_fork": {
+    "Amsterdam": 16907,
+    "Cancun": 11577,
+    "Osaka": 14664,
+    "Paris": 3888,
+    "Prague": 13919,
+    "Shanghai": 4087
+  },
   "guest_failing_by_fork": {},
   "in_scope": 65045,
   "root_deuda": 0,
   "root_deuda_razon": "sin deuda: los 65 042 casos que ejecutan desde el witness cierran el post-state root desde el witness.",
-  "root_ok": 65042,
+  "root_ok_by_fork": {
+    "Amsterdam": 16907,
+    "Cancun": 11577,
+    "Osaka": 14664,
+    "Paris": 3888,
+    "Prague": 13919,
+    "Shanghai": 4087
+  },
   "sha256": "46bd48fb71a23da084218fe856fe442ab0c8d00c85c1c1aead0d2a965804fd24",
   "tag": "tests@v21.0.3"
 }

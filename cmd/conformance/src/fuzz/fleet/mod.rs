@@ -161,9 +161,8 @@ impl Clock for SystemClock {
 
 /// La configuración de una campaña de flota.
 ///
-/// Los dos acotadores de recursos son `Option` **sin default**: es el patrón
-/// `Option<Spec>` de 2.9b-3c. Un default de presupuesto contesta en silencio la
-/// pregunta más cara del proyecto.
+/// Los dos acotadores de recursos son `Option` **sin default**: un default de
+/// presupuesto contesta en silencio la pregunta más cara del proyecto.
 #[derive(Debug, Clone)]
 pub struct FleetConfig {
     pub seed: u64,
@@ -257,8 +256,8 @@ pub fn plan_shards(config: &FleetConfig, max_wall_secs: u64) -> Result<Vec<Shard
 
 /// Corre la campaña de profundidad.
 ///
-/// El orden de las tres primeras líneas es el §3 entero: presupuesto
-/// fail-closed, deadline fail-closed, plan. Nada se levanta antes.
+/// El orden de las tres primeras líneas es la regla: presupuesto fail-closed,
+/// deadline fail-closed, plan. Nada se levanta antes.
 pub fn run_fleet<P: FleetProvider, C: Clock>(
     config: &FleetConfig,
     provider: &mut P,

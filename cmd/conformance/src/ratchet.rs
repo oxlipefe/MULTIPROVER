@@ -50,6 +50,9 @@ pub enum Kind {
     Passing,
     /// Algo que falta o está mal. Cero en todo fork terminado.
     Gap,
+    /// Lo que no se pudo medir, con su razón escrita en el baseline. Un fork
+    /// terminado puede tenerlo; que crezca es deuda sin firmar.
+    Debt,
 }
 
 /// Un conteo por fork, con el campo del baseline que lo pinea.
@@ -129,7 +132,7 @@ fn compare(measure: &Measure<'_>, pinned: &ForkCounts, diffs: &mut Vec<String>) 
         }
         let worse = match measure.kind {
             Kind::Passing => got < pin,
-            Kind::Gap => got > pin,
+            Kind::Gap | Kind::Debt => got > pin,
         };
         let verdict = if worse {
             "REGRESIÓN"
@@ -247,6 +250,26 @@ mod tests {
             against(&baseline(), &[("Osaka", 10), (FUTURE, 3)], &[(FUTURE, 8)]),
             &["REGRESIÓN", FUTURE],
         );
+    }
+
+    /// Lo que no se pudo medir se admite en un fork terminado, y que crezca es la
+    /// regresión: al revés que lo que pasa.
+    #[test]
+    fn a_growing_debt_is_a_regression_and_a_finished_fork_may_have_one() {
+        let pinned = serde_json::json!({"diferidos": {"Osaka": 2}});
+        let measured = |count| {
+            check(
+                &pinned,
+                &[Measure {
+                    field: "diferidos",
+                    kind: Kind::Debt,
+                    observed: &counts(&[("Osaka", count)]),
+                }],
+            )
+        };
+        assert_eq!(measured(2), Ok(()));
+        rejects(measured(3), &["REGRESIÓN", "Osaka"]);
+        rejects(measured(1), &["mejora sin firmar", "Osaka"]);
     }
 
     /// Un campo que falta no se lee como cero ni como exención: sin él, el

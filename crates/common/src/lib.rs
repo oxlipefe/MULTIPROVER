@@ -1,8 +1,8 @@
 //! `repo-b-common` — núcleo estable de tipos del protocolo, `no_std` + `alloc`.
 //!
 //! Los tipos deben ser **idénticos** a los de `zeth` (Repo A) para que el
-//! diferencial bit-a-bit vs `revm` no mienta. Hoy se vendorean mínimos; en
-//! Fase 5 se reconcilian con `zeth-common` (path-dep o vendoreo sincronizado).
+//! diferencial bit-a-bit vs `revm` no mienta. Hoy se vendorean mínimos; al
+//! integrar se reconcilian con `zeth-common` (path-dep o vendoreo sincronizado).
 #![no_std]
 #![forbid(unsafe_code)]
 

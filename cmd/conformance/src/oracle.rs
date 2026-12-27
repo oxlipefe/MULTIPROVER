@@ -116,8 +116,7 @@ pub const ORACLE_BLIND_SPOTS: &[OracleBlindSpot] = &[
               no son de consenso. Lo que SÍ se compara es el veredicto: que \
               uno la rechace y el otro la ejecute es divergencia",
         covered_by: "EEST: `expectException` compara el rechazo caso por caso \
-                     y `AcceptedInvalidTx` es su propia categoría de falla \
-                     (2.9b-1, 2.9b-3e)",
+                     y `AcceptedInvalidTx` es su propia categoría de falla",
     },
     OracleBlindSpot {
         what: "la RAZÓN del halt",
@@ -157,9 +156,9 @@ pub struct KnownCluster {
 /// El resultado del barrido —**55 divergencias crudas en 6 clusters**— se parte
 /// exacto en las dos divergencias deliberadas: 8 + 16 + 26 = **50** de EIP-7610
 /// y 2 + 1 + 2 = **5** de los invariantes de encoding, que son los mismos dos
-/// números que 2.9b-3d y 2.9d-3 midieron por caminos independientes. Ni una
+/// números que dan dos mediciones por caminos independientes. Ni una
 /// divergencia se cruza de familia, y los tres invariantes de encoding salen
-/// separados uno del otro con el reparto exacto que 2.9d-3 había contado a
+/// separados uno del otro con el reparto exacto contado a
 /// mano (2 de tope de blobs, 1 de `to == None` en tipo 4, 2 en tipo 3).
 pub const KNOWN_CLUSTERS: &[KnownCluster] = &[
     // --- EIP-7610 (50 de las 55). El sitio separa las tres formas en que la
@@ -665,7 +664,7 @@ mod tests {
 
     /// **Punto ciego 1 — EIP-161.** Demostración: dos post-states que difieren
     /// en una cuenta vacía comparan IGUAL, porque `normalize` la descarta de
-    /// los dos lados. Lo caza el otro oráculo (M2 de 2.9b-1: −24 315 en EEST).
+    /// los dos lados. Lo caza el otro oráculo (con la regla rota, −24 315 en EEST).
     #[test]
     fn empty_accounts_are_a_demonstrated_blind_spot() {
         let ghost = Address::new([0xEE; 20]);

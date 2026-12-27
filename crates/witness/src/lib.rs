@@ -10,8 +10,7 @@
 //! Lo que este crate **todavía no hace**: nodos de trie, verificación del
 //! pre-state root, cadena contigua de headers y pruebas de exclusión. Eso es el
 //! `ExecutionWitness` propiamente dicho — el formato canónico es el de
-//! `alloy_rpc_types_debug`, no el tipo homónimo que `repo-b-evm` vendoreó en la
-//! Fase 0, y reconciliarlos es el paso siguiente.
+//! `alloy_rpc_types_debug`.
 #![cfg_attr(not(feature = "std"), no_std)]
 #![forbid(unsafe_code)]
 

@@ -31,6 +31,11 @@ use crate::runner::MemoryState;
 /// aridad del set es `CALL`, con 7; 16 deja margen y no cambia el veredicto.
 const PROBE_STACK_DEPTH: usize = 16;
 
+/// El byte que sigue al opcode bajo prueba. EIP-8024: DUPN, SWAPN y EXCHANGE con un
+/// inmediato inválido haltean igual que un opcode que no existe, así que la sonda usa
+/// uno que los tres aceptan.
+const VALID_IMMEDIATE: u8 = 0x00;
+
 const PROBE_SENDER: Address = Address::new([0xA1; 20]);
 const PROBE_TARGET: Address = Address::new([0xB1; 20]);
 
@@ -46,21 +51,22 @@ pub fn implemented_opcodes(spec: Spec) -> BTreeSet<u8> {
         let Ok(op) = u8::try_from(byte) else {
             continue;
         };
-        if probe_is_implemented(op, spec) {
+        if executes(op, VALID_IMMEDIATE, spec) {
             implemented.insert(op);
         }
     }
     implemented
 }
 
-fn probe_is_implemented(op: u8, spec: Spec) -> bool {
+/// ¿El motor reconoce el par `op immediate` como una instrucción?
+fn executes(op: u8, immediate: u8, spec: Spec) -> bool {
     // `PUSH1 0x01` repetido: llena la pila sin depender de ningún otro opcode
     // que pudiera estar sin implementar.
     let mut code = Vec::new();
     for _ in 0..PROBE_STACK_DEPTH {
         code.extend_from_slice(&[0x60, 0x01]);
     }
-    code.push(op);
+    code.extend_from_slice(&[op, immediate]);
 
     let mut pre: BTreeMap<Address, FixtureAccount> = BTreeMap::new();
     pre.insert(
@@ -94,7 +100,7 @@ fn probe_is_implemented(op: u8, spec: Spec) -> bool {
         blob_excess_gas: Some(0),
         blob_base_fee: None,
         blob_base_fee_update_fraction: None,
-        slot_number: None,
+        slot_number: spec.is_enabled(Spec::Amsterdam).then_some(1),
     };
     let tx = Transaction {
         tx_type: TxType::Legacy,
@@ -238,6 +244,7 @@ pub use tracing::observe;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use repo_b_interpreter::opcode;
 
     /// El denominador es una MEDICIÓN. Este test lo pinea con un número: el
     /// día que entre un opcode nuevo al motor, se pone en rojo y hay que
@@ -274,6 +281,21 @@ mod tests {
         assert!(!paris.contains(&0x5F), "PUSH0 no existe en Paris");
         assert!(!paris.contains(&0x5E), "MCOPY no existe en Paris");
         assert!(paris.contains(&0x01), "ADD sí");
+    }
+
+    /// EIP-8024: `DUPN 0x5B` no codifica ninguna instrucción y haltea como un
+    /// opcode que no existe, pero `DUPN` existe: lo que se cuenta es el opcode, no
+    /// un inmediato suyo.
+    #[test]
+    fn an_invalid_immediate_does_not_hide_its_opcode() {
+        let amsterdam = implemented_opcodes(Spec::Amsterdam);
+        for op in [opcode::DUPN, opcode::SWAPN, opcode::EXCHANGE] {
+            assert!(!executes(op, 0x5B, Spec::Amsterdam), "{op:#04x} 0x5B");
+            assert!(amsterdam.contains(&op), "{op:#04x}");
+            assert!(!implemented_opcodes(Spec::Osaka).contains(&op), "{op:#04x}");
+        }
+        // CLZ (Osaka), SLOTNUM y los tres de EIP-8024.
+        assert_eq!(amsterdam.len(), IMPLEMENTED_IN_PRAGUE + 5);
     }
 
     /// El set implementado en Prague. **Medido**, no copiado: 149 de los 256

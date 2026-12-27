@@ -35,7 +35,7 @@ use crate::fixture::{
 pub struct BlockchainTest {
     pub name: String,
     /// El CAMPO `network`, que es el fork del caso. Nunca el path: un fixture
-    /// bajo `shanghai/` puede estar parametrizado a Cancun (lección de 2.9a).
+    /// bajo `shanghai/` puede estar parametrizado a Cancun.
     pub network: String,
     pub chain_id: u64,
     pub pre: BTreeMap<Address, FixtureAccount>,
@@ -236,7 +236,7 @@ fn parse_block(value: &Value) -> Result<TestBlock, String> {
         .transpose()?;
     // Un bloque inválido publica el cuerpo bajo `rlp_decoded`, y ahí adentro
     // el header viene COMPLETO — con la misma forma que el de un bloque
-    // válido. Por eso este slice no necesita un decoder de RLP de bloque: el
+    // válido. Por eso acá no hace falta un decoder de RLP de bloque: el
     // fixture ya trae los dos formatos del mismo dato.
     let body = value.get("rlp_decoded").unwrap_or(value);
     let header = body.get("blockHeader").map(parse_header).transpose()?;

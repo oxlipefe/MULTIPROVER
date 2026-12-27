@@ -5,7 +5,7 @@
 //! para contar y no alcanza para deduplicar: dos bugs sin relación que muevan
 //! el gas caen en el mismo balde, y **el mismo** bug produce conjuntos
 //! distintos según cuánto arrastre cada caso. Medido: una sola causa
-//! (EIP-7610) generó 12 conjuntos distintos en la campaña de 033.
+//! (EIP-7610) generó 12 conjuntos distintos en una campaña.
 //!
 //! ## El sitio es el ÚLTIMO paso COMÚN, no el primero divergente
 //!
@@ -103,8 +103,8 @@ pub fn site_of(test: &StateTest, case: &PostCase, differences: &[String]) -> Str
 ///
 /// Se lee de un solo lado a propósito (ver el doc del módulo). El `Debug` del
 /// `HaltReason` es el nombre del variante y nada más: un enum cerrado, sin
-/// campos, así que no puede colar un valor en la clave — que es lo que M4
-/// prohíbe.
+/// campos, así que no puede colar un valor en la clave: con valores adentro, un
+/// solo bug se parte en cientos de clusters.
 fn our_verdict_label(test: &StateTest, case: &PostCase, spec: Spec) -> String {
     let Ok(tx) = test.transaction_for(case) else {
         return "caso-no-construible".to_owned();

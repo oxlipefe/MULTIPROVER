@@ -10,7 +10,7 @@ estado global se mide contra el set completo de EEST (`--eest`).
   - Licencia: MIT (ethereum/tests). Sin modificaciones.
   - Por qué este: transferencia pura legacy (destino sin código, calldata
     vacía, tip 0, un solo index, mismo post-root en Cancun y Prague) — el
-    test EF trivial del DoD de Fase 1, ejercitando validación de tx, gas
+    test EF más simple que ejercita validación de tx, gas
     intrínseco, transfer y post-state root real, sin arrastrar SSTORE/Host.
 
 ## Regla

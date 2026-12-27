@@ -1,8 +1,8 @@
 //! Modo `--eest-blockchain`: el gemelo del `--eest` de `state_test`, para el
-//! otro eje del gate de Fase 2.
+//! otro eje del gate de conformance.
 //!
-//! Mismo contrato que su gemelo: **no exige "todo verde"** (eso es el gate de
-//! FASE), el entregable es el número honesto más el mapa de causas raíz, y el
+//! Mismo contrato que su gemelo: **no exige "todo verde"**,
+//! el entregable es el número honesto más el mapa de causas raíz, y el
 //! exit code implementa el **trinquete** contra un baseline propio. Sin
 //! clustering desde la primera corrida, 42 017 fallas son 42 017 iteraciones.
 
@@ -12,21 +12,24 @@ use std::path::{Path, PathBuf};
 use super::driver::{self, CaseOutcome, FailKind};
 use super::fixture;
 use crate::ratchet::{self, ForkCounts, Kind, Measure};
+use crate::revision::Observed;
 
-/// El scope acumulado del eje: Paris+Shanghai, después Cancun, después Prague
-/// (EIP-2935 + EIP-7685), Osaka y ahora **Amsterdam**, desde el primer release
-/// estable que trae sus fixtures.
+/// Los forks en scope: todos los de mainnet desde el Merge, más **Amsterdam** desde
+/// el primer release estable que trae sus fixtures. BPO1 y BPO2 solo cambian el
+/// schedule de blobs, y el release los trae únicamente en este eje.
 ///
 /// `"Merge"` es el alias viejo de Paris y no un fork más: lo resuelve
 /// `spec_for_fork` al mismo `Spec`. Por eso el test que compara los dos
 /// `IN_SCOPE` lo descuenta en vez de exigirlo del otro lado.
-const IN_SCOPE: [&str; 7] = [
+const IN_SCOPE: [&str; 9] = [
     "Paris",
     "Merge",
     "Shanghai",
     "Cancun",
     "Prague",
     "Osaka",
+    "BPO1",
+    "BPO2",
     "Amsterdam",
 ];
 
@@ -36,11 +39,10 @@ const IN_SCOPE: [&str; 7] = [
 /// que compara los dos `IN_SCOPE` no las mira.
 ///
 /// Son todas las que cruza una cadena real de mainnet desde el Merge, incluida la
-/// que viene: cada una
-/// juzga lo que solo existe en el bloque de activación (los campos del header
-/// que aparecen, el `excessBlobGas` que arranca, un predeploy que todavía no se
-/// desplegó). Fuera, con la razón: `BPO2ToBPO3` y `BPO3ToBPO4` exigen forks que
-/// mainnet no tiene.
+/// que viene: cada una juzga lo que solo existe en el bloque de activación (los
+/// campos del header que aparecen, el `excessBlobGas` que arranca, un predeploy que
+/// todavía no se desplegó). Fuera quedan las hipotéticas del release: las redes
+/// `AmsterdamBPO…` y `AmsterdamToBPO…` son schedules que mainnet no tiene.
 const TRANSITIONS_IN_SCOPE: [&str; 7] = [
     "ParisToShanghaiAtTime15k",
     "ShanghaiToCancunAtTime15k",
@@ -80,8 +82,9 @@ pub struct Cluster {
 pub struct Report {
     pub passing: u32,
     pub failing: u32,
-    /// Casos con `network` fuera del scope de este sub-slice.
-    pub out_of_scope: u32,
+    /// Casos fuera del scope, por red. Se listan en el reporte: una red nueva del
+    /// release tiene que verse, no perderse en un total.
+    pub out_of_scope: ForkCounts,
     pub files_seen: u32,
     pub files_unparsed: u32,
     pub clusters: BTreeMap<(FailKind, String), Cluster>,
@@ -100,6 +103,8 @@ pub struct Report {
     /// la lista de accesos van aparte.
     pub accepted_invalid: ForkCounts,
     pub accepted_invalid_access_list: ForkCounts,
+    /// De qué revisión de la especificación salieron los fixtures.
+    pub revision: Observed,
     /// Pasan/fallan por red del caso.
     pub per_fork: crate::eest::ForkTally,
     /// Una línea por caso fallido (ver `eest::write_failures`).
@@ -137,8 +142,8 @@ fn collect_json(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
 
 /// Cuenta, desde `.meta/index.json`, los `blockchain_test` del scope — el
 /// cross-check independiente del número de la corrida. Que dos fuentes
-/// distintas coincidan es evidencia; que difieran es un hallazgo (en 2.9a esa
-/// misma comparación destapó 6 622 casos invisibles).
+/// distintas coincidan es evidencia; que difieran es un hallazgo (esa misma
+/// comparación ya destapó 6 622 casos invisibles).
 fn index_expected_count(root: &Path) -> Option<u32> {
     let raw = std::fs::read_to_string(root.join("fixtures/.meta/index.json")).ok()?;
     let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
@@ -206,6 +211,7 @@ pub fn run_with(witness: bool) -> Result<Report, String> {
                 continue;
             }
         };
+        report.revision.file(&label, &raw);
         let tests = match fixture::parse_file(&raw) {
             Ok(tests) => tests,
             Err(e) => {
@@ -226,7 +232,7 @@ pub fn run_with(witness: bool) -> Result<Report, String> {
         for test in &tests {
             // Filtro por el CAMPO `network`, NUNCA por el path.
             if !in_scope(&test.network) {
-                report.out_of_scope = report.out_of_scope.saturating_add(1);
+                ratchet::bump(&mut report.out_of_scope, &test.network, 1);
                 continue;
             }
             let case_label = format!("{label}::{} [{}]", short(&test.name), test.network);
@@ -298,7 +304,7 @@ pub fn run_with(witness: bool) -> Result<Report, String> {
 
 pub fn print_report(report: &Report) {
     eprintln!();
-    eprintln!("== EEST {PINNED_TAG} — blockchain_test (Paris..Prague, 2.9c-4) ==");
+    eprintln!("== EEST {PINNED_TAG} — blockchain_test (Paris..Amsterdam) ==");
     eprintln!(
         "archivos: {} ({} no parseables) | casos en scope: {}",
         report.files_seen,
@@ -306,9 +312,14 @@ pub fn print_report(report: &Report) {
         report.in_scope_total()
     );
     eprintln!(
-        "PASS {} | FAIL {} | fuera del scope de 2.9c-4 {}",
-        report.passing, report.failing, report.out_of_scope
+        "PASS {} | FAIL {} | fuera de scope {}",
+        report.passing,
+        report.failing,
+        report.out_of_scope.values().sum::<u64>()
     );
+    for (network, count) in &report.out_of_scope {
+        eprintln!("  {count:>7}  {network}");
+    }
     crate::eest::print_fork_tally(&report.per_fork);
     super::access_list::print_tally();
     let unverified: u64 = report.bal_unverified.values().sum();
@@ -383,6 +394,7 @@ fn baseline_path() -> PathBuf {
 /// # Errors
 /// El baseline no se puede leer, le falta un campo, o algún conteo difiere.
 pub fn check_ratchet(report: &Report) -> Result<(), String> {
+    report.revision.check()?;
     let (passing, failing) = crate::eest::split_tally(&report.per_fork, report.files_unparsed);
     let gap = |field, observed| Measure {
         field,
@@ -424,16 +436,40 @@ fn head(msg: &str) -> String {
         .collect()
 }
 
-/// El scope de este sub-slice y el del runner de `state_test` tienen que
-/// coincidir en lo que consideran un fork conocido: si `spec_for_fork` dejara
-/// de resolver uno de los tres, el filtro de arriba mandaría a ejecutar un caso
-/// que el motor no sabe correr.
+/// El scope de este eje y el del runner de `state_test` tienen que coincidir en lo
+/// que consideran un fork conocido: si `spec_for_fork` dejara de resolver uno, el
+/// filtro de arriba mandaría a ejecutar un caso que el motor no sabe correr.
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
     use crate::fixture::spec_for_fork;
+
+    /// Los forks de mainnet que solo cambian el schedule de blobs: el release no
+    /// trae ningún `state_test` de ellos.
+    const BLOCKS_ONLY: [&str; 2] = ["BPO1", "BPO2"];
+
+    /// Las redes que mainnet cruzó o va a cruzar se miden. Las hipotéticas del
+    /// release (blobs que suben o bajan después de Amsterdam) y los forks que
+    /// mainnet no tiene quedan fuera.
+    #[test]
+    fn the_pure_bpo_networks_are_measured_and_the_hypothetical_ones_are_not() {
+        for network in BLOCKS_ONLY {
+            assert!(in_scope(network), "{network} es un fork de mainnet");
+        }
+        for network in [
+            "BPO3",
+            "BPO4",
+            "AmsterdamBPOIncrease",
+            "AmsterdamBPODecrease",
+            "AmsterdamToBPOIncreaseAtTime15k",
+            "AmsterdamToBPODecreaseAtTime15k",
+            "London",
+        ] {
+            assert!(!in_scope(network), "{network} no es una red de mainnet");
+        }
+    }
 
     #[test]
     fn every_transition_in_scope_resolves_and_switches_fork() {
@@ -468,15 +504,16 @@ mod tests {
     /// del `--diff fixtures/diff` que corría 0 casos: verde midiendo menos de
     /// lo que dice.
     ///
-    /// La única asimetría permitida es `"Merge"`, el alias viejo de Paris, que
-    /// el eje `state_test` no necesita porque sus fixtures no lo usan.
+    /// Las asimetrías permitidas son dos: `"Merge"`, el alias viejo de Paris, que
+    /// el eje `state_test` no necesita porque sus fixtures no lo usan, y
+    /// [`BLOCKS_ONLY`].
     #[test]
     fn both_axes_measure_the_same_set_of_forks() {
         const ALIAS_DE_PARIS: &str = "Merge";
         let bloques: BTreeSet<&str> = IN_SCOPE
             .iter()
             .copied()
-            .filter(|f| *f != ALIAS_DE_PARIS)
+            .filter(|f| *f != ALIAS_DE_PARIS && !BLOCKS_ONLY.contains(f))
             .collect();
         let estados: BTreeSet<&str> = crate::eest::IN_SCOPE.iter().copied().collect();
         assert_eq!(

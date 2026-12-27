@@ -7,8 +7,7 @@ este archivo (los campos `hash`/`logs` van en cero a proposito; ver
 cmd/conformance/fixtures/diff/README.md).
 
 Los vectores de ADD/MUL/PAIRING son los MISMOS que trae
-revm-precompile-34.0.0/src/bn254.rs::tests -- ver el de 014
-it.1.
+revm-precompile-34.0.0/src/bn254.rs::tests.
 
     FIXTURE_DIR=cmd/conformance/fixtures/diff/bn254 python3 scripts/gen-bn254-fixtures.py
 """

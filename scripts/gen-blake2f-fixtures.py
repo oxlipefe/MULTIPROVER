@@ -9,8 +9,8 @@ cmd/conformance/fixtures/diff/README.md).
 A diferencia de 012-014, revm-precompile no trae un vector de test con
 expected conocido reusable (blake2.rs::tests::perfblake2 es un benchmark
 sin aserciones). El vector "abc" que usa este script se generó y verificó
-independientemente contra hashlib.blake2b de Python -- ver el
-de 015 it.1 (el h0 resultante coincide, de hecho, con el que ya usa el
+independientemente contra hashlib.blake2b de Python
+(el h0 resultante coincide, de hecho, con el que ya usa el
 benchmark de revm).
 
     FIXTURE_DIR=cmd/conformance/fixtures/diff/blake2f python3 scripts/gen-blake2f-fixtures.py
@@ -267,8 +267,8 @@ def blake2f_input(rounds, h, m, t0, t1, f):
 
 
 # Vector "abc" -- inicializacion estandar de BLAKE2b-512 para un mensaje de
-# un solo bloque, verificado contra hashlib.blake2b en el de
-# 015 it.1 (el h0 coincide con el que ya usa revm-precompile en su propio
+# un solo bloque, verificado contra hashlib.blake2b
+# (el h0 coincide con el que ya usa revm-precompile en su propio
 # benchmark).
 H0_ABC = IV[:]
 H0_ABC[0] ^= 0x01010040

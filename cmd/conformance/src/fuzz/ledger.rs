@@ -283,8 +283,7 @@ mod tests {
 
     /// **La reproducibilidad de un hallazgo es un contrato del libro, no una
     /// costumbre.** Sin el commit del motor y la versión de revm, la línea
-    /// describe un experimento que nadie puede volver a montar. Es la
-    /// mutación M7 del §5.
+    /// describe un experimento que nadie puede volver a montar.
     #[test]
     fn a_ledger_line_carries_everything_a_finding_needs_to_be_reproduced() {
         let meta = RunMetadata::new(0x1234, 0, 64, "mutación de EEST", "v5.4.0");
@@ -307,7 +306,7 @@ mod tests {
         assert_eq!(line["revm_version"], REVM_PINNED_VERSION);
     }
 
-    /// **M3.** La línea del libro trae todo lo que hace falta para reproducir
+    /// La línea del libro trae todo lo que hace falta para reproducir
     /// en la laptop, y **sacar cualquiera de esos campos la rompe**. Un test
     /// que solo mirara el camino feliz se conformaría con la peor
     /// implementación posible: una que devuelve un spec con ceros.

@@ -210,7 +210,7 @@ fn the_log_survives_the_clone_the_engine_makes_when_it_opens_a_block() {
 }
 
 /// Y lo grabado alcanza para volver a producir el MISMO bloque sin el estado
-/// completo: es el DoD de la fase, en chico y por el camino de bloque.
+/// completo, por el camino de bloque.
 #[test]
 fn a_block_replays_from_the_log_alone_and_produces_the_same_changes() {
     let recorder = RecordingState::new(Box::new(base()));

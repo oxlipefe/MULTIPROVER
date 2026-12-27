@@ -1,13 +1,12 @@
 //! `repo-b-interpreter` — la máquina de pila (stack/memory/gas/opcodes).
 //!
-//! **Fase 1 (EN CURSO).** Stack acotado a 1024, memory con costo cuadrático,
-//! contador de gas mapeado tight a la spec (fork target: Prague), dispatch por
+//! Stack acotado a 1024, memory con costo cuadrático,
+//! contador de gas mapeado tight a la spec, dispatch por
 //! `match` y la trichotomy Success/Revert/Halt. La aritmética U256 modela la
 //! semántica de wrapping de la EVM **explícita**.
 //!
-//! Decisiones de diseño y KNOWN-UNVERIFIED:.
 //! Depende SOLO de `repo-b-common` (regla maestra de dependencias); la
-//! trichotomy local se mapea al seam `Vm` en `repo-b-evm` (Fase 2).
+//! trichotomy local se mapea al seam `Vm` en `repo-b-evm`.
 #![no_std]
 #![forbid(unsafe_code)]
 

@@ -237,8 +237,7 @@ pub struct WitnessRun {
     /// Campo aparte de `codec` **y con dientes propios**: el round-trip del
     /// codec es deuda tolerada —se clusteriza y no suma a `failing`—, y bajo esa
     /// clave una divergencia de sender saldría en el reporte sin poner el eje en
-    /// rojo. Un chequeo sin dientes es exactamente lo que este repo viene
-    /// cazando desde 2.9c-5.
+    /// rojo.
     pub sender: Result<(), String>,
     /// **El input del guest, encodeado**: los mismos bytes que entran al zkVM.
     ///
@@ -675,8 +674,8 @@ fn changes_of(
 /// ¿El post-state root recomputado SOLO desde el witness es el mismo que el
 /// que el harness computa desde el estado completo?
 ///
-/// Es la mitad del DoD de la fase que hasta acá contestaba el harness con datos
-/// que el guest no tiene.
+/// El harness lo computa con datos que el guest no tiene; acá se contesta sin
+/// ellos.
 fn post_root_matches(
     test: &StateTest,
     case: &PostCase,

@@ -1,15 +1,14 @@
 //! Comparador de trazas EIP-3155. Genérico
-//! sobre la fuente: hoy se testea con trazas doradas escritas a mano; en 004
-//! un lado será el `StepRecord` de `repo-b-interpreter` (feature `tracer`) y
-//! el otro el inspector EIP-3155 de revm, ambos normalizados a este mismo
-//! struct antes de compararse.
+//! sobre la fuente: los tests usan trazas doradas escritas a mano; en el
+//! diferencial un lado es el `StepRecord` de `repo-b-interpreter` (feature
+//! `tracer`) y el otro el inspector EIP-3155 de revm, ambos normalizados a este
+//! mismo struct antes de compararse.
 //!
 //! El contrato: encontrar el PRIMER paso divergente y poder formatearlo —
 //! nunca solo "el root difiere".
 //!
-//! Sin consumidor real todavía: el bridge que llama a esto desde `main` con
-//! el lado revm es 004 (Prohibido de 003: "enchufar revm acá"). Hasta
-//! entonces solo lo ejercitan los tests de este módulo.
+//! Sin la feature `diff-revm` no hay lado revm y solo lo ejercitan los tests de
+//! este módulo: de ahí el `allow(dead_code)`.
 #![allow(dead_code)]
 
 use repo_b_common::primitives::U256;

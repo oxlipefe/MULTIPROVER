@@ -931,7 +931,7 @@ mod tests {
         }
     }
 
-    /// **§ del cruce que corre aunque un backend falle.** Un backend que no
+    /// **El cruce corre aunque un backend falle.** Un backend que no
     /// coincide con su propio oráculo no impide que el otro se reporte ni que
     /// el cruce se haga: los errores se acumulan y el exit code agrega.
     #[test]

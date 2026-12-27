@@ -78,7 +78,7 @@ pub struct RawEnv {
     /// que un caso fuera de scope NO mate el parseo del archivo entero: un
     /// mismo `.json` de EEST trae casos de muchos forks, y antes un
     /// caso Berlin tiraba abajo los casos Cancun/Prague vecinos (6 622 casos
-    /// invisibles, it.2). El scope lo filtra el fork, y
+    /// invisibles). El scope lo filtra el fork, y
     /// `require_post_merge_env` falla ruidosamente si un caso EN scope llega
     /// sin estos campos — no hay default silencioso donde importa.
     pub base_fee: Option<u64>,
@@ -453,8 +453,8 @@ pub(crate) fn parse_authorization(value: &Value) -> Result<Authorization, String
     // EEST llama `signer` al authority YA RECUPERADO; los fixtures propios de
     // `fixtures/diff/` lo llaman `authority`. Mismo dato, dos nombres — se
     // aceptan los dos. **No hace falta recuperación ECDSA acá**: el fixture ya
-    // trae la dirección, igual que trae `sender` para la tx (el KNOWN
-    // sigue igual: la recuperación vive fuera del EVM).
+    // trae la dirección, igual que trae `sender` para la tx (la recuperación
+    // vive fuera del EVM).
     //
     // Campo AUSENTE = firma inválida (EEST omite `signer` cuando no hay nada
     // que recuperar, p.ej. `r=0`). Es exactamente la semántica de
@@ -472,8 +472,8 @@ pub(crate) fn parse_authorization(value: &Value) -> Result<Authorization, String
     // en `alloy_eip7702::SignedAuthorization::recover_authority` el bound de
     // `s` vive DENTRO de la recuperación, y `into_recovered` mapea el fallo a
     // `RecoveredAuthority::Invalid` — que es exactamente nuestro
-    // `authority: None`. La recuperación ECDSA vive fuera del EVM (seam fijado
-    // en 2.7c, ECDSA real diferida a Fase 5) y este harness es quien la
+    // `authority: None`. La recuperación ECDSA vive fuera del EVM y este harness
+    // es quien la
     // representa, así que la regla es suya. Meter `r`/`s` en `Authorization`
     // habría metido una regla de recuperación dentro del motor.
     if let Some(raw_s) = value.get("s")

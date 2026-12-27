@@ -1,8 +1,8 @@
 //! El reporte de la campaña a stderr.
 //!
 //! Vive aparte del lazo por una razón de tamaño y una de fondo. La de tamaño:
-//! `campaign.rs` ya pasaba el máximo de 800 líneas de las reglas de estilo y
-//! este slice le agrega el clustering, así que lo que se podía sacar se sacó.
+//! `campaign.rs` ya pasaba el máximo de 800 líneas de las reglas de estilo antes
+//! del clustering, así que lo que se podía sacar se sacó.
 //! La de fondo: **el reporte es el producto del triage**, no un `eprintln!` de
 //! cortesía — el titular de una campaña es una razón señal/ruido, y esa cuenta
 //! merece su propio lugar donde mirarla.
@@ -16,9 +16,7 @@
 //!    regla a la que pertenece. Lo que cambia es el exit code, no su
 //!    existencia.
 //! 3. **Las sub-firmas de un cluster se imprimen.** Es la única forma de ver
-//!    una fusión: si un cluster junta dos bugs, el desglose es donde se nota
-//!    (la lección de M4 de 029, que quedó muda hasta que se le dio
-//!    granularidad propia).
+//!    una fusión: si un cluster junta dos bugs, el desglose es donde se nota.
 
 use crate::fuzz::campaign::CampaignConfig;
 use crate::fuzz::coverage::implemented_opcodes;
@@ -27,7 +25,7 @@ use crate::fuzz::finding::{CampaignReport, Finding};
 /// **Cobertura por tema**: qué territorio de consenso tocó la campaña.
 ///
 /// Va pegada a la cobertura de opcodes y no la reemplaza: aquélla mide
-/// profundidad de ejecución (la métrica que 2.9d-2 midió que discrimina entre
+/// profundidad de ejecución (la métrica que discrimina entre
 /// un generador bueno y uno malo), ésta mide **dónde podía pegar el caso**. Un
 /// generador puede ejecutar los 149 opcodes con toda profundidad sin haber
 /// tocado jamás una access list, una blob tx ni una delegación — y eso es
@@ -216,7 +214,7 @@ fn rate(cases: u64, seconds: f64) -> f64 {
     cases as f64 / seconds
 }
 
-/// **El titular del slice**: divergencias crudas → clusters → clusters nuevos.
+/// **El titular**: divergencias crudas → clusters → clusters nuevos.
 ///
 /// Los tres números en una línea porque la lectura es la razón entre ellos: un
 /// triage que no deduplica los deja iguales, y uno que fusiona colapsa el
@@ -262,8 +260,8 @@ fn print_finding(finding: &Finding) {
 /// Las líneas de un cluster, como función pura.
 ///
 /// Pura para poder **exigir con un test** que una divergencia conocida se
-/// muestre y se cuente en vez de desaparecer. Es la regla del §3.2 —
-/// *clasificar, nunca excusar*— y el costo de romperla está medido en este
+/// muestre y se cuente en vez de desaparecer. La regla es
+/// *clasificar, nunca excusar*, y el costo de romperla está medido en este
 /// repo: excusar en vez de clasificar dejó pasar 2 545 casos con la razón
 /// equivocada.
 pub fn finding_lines(finding: &Finding) -> Vec<String> {

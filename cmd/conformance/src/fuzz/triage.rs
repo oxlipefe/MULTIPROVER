@@ -101,12 +101,12 @@ pub fn signature(differences: &[String]) -> String {
 /// El orden de prioridad de las categorías: de la historia MÁS específica que
 /// una divergencia puede contar a la menos.
 ///
-/// **No es estético y la posición de `gas_used` es la decisión del slice.** El
+/// **No es estético, y la posición de `gas_used` es la que decide.** El
 /// gas es la sombra de casi todo lo que el motor hace mal: un bug de costo, uno
 /// de semántica que cambia una rama, uno que haltea antes — los tres mueven el
 /// gas. Si `status` ganara, un solo bug de gas se partiría en dos clusters (los
-/// casos que se quedan sin gas y los que no), y eso es exactamente lo que M2
-/// prohíbe. Con `gas_used` arriba, el **qué** queda grueso a propósito y el que
+/// casos que se quedan sin gas y los que no), que es fragmentar una sola
+/// causa. Con `gas_used` arriba, el **qué** queda grueso a propósito y el que
 /// discrimina es el **dónde** — que es el diseño: dos bugs distintos casi nunca
 /// comparten sitio, y el mismo bug casi siempre lo comparte.
 ///
@@ -136,8 +136,8 @@ const KIND_PRIORITY: &[&str] = &[
 ///
 /// El conjunto completo sigue existiendo (`signature`) y se reporta como
 /// sub-firma; lo que no puede es ser la clave, porque el mismo bug produce
-/// conjuntos distintos según cuánto arrastre cada caso. Medido sobre la
-/// campaña de 033: una sola causa (EIP-7610) generó **12** conjuntos distintos.
+/// conjuntos distintos según cuánto arrastre cada caso. Medido sobre una
+/// campaña: una sola causa (EIP-7610) generó **12** conjuntos distintos.
 pub fn primary_kind(differences: &[String]) -> &'static str {
     let kinds: Vec<&'static str> = differences.iter().map(|m| difference_kind(m)).collect();
     if kinds.is_empty() {
@@ -169,8 +169,8 @@ const MAX_VERDICT_SITE: usize = 120;
 /// blob no descontado perturbó. La misma causa salía en tres sitios distintos
 /// (`fuera-de-traza`, `op:SSTORE`, `op:POP`): fragmentación pura.
 ///
-/// El motivo entra con los **valores borrados**: la forma sí, el valor no —
-/// que es exactamente lo que M4 del §5 prohíbe meter. Sin el motivo, todo
+/// El motivo entra con los **valores borrados**: la forma sí, el valor no (con el
+/// valor, un solo bug se partiría en un cluster por caso). Sin el motivo, todo
 /// rechazo caería en un solo balde y un rechazo INDEBIDO de una tx válida
 /// —la dirección peligrosa— quedaría escondido detrás de una divergencia
 /// deliberada.
@@ -211,7 +211,7 @@ fn reason_of(message: &str) -> &str {
 /// Borra los VALORES y deja la FORMA: cada corrida de dígitos (y cada literal
 /// hexadecimal) se colapsa a `#`.
 ///
-/// Es la línea exacta que M4 del §5 dibuja: `gas_used: nuestro 1 vs revm 2` y
+/// La línea exacta: `gas_used: nuestro 1 vs revm 2` y
 /// `gas_used: nuestro 9 vs revm 8` tienen que ser el mismo sitio, o un solo bug
 /// se parte en tantos clusters como valores distintos produzca.
 fn erase_values(text: &str) -> String {
@@ -246,7 +246,7 @@ fn erase_values(text: &str) -> String {
 
 /// La clave de cluster: **qué** (grueso) + **dónde** (fino).
 ///
-/// Las dos mitades son load-bearing y el §5 lo prueba por separado: sin el
+/// Las dos mitades son load-bearing y se prueban por separado: sin el
 /// sitio, tres bugs distintos caen en el mismo balde (fusión); con el valor
 /// crudo de la diferencia adentro, un solo bug se parte en cientos
 /// (fragmentación).
@@ -472,8 +472,7 @@ mod tests {
 
     /// **La prioridad de `gas_used` sobre `status` es una decisión medida, no
     /// un gusto.** Un bug de gas hace que unos casos se queden sin gas y otros
-    /// no; si `status` ganara, ese solo bug se partiría en dos clusters, que es
-    /// lo que M2 del §5 prohíbe.
+    /// no; si `status` ganara, ese solo bug se partiría en dos clusters.
     #[test]
     fn gas_beats_status_so_one_gas_bug_is_one_cluster() {
         let with_oog = vec![
@@ -490,7 +489,7 @@ mod tests {
     }
 
     /// La clave lleva **las dos** mitades, y un cambio en cualquiera la mueve.
-    /// Es la forma de M3 y M4 del §5 puesta como test: sin el sitio, dos bugs
+    /// Sin el sitio, dos bugs
     /// distintos comparten clave; sin la categoría, dos bugs en el mismo opcode
     /// también.
     #[test]
@@ -505,7 +504,7 @@ mod tests {
 
     /// **La forma sí, el valor no.** Dos rechazos por la misma regla con
     /// números distintos son el mismo sitio; con el número adentro, un solo bug
-    /// daría un cluster por caso (M4 medido: 197 divergencias → 187 clusters).
+    /// daría un cluster por caso (medido: 197 divergencias → 187 clusters).
     #[test]
     fn the_verdict_site_keeps_the_shape_and_drops_the_value() {
         let first = vec![format!(

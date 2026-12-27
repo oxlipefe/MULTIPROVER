@@ -1,4 +1,4 @@
-//! El eje `blockchain_test` del gate de Fase 2.
+//! El eje `blockchain_test` del gate de conformance.
 //!
 //! Un `blockchain_test` no es un `state_test` con más campos: trae genesis, una
 //! cadena de bloques con su header completo, withdrawals y txs con firma. La

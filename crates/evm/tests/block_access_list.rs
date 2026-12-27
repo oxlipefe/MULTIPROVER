@@ -616,6 +616,38 @@ fn an_authority_is_listed_once_its_signature_was_recovered() {
     assert_eq!(entry(&list, COLD), None);
 }
 
+#[test]
+fn an_authority_that_changes_code_in_two_txs_lists_both_in_order() {
+    let authority = Address::new([1; 20]);
+    let state = base_state()
+        .with_contract(CONTRACT, &[0x00], 0)
+        .with_eoa(authority, 1, 0);
+    let delegate = |tx_nonce, nonce, address| Transaction {
+        nonce: tx_nonce,
+        ..authorizing(
+            &[Authorization {
+                chain_id: U256::from(1),
+                address,
+                nonce,
+                authority: Some(authority),
+            }],
+            5_000_000,
+        )
+    };
+    let list = Block {
+        txs: vec![delegate(0, 0, COLD), delegate(1, 1, FRESH)],
+        ..Block::default()
+    }
+    .run(&state);
+    assert_eq!(
+        expect_entry(&list, authority).code_changes,
+        [(1, COLD), (2, FRESH)].map(|(index, address)| CodeChange {
+            index,
+            new_code: delegation_designator(address),
+        })
+    );
+}
+
 // ------------------------------------------- withdrawals y system calls
 
 #[test]

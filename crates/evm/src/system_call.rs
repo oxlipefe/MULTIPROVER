@@ -106,19 +106,17 @@ pub(crate) fn execute_system_call(
     to: Address,
     data: Bytes,
 ) -> Result<TxOutcome, VmError> {
-    let mut journal = Journal::new(state)
-        .with_frame_context(
-            host_env(env)?,
-            HostTxEnv {
-                // `ORIGIN` dentro de un system call ES `SYSTEM_ADDRESS`: el
-                // mensaje no tiene otro originante. `GASPRICE` es 0 (no se
-                // cobra gas) y no hay blob hashes que exponer.
-                origin: SYSTEM_ADDRESS,
-                gas_price: 0,
-                blob_hashes: Vec::new(),
-            },
-        )
-        .with_spec(env.spec);
+    let mut journal = Journal::new(state, env.spec).with_frame_context(
+        host_env(env)?,
+        HostTxEnv {
+            // `ORIGIN` dentro de un system call ES `SYSTEM_ADDRESS`: el
+            // mensaje no tiene otro originante. `GASPRICE` es 0 (no se
+            // cobra gas) y no hay blob hashes que exponer.
+            origin: SYSTEM_ADDRESS,
+            gas_price: 0,
+            blob_hashes: Vec::new(),
+        },
+    );
     let result = run_system_call(&mut journal, env, to, data);
     journal.state_error_wins(result)
 }

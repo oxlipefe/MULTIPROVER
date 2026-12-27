@@ -34,7 +34,7 @@ fn val(v: u64) -> U256 {
 fn original_is_the_pre_tx_value_and_current_follows_writes() {
     // Arrange: el slot vale 3 al empezar la tx.
     let state = MemState::new().with_slot(CONTRACT, SLOT, 3);
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     // Act: dos escrituras dentro de la MISMA tx.
     let first = journal.sstore(CONTRACT, key(SLOT), val(5));
@@ -52,7 +52,7 @@ fn original_is_the_pre_tx_value_and_current_follows_writes() {
 #[test]
 fn sload_reads_through_the_state_and_then_the_overlay() {
     let state = MemState::new().with_slot(CONTRACT, SLOT, 42);
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     assert_eq!(journal.sload(CONTRACT, key(SLOT)).data, val(42));
     journal.sstore(CONTRACT, key(SLOT), val(1));
@@ -64,7 +64,7 @@ fn sload_reads_through_the_state_and_then_the_overlay() {
 #[test]
 fn storage_changes_only_lists_slots_that_really_changed() {
     let state = MemState::new().with_slot(CONTRACT, SLOT, 3);
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     // Se toca y se vuelve al valor original ⇒ NO es un cambio de estado.
     journal.sstore(CONTRACT, key(SLOT), val(5));
@@ -87,7 +87,7 @@ fn storage_changes_only_lists_slots_that_really_changed() {
 #[test]
 fn first_slot_access_is_cold_and_the_second_is_warm() {
     let state = MemState::new();
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     assert!(journal.sload(CONTRACT, key(SLOT)).is_cold);
     assert!(!journal.sload(CONTRACT, key(SLOT)).is_cold);
@@ -98,7 +98,7 @@ fn first_slot_access_is_cold_and_the_second_is_warm() {
 #[test]
 fn sstore_also_warms_the_slot_eip2929() {
     let state = MemState::new();
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     assert!(journal.sstore(CONTRACT, key(SLOT), val(1)).is_cold);
     assert!(!journal.sstore(CONTRACT, key(SLOT), val(2)).is_cold);
@@ -108,7 +108,7 @@ fn sstore_also_warms_the_slot_eip2929() {
 #[test]
 fn tx_prewarming_marks_sender_to_and_coinbase_eip2929_eip3651() {
     let state = MemState::new();
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
     journal.prewarm_tx(
         SENDER,
         Some(CONTRACT),
@@ -126,7 +126,7 @@ fn tx_prewarming_marks_sender_to_and_coinbase_eip2929_eip3651() {
 #[test]
 fn coinbase_is_cold_before_eip3651() {
     let state = MemState::new();
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
     journal.prewarm_tx(
         SENDER,
         Some(CONTRACT),
@@ -141,7 +141,7 @@ fn coinbase_is_cold_before_eip3651() {
 #[test]
 fn tx_prewarming_warms_the_access_list_addresses_and_storage_keys_eip2930() {
     let state = MemState::new();
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
     let access_list: AccessList = vec![AccessListItem {
         address: EXTERNAL,
         storage_keys: vec![B256::new(key(SLOT).to_be_bytes())],
@@ -160,7 +160,7 @@ fn tx_prewarming_warms_the_access_list_addresses_and_storage_keys_eip2930() {
 #[test]
 fn revert_to_checkpoint_restores_storage_refund_and_logs() {
     let state = MemState::new().with_slot(CONTRACT, SLOT, 3);
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
     journal.sstore(CONTRACT, key(SLOT), val(5));
     journal.refund(1000);
 
@@ -189,7 +189,7 @@ fn revert_marks_slots_warmed_after_the_checkpoint_as_cold_again() {
     // mergean al padre si el hijo tiene éxito). Sin sub-calls esto no
     // es observable todavía, pero la semántica se fija ACÁ y con test.
     let state = MemState::new();
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
     journal.sload(CONTRACT, key(SLOT)); // warm antes del checkpoint
 
     let checkpoint = journal.checkpoint();
@@ -204,7 +204,7 @@ fn revert_marks_slots_warmed_after_the_checkpoint_as_cold_again() {
 #[test]
 fn commit_keeps_everything_written_after_the_checkpoint() {
     let state = MemState::new();
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     let checkpoint = journal.checkpoint();
     journal.sstore(CONTRACT, key(SLOT), val(7));
@@ -218,7 +218,7 @@ fn commit_keeps_everything_written_after_the_checkpoint() {
 #[test]
 fn nested_checkpoints_revert_independently() {
     let state = MemState::new();
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     let outer = journal.checkpoint();
     journal.sstore(CONTRACT, key(SLOT), val(1));
@@ -237,7 +237,7 @@ fn nested_checkpoints_revert_independently() {
 #[test]
 fn refund_accumulates_signed_deltas_eip3529() {
     let state = MemState::new();
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     journal.refund(4800);
     journal.refund(-4800);
@@ -248,7 +248,7 @@ fn refund_accumulates_signed_deltas_eip3529() {
 #[test]
 fn refund_counter_can_go_negative_and_saturates_at_zero_when_settled() {
     let state = MemState::new();
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     journal.refund(-4800);
     assert_eq!(journal.refund_total(), -4800);
@@ -260,7 +260,7 @@ fn refund_counter_can_go_negative_and_saturates_at_zero_when_settled() {
 #[test]
 fn settled_refund_is_capped_at_a_fifth_of_the_gas_used_eip3529() {
     let state = MemState::new();
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
     journal.refund(19900);
 
     // gas_used = 50_000 ⇒ tope = 10_000 < 19_900.
@@ -274,7 +274,7 @@ fn settled_refund_is_capped_at_a_fifth_of_the_gas_used_eip3529() {
 #[test]
 fn transient_storage_roundtrips_and_is_isolated_from_persistent_storage() {
     let state = MemState::new().with_slot(CONTRACT, SLOT, 3);
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     assert_eq!(journal.tload(CONTRACT, key(SLOT)), U256::ZERO);
     journal.tstore(CONTRACT, key(SLOT), val(99));
@@ -287,7 +287,7 @@ fn transient_storage_roundtrips_and_is_isolated_from_persistent_storage() {
 #[test]
 fn transient_storage_reverts_with_the_checkpoint() {
     let state = MemState::new();
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
     journal.tstore(CONTRACT, key(SLOT), val(1));
 
     let checkpoint = journal.checkpoint();
@@ -300,12 +300,12 @@ fn transient_storage_reverts_with_the_checkpoint() {
 #[test]
 fn transient_storage_starts_empty_in_every_journal_a_journal_is_one_tx() {
     let state = MemState::new();
-    let mut first = Journal::new(&state);
+    let mut first = Journal::new(&state, Spec::Osaka);
     first.tstore(CONTRACT, key(SLOT), val(5));
 
     // EIP-1153: el transient storage se descarta al terminar la tx. El
     // journal VIVE una tx, así que la limpieza es por construcción.
-    let mut second = Journal::new(&state);
+    let mut second = Journal::new(&state, Spec::Osaka);
     assert_eq!(second.tload(CONTRACT, key(SLOT)), U256::ZERO);
 }
 
@@ -316,7 +316,7 @@ fn a_state_error_is_captured_and_never_silently_turned_into_zero() {
     // `Host` no puede devolver Result (el intérprete no maneja errores de IO):
     // el journal registra el error y el caller lo convierte en `VmError`.
     let state = MemState::new().failing_on(CONTRACT);
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     let _ = journal.sload(CONTRACT, key(SLOT));
     assert!(journal.take_error().is_some());
@@ -329,7 +329,7 @@ fn a_state_error_is_captured_and_never_silently_turned_into_zero() {
 #[test]
 fn load_account_reads_through_the_state_for_an_untouched_address() {
     let state = MemState::new().with_eoa(EXTERNAL, 500, 3);
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     let load = journal.load_account(EXTERNAL);
 
@@ -341,7 +341,7 @@ fn load_account_reads_through_the_state_for_an_untouched_address() {
 #[test]
 fn load_account_is_cold_then_warm_on_repeated_access() {
     let state = MemState::new();
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     assert!(journal.load_account(EXTERNAL).is_cold);
     assert!(!journal.load_account(EXTERNAL).is_cold);
@@ -352,7 +352,7 @@ fn load_account_warms_the_address_accessed_set() {
     // El accessed-set de cuentas (BALANCE/EXTCODE*) es el MISMO que usa el
     // pre-warming de tx (`is_address_warm`), distinto del de `(addr, slot)`.
     let state = MemState::new();
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     journal.load_account(EXTERNAL);
 
@@ -365,7 +365,7 @@ fn load_account_sees_the_live_balance_not_the_frozen_state() {
     // manda sobre el balance "congelado" del `State`: de los balances es
     // dueño el propio journal.
     let state = MemState::new().with_eoa(SENDER, 1000, 0);
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     assert_eq!(journal.debit(SENDER, val(958)), Ok(()));
 
@@ -375,7 +375,7 @@ fn load_account_sees_the_live_balance_not_the_frozen_state() {
 #[test]
 fn load_account_of_a_nonexistent_address_is_zero_and_empty() {
     let state = MemState::new();
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     let load = journal.load_account(EXTERNAL);
 
@@ -387,7 +387,7 @@ fn load_account_of_a_nonexistent_address_is_zero_and_empty() {
 #[test]
 fn load_account_of_a_touched_but_empty_eip161_account_is_empty() {
     let state = MemState::new().with_eoa(EXTERNAL, 0, 0);
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     assert!(journal.load_account(EXTERNAL).data.is_empty);
 }
@@ -395,7 +395,7 @@ fn load_account_of_a_touched_but_empty_eip161_account_is_empty() {
 #[test]
 fn load_account_with_nonzero_nonce_is_not_empty_despite_zero_balance() {
     let state = MemState::new().with_eoa(EXTERNAL, 0, 1);
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     assert!(!journal.load_account(EXTERNAL).data.is_empty);
 }
@@ -403,7 +403,7 @@ fn load_account_with_nonzero_nonce_is_not_empty_despite_zero_balance() {
 #[test]
 fn load_account_of_a_contract_is_not_empty_and_carries_its_code_hash() {
     let state = MemState::new().with_contract(EXTERNAL, &[0x00], 0);
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     let load = journal.load_account(EXTERNAL);
 
@@ -415,7 +415,7 @@ fn load_account_of_a_contract_is_not_empty_and_carries_its_code_hash() {
 fn code_by_address_reads_the_bytecode_of_the_account() {
     let code = [0x60, 0x00, 0x60, 0x00];
     let state = MemState::new().with_contract(EXTERNAL, &code, 0);
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     let load = journal.code_by_address(EXTERNAL);
 
@@ -426,7 +426,7 @@ fn code_by_address_reads_the_bytecode_of_the_account() {
 #[test]
 fn code_by_address_of_an_eoa_is_empty_bytes() {
     let state = MemState::new().with_eoa(EXTERNAL, 1, 0);
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     assert_eq!(journal.code_by_address(EXTERNAL).data, Bytes::new());
 }
@@ -434,7 +434,7 @@ fn code_by_address_of_an_eoa_is_empty_bytes() {
 #[test]
 fn code_by_address_shares_the_address_warm_set_with_load_account() {
     let state = MemState::new();
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     journal.code_by_address(EXTERNAL);
 
@@ -444,7 +444,7 @@ fn code_by_address_shares_the_address_warm_set_with_load_account() {
 #[test]
 fn logs_are_appended_in_order() {
     let state = MemState::new();
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
     journal.push_log(Log {
         address: CONTRACT,
         topics: Vec::new(),
@@ -468,7 +468,7 @@ fn logs_are_appended_in_order() {
 #[test]
 fn set_delegation_writes_the_designator_and_bumps_the_nonce() {
     let state = MemState::new().with_eoa(EXTERNAL, 100, 3);
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     assert!(journal.set_delegation(EXTERNAL, CONTRACT).is_ok());
 
@@ -485,7 +485,7 @@ fn set_delegation_writes_the_designator_and_bumps_the_nonce() {
 #[test]
 fn delegating_to_the_zero_address_clears_the_code() {
     let state = MemState::new().with_eoa(EXTERNAL, 100, 0);
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     assert!(journal.set_delegation(EXTERNAL, CONTRACT).is_ok());
     assert!(journal.set_delegation(EXTERNAL, Address::ZERO).is_ok());
@@ -502,7 +502,7 @@ fn delegating_to_the_zero_address_clears_the_code() {
 fn code_to_execute_resolves_exactly_one_hop() {
     let hop = Address::new([0xF2; 20]);
     let state = MemState::new().with_contract(CONTRACT, &[0x60, 0x01], 0);
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
     journal.set_code(
         hop,
         repo_b_common::authorization::delegation_designator(CONTRACT),
@@ -535,7 +535,7 @@ fn the_authorization_refund_needs_the_account_to_exist_or_be_non_empty() {
     let state = MemState::new()
         .with_eoa(EXTERNAL, 100, 0)
         .with_eoa(ghost, 0, 0);
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     assert!(
         journal.authorization_refunds(EXTERNAL),
@@ -560,7 +560,7 @@ fn destroyed_in(spec: Spec, created_in_tx: bool) -> bool {
     let state = MemState::new()
         .with_contract(CONTRACT, &[0x00], 1_000)
         .with_slot(CONTRACT, SLOT, 42);
-    let mut journal = Journal::new(&state).with_spec(spec);
+    let mut journal = Journal::new(&state, spec);
     if created_in_tx {
         journal.mark_created(CONTRACT);
     }
@@ -608,7 +608,7 @@ fn a_contract_created_in_this_tx_is_destroyed_in_every_spec() {
 #[test]
 fn selfdestructing_to_itself_burns_the_balance_before_cancun() {
     let state = MemState::new().with_contract(CONTRACT, &[0x00], 1_000);
-    let mut journal = Journal::new(&state).with_spec(Spec::Shanghai);
+    let mut journal = Journal::new(&state, Spec::Shanghai);
 
     journal.selfdestruct(CONTRACT, CONTRACT);
 
@@ -629,7 +629,7 @@ const GHOST: Address = Address::new([0x77; 20]);
 #[test]
 fn a_virgin_address_does_not_collide() {
     let state = MemState::new();
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     assert!(!journal.is_create_collision(GHOST));
 }
@@ -637,7 +637,7 @@ fn a_virgin_address_does_not_collide() {
 #[test]
 fn a_nonzero_nonce_collides() {
     let state = MemState::new().with_eoa(GHOST, 0, 1);
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     assert!(journal.is_create_collision(GHOST));
 }
@@ -645,7 +645,7 @@ fn a_nonzero_nonce_collides() {
 #[test]
 fn non_empty_code_collides() {
     let state = MemState::new().with_contract(GHOST, &[0x00], 0);
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     assert!(journal.is_create_collision(GHOST));
 }
@@ -654,7 +654,7 @@ fn non_empty_code_collides() {
 #[test]
 fn balance_alone_does_not_collide() {
     let state = MemState::new().with_eoa(GHOST, 1_000, 0);
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     assert!(!journal.is_create_collision(GHOST));
 }
@@ -663,7 +663,7 @@ fn balance_alone_does_not_collide() {
 #[test]
 fn non_empty_storage_collides_with_zero_nonce_and_no_code() {
     let state = MemState::new().with_slot(GHOST, SLOT, 3);
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
 
     assert!(journal.is_create_collision(GHOST));
 }
@@ -673,7 +673,7 @@ fn non_empty_storage_collides_with_zero_nonce_and_no_code() {
 #[test]
 fn a_slot_written_in_this_tx_collides_even_with_an_empty_state_root() {
     let state = MemState::new();
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
     journal.sstore(GHOST, key(SLOT), val(3));
 
     assert!(journal.is_create_collision(GHOST));
@@ -685,7 +685,7 @@ fn a_slot_written_in_this_tx_collides_even_with_an_empty_state_root() {
 #[test]
 fn an_account_destroyed_in_this_tx_does_not_collide_by_storage() {
     let state = MemState::new().with_slot(GHOST, SLOT, 3);
-    let mut journal = Journal::new(&state).with_spec(Spec::Shanghai);
+    let mut journal = Journal::new(&state, Spec::Shanghai);
     journal.selfdestruct(GHOST, EXTERNAL);
 
     assert!(!journal.is_create_collision(GHOST));
@@ -699,7 +699,7 @@ fn state_changes_refuses_while_a_read_error_is_pending() {
     let state = MemState::new()
         .with_contract(CONTRACT, &[0x00], 0)
         .with_unknown_code(CONTRACT);
-    let mut journal = Journal::new(&state);
+    let mut journal = Journal::new(&state, Spec::Osaka);
     assert!(journal.code_of(CONTRACT).is_empty());
     assert!(
         journal.state_changes().is_err(),

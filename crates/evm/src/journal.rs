@@ -147,14 +147,9 @@ pub struct Journal<'a> {
     /// refund/transient de este módulo nunca los leen.
     host_env: HostBlockEnv,
     host_tx: HostTxEnv,
-    /// Fork en el que corre esta tx. `None` = journal **sin activar**: los
-    /// tests que solo ejercitan storage/refund/transient nunca lo necesitan.
-    ///
-    /// Es `Option` y no un `Spec` con default a propósito. Un default plausible
-    /// (`Prague`) haría que un journal mal construido conteste la regla de
-    /// consenso EQUIVOCADA en silencio, que es justo lo que este repo no
-    /// acepta: la ausencia se declara y `selfdestruct` falla ruidoso.
-    spec: Option<Spec>,
+    /// Fork en el que corre esta tx. Lo exige el constructor: con uno por omisión, un
+    /// journal mal construido contestaría la regla de otro fork en silencio.
+    spec: Spec,
     /// EIP-7928: las cuentas que la ejecución leyó, en el orden que sea. **No es
     /// journaled**: un revert deshace lo escrito, no el hecho de haber leído. Se
     /// llena desde Amsterdam; antes nadie la pide.
@@ -184,7 +179,7 @@ pub struct Journal<'a> {
 }
 
 impl<'a> Journal<'a> {
-    pub fn new(state: &'a dyn State) -> Self {
+    pub fn new(state: &'a dyn State, spec: Spec) -> Self {
         Self {
             state,
             storage: BTreeMap::new(),
@@ -197,7 +192,7 @@ impl<'a> Journal<'a> {
             error: None,
             host_env: HostBlockEnv::default(),
             host_tx: HostTxEnv::default(),
-            spec: None,
+            spec,
             accessed: BTreeSet::new(),
             balances: BTreeMap::new(),
             nonces: BTreeMap::new(),
@@ -217,19 +212,8 @@ impl<'a> Journal<'a> {
         self
     }
 
-    /// Fija el fork. Separado de `with_frame_context` porque `Spec` es un tipo
-    /// de `evm` y aquel builder recibe la proyección hacia el intérprete: meter
-    /// `Spec` ahí sería cruzar el seam, y eso es 2.9b-3b, no este slice.
-    #[must_use]
-    pub fn with_spec(mut self, spec: Spec) -> Self {
-        self.spec = Some(spec);
-        self
-    }
-
-    /// Un journal sin fork no está en Amsterdam.
     fn is_amsterdam(&self) -> bool {
-        self.spec
-            .is_some_and(|spec| spec.is_enabled(Spec::Amsterdam))
+        self.spec.is_enabled(Spec::Amsterdam)
     }
 
     /// Pre-warming de la tx (EIP-2929 §tx + EIP-3651 + EIP-2930). Se corre
@@ -715,18 +699,13 @@ impl<'a> Journal<'a> {
     /// Los slots salen del overlay de storage: tocar uno —leerlo o escribirlo— lo
     /// mete ahí, y un revert le restaura el valor sin sacarlo.
     pub(crate) fn accesses(&self) -> Accesses {
-        if !self.records_accesses() {
+        if !self.is_amsterdam() {
             return Accesses::default();
         }
         Accesses {
             accounts: self.accessed.clone(),
             slots: self.storage.keys().copied().collect(),
         }
-    }
-
-    fn records_accesses(&self) -> bool {
-        self.spec
-            .is_some_and(|spec| spec.is_enabled(Spec::Amsterdam))
     }
 
     /// Consume el primer error del `State` ocurrido durante la ejecución.
@@ -825,7 +804,7 @@ impl<'a> Journal<'a> {
     /// Los overlays se llenan desde acá, así que **la primera lectura de cada
     /// cuenta pasa por este punto**: es donde EIP-7928 la da por tocada.
     fn account_info(&mut self, addr: Address) -> (U256, u64, B256) {
-        if self.records_accesses() {
+        if self.is_amsterdam() {
             self.accessed.insert(addr);
         }
         match self.state_account_info(addr) {
@@ -1138,19 +1117,7 @@ impl Host for Journal<'_> {
         // cuenta entera se haya creado en esta tx o no. Literal del oráculo
         // (`revm::journal::inner::selfdestruct`):
         //     if acc.is_created_locally() || !is_cancun_enabled { ... }
-        //
-        // Fail-closed sobre un journal sin fork: NO se destruye y se registra
-        // el error, que aborta la tx. Adivinar el fork acá sería elegir entre
-        // dos reglas de consenso a ciegas.
-        let destroys = match self.spec {
-            Some(spec) => self.is_created_in_tx(addr) || !spec.is_enabled(Spec::Cancun),
-            None => {
-                self.record_error(StateError::Database(alloc::string::String::from(
-                    "SELFDESTRUCT sin `Spec` fijado en el Journal (falta `with_spec`)",
-                )));
-                false
-            }
-        };
+        let destroys = self.is_created_in_tx(addr) || !self.spec.is_enabled(Spec::Cancun);
         if destroys {
             if addr == beneficiary && !self.is_amsterdam() && self.debit(addr, balance).is_err() {
                 self.record_error(StateError::Database(alloc::string::String::from(

@@ -279,9 +279,8 @@ fn open_journal<'a>(request: &TxRequest<'a>) -> Result<Journal<'a>, VmError> {
         // no-4844 por el invariante de construcción de `Transaction`.
         blob_hashes: tx.blob_versioned_hashes.clone(),
     };
-    Ok(Journal::new(request.state)
-        .with_frame_context(host_env(request.env)?, host_tx)
-        .with_spec(request.env.spec))
+    Ok(Journal::new(request.state, request.env.spec)
+        .with_frame_context(host_env(request.env)?, host_tx))
 }
 
 /// El estado pre-ejecución de la tx: journal pre-warmeado, gas prepagado,
@@ -807,8 +806,7 @@ fn settle_fees(
 }
 
 /// `interpreter::Halt` → `HaltReason` del seam. Mapping **TOTAL** (sin `_`):
-/// un `Halt` nuevo sin caso acá no compila. Obligación registrada en la ficha
-/// 01 y en §Consequences.
+/// un `Halt` nuevo sin caso acá no compila.
 pub(crate) fn halt_reason(reason: Halt) -> HaltReason {
     match reason {
         Halt::OutOfGas => HaltReason::OutOfGas,

@@ -686,7 +686,7 @@ mod tests {
     #[test]
     fn the_call_depth_limit_allows_1024_and_rejects_1025() {
         let state = BalancesOnly::default();
-        let mut journal = Journal::new(&state);
+        let mut journal = Journal::new(&state, TEST_SPEC);
         let call = inputs(CallKind::Call, 0);
 
         assert!(opened(&mut journal, CALL_DEPTH_LIMIT - 1, &call));
@@ -697,7 +697,7 @@ mod tests {
     #[test]
     fn a_call_without_funds_does_not_open_the_frame_and_leaves_no_trace() {
         let state = BalancesOnly(BTreeMap::from([(CALLER, U256::from(10u64))]));
-        let mut journal = Journal::new(&state);
+        let mut journal = Journal::new(&state, TEST_SPEC);
 
         assert!(!opened(&mut journal, 1, &inputs(CallKind::Call, 1_000)));
 
@@ -711,7 +711,7 @@ mod tests {
     #[test]
     fn a_call_with_funds_moves_the_balance_into_the_new_frame() {
         let state = BalancesOnly(BTreeMap::from([(CALLER, U256::from(1_000u64))]));
-        let mut journal = Journal::new(&state);
+        let mut journal = Journal::new(&state, TEST_SPEC);
 
         assert!(opened(&mut journal, 1, &inputs(CallKind::Call, 100)));
 
@@ -722,7 +722,7 @@ mod tests {
     #[test]
     fn delegatecall_never_moves_balance_even_with_an_apparent_value() {
         let state = BalancesOnly(BTreeMap::from([(CALLER, U256::from(1_000u64))]));
-        let mut journal = Journal::new(&state);
+        let mut journal = Journal::new(&state, TEST_SPEC);
 
         assert!(opened(
             &mut journal,
@@ -750,7 +750,7 @@ mod tests {
     #[test]
     fn a_call_just_past_the_reserved_range_is_a_plain_empty_account_not_a_precompile() {
         let state = BalancesOnly::default();
-        let mut journal = Journal::new(&state);
+        let mut journal = Journal::new(&state, TEST_SPEC);
         let mut call = inputs(CallKind::Call, 0);
         call.code_address = outside_reserved_precompile_range();
 
@@ -768,7 +768,7 @@ mod tests {
         // IDENTITY (`0x04`, ya implementada) en vez de una dirección
         // "reservada sin implementar" que ya no existe.
         let state = BalancesOnly::default();
-        let mut journal = Journal::new(&state);
+        let mut journal = Journal::new(&state, TEST_SPEC);
         let mut call = inputs(CallKind::Call, 0);
         call.code_address = identity_precompile();
 
@@ -795,7 +795,7 @@ mod tests {
     #[test]
     fn a_call_to_an_implemented_precompile_resolves_instead_of_opening_a_frame() {
         let state = BalancesOnly::default();
-        let mut journal = Journal::new(&state);
+        let mut journal = Journal::new(&state, TEST_SPEC);
         let mut call = inputs(CallKind::Call, 0);
         call.code_address = identity_precompile();
         call.input = Bytes::copy_from_slice(&[0xAB, 0xCD]);
@@ -813,7 +813,7 @@ mod tests {
     fn a_call_with_value_to_a_precompile_moves_the_balance_before_resolving() {
         // El value SIGUE transfiriéndose aunque no haya bytecode que corra.
         let state = BalancesOnly(BTreeMap::from([(CALLER, U256::from(1_000u64))]));
-        let mut journal = Journal::new(&state);
+        let mut journal = Journal::new(&state, TEST_SPEC);
         let mut call = inputs(CallKind::Call, 100);
         call.code_address = identity_precompile();
 
@@ -831,7 +831,7 @@ mod tests {
         // normal de sub-frame — el value transferido tiene que revertir, no
         // quedar a medio camino.
         let state = BalancesOnly(BTreeMap::from([(CALLER, U256::from(1_000u64))]));
-        let mut journal = Journal::new(&state);
+        let mut journal = Journal::new(&state, TEST_SPEC);
         let mut call = inputs(CallKind::Call, 100);
         call.code_address = identity_precompile();
         call.gas_limit = 1; // IDENTITY con input vacío cuesta 15, no alcanza.
@@ -876,7 +876,7 @@ mod tests {
     #[test]
     fn the_call_depth_limit_applies_to_create_as_well() {
         let state = BalancesOnly::default();
-        let mut journal = Journal::new(&state);
+        let mut journal = Journal::new(&state, TEST_SPEC);
         let create = create_inputs(0);
 
         assert!(create_opened(&mut journal, CALL_DEPTH_LIMIT - 1, &create));
@@ -884,12 +884,30 @@ mod tests {
         assert!(!create_opened(&mut journal, CALL_DEPTH_LIMIT + 1, &create));
     }
 
+    /// EIP-7928: ni mira la dirección que hubiera creado. Con un nivel menos, sí.
+    #[test]
+    fn a_create_beyond_the_depth_limit_does_not_access_its_target() {
+        let state = BalancesOnly::default();
+        let target = derive_address(CALLER, CreateKind::Create, &Bytes::new(), 0);
+        for (depth, reads) in [(CALL_DEPTH_LIMIT, true), (CALL_DEPTH_LIMIT + 1, false)] {
+            let mut journal = Journal::new(&state, Spec::Amsterdam);
+            let opening =
+                open_create_frame(&mut journal, depth, &create_inputs(0), Spec::Amsterdam);
+            assert!(opening.is_ok());
+            assert_eq!(
+                journal.accesses().accounts.contains(&target),
+                reads,
+                "{depth}"
+            );
+        }
+    }
+
     /// Un CREATE demasiado profundo NO bumpea el nonce del creador: el chequeo
     /// de profundidad va ANTES del bump (revm `make_create_frame`).
     #[test]
     fn a_create_beyond_the_depth_limit_does_not_bump_the_creator_nonce() {
         let state = BalancesOnly::default();
-        let mut journal = Journal::new(&state);
+        let mut journal = Journal::new(&state, TEST_SPEC);
 
         assert!(!create_opened(
             &mut journal,
@@ -905,7 +923,7 @@ mod tests {
     #[test]
     fn a_create_without_funds_does_not_bump_the_creator_nonce() {
         let state = BalancesOnly(BTreeMap::from([(CALLER, U256::from(10u64))]));
-        let mut journal = Journal::new(&state);
+        let mut journal = Journal::new(&state, TEST_SPEC);
 
         assert!(!create_opened(&mut journal, 1, &create_inputs(1_000)));
 
@@ -918,7 +936,7 @@ mod tests {
     #[test]
     fn a_colliding_create_keeps_the_creator_nonce_bumped() {
         let state = BalancesOnly::default();
-        let mut journal = Journal::new(&state);
+        let mut journal = Journal::new(&state, TEST_SPEC);
         // La dirección derivada ya tiene nonce != 0 ⇒ colisión.
         let occupied = CALLER.create(0);
         journal.set_nonce(occupied, 1);

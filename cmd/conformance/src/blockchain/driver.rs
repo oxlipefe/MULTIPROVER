@@ -646,8 +646,7 @@ fn names_block_access_list(exception: &str) -> bool {
 /// Un bloque que el fixture publica SOLO como `rlp` crudo.
 ///
 /// EEST omite el `rlp_decoded` exactamente cuando el bloque **no decodifica**
-/// (el caso medido: una tx tipo 3 con `to = None`, que no es RLP-representable,
-/// ver §4.3). Un bloque que no decodifica es inválido, y por eso esto es un
+/// (el caso medido: una tx tipo 3 con `to = None`, que no es RLP-representable). Un bloque que no decodifica es inválido, y por eso esto es un
 /// rechazo de protocolo y no un "no lo entendimos". La recíproca se conserva:
 /// sin `expectException` sigue siendo una falla de parseo, porque **un bloque
 /// válido siempre trae su `blockHeader`**.

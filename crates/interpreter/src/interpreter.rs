@@ -27,7 +27,7 @@ use crate::host::{AccountLoad, Host, SStoreResult, SelfDestructResult};
 use crate::memory::Memory;
 use crate::opcode;
 use crate::result::{Halt, InterpreterOutcome};
-use crate::stack::{Stack, decode_pair, decode_single};
+use crate::stack::Stack;
 
 /// `BLOCKHASH` (EIP-2935 aparte): ancestros válidos = `[number-256, number-1]`.
 const BLOCKHASH_WINDOW: u64 = 256;
@@ -498,19 +498,19 @@ impl Interpreter {
             // --- EIP-8024: un byte inmediato, que se decodifica después de cobrar ---
             opcode::DUPN => {
                 self.gas.consume(cost::VERYLOW)?;
-                let n = decode_single(self.read_immediate_byte())?;
+                let n = Stack::decode_single(self.read_immediate_byte())?;
                 self.stack.dup(n)?;
                 Ok(Control::Advance(2))
             }
             opcode::SWAPN => {
                 self.gas.consume(cost::VERYLOW)?;
-                let n = decode_single(self.read_immediate_byte())?;
+                let n = Stack::decode_single(self.read_immediate_byte())?;
                 self.stack.swap(n)?;
                 Ok(Control::Advance(2))
             }
             opcode::EXCHANGE => {
                 self.gas.consume(cost::VERYLOW)?;
-                let (n, m) = decode_pair(self.read_immediate_byte())?;
+                let (n, m) = Stack::decode_pair(self.read_immediate_byte())?;
                 self.stack.exchange(n, m)?;
                 Ok(Control::Advance(2))
             }

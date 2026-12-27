@@ -273,9 +273,9 @@ pub(super) fn guest_rejects_header(
 /// aparezca una clase) es un cambio que se firma en un commit explícito. Sin
 /// esto, "el guest vio todo lo que el eje registró" pasaría con 0 de 0.
 ///
-/// Los forks terminados comparten un pin; cada fork en construcción tiene el
-/// suyo en `under_construction`, para que un número de uno no compense el de
-/// otro.
+/// Cada red terminada tiene su pin en `by_network` y cada fork en construcción el
+/// suyo en `under_construction`, para que un número de uno no compense el de otro.
+/// Los totales de los terminados se pinean además aparte.
 fn baseline_path() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("witness-blocks-baseline.json")
 }
@@ -398,6 +398,40 @@ impl Judgement {
             &self.pin_of(|fork| !is_under_construction(fork)),
             diffs,
         );
+        self.check_networks(baseline, diffs)
+    }
+
+    /// El juicio de cada red terminada contra su propio pin. Se recorren las
+    /// pineadas y las medidas: una que esté de un solo lado es una diferencia.
+    fn check_networks(
+        &self,
+        baseline: &serde_json::Value,
+        diffs: &mut Vec<String>,
+    ) -> Result<(), String> {
+        let pinned = baseline
+            .get("by_network")
+            .and_then(serde_json::Value::as_object)
+            .ok_or("el baseline no trae `by_network`")?;
+        let measured = self
+            .seen
+            .keys()
+            .map(|(network, _, _)| network)
+            .chain(self.header.keys())
+            .filter(|network| !is_under_construction(network));
+        for network in pinned.keys().chain(measured).collect::<BTreeSet<_>>() {
+            if is_under_construction(network) {
+                diffs.push(format!(
+                    "`by_network.{network}`: {network} está en construcción, su pin va en \
+                     `under_construction`"
+                ));
+                continue;
+            }
+            let pin = match pinned.get(network) {
+                Some(value) => read_pin(value).map_err(|e| format!("{network}: {e}"))?,
+                None => Pin::default(),
+            };
+            ratchet_diff(network, &pin, &self.pin_of(|f| f == network), diffs);
+        }
         Ok(())
     }
 
@@ -769,10 +803,24 @@ mod tests {
         }
     }
 
+    #[track_caller]
+    fn rejects(result: &Result<(), String>, needles: &[&str]) {
+        let Err(e) = result else {
+            panic!("tiene que romper el eje");
+        };
+        for needle in needles {
+            assert!(e.contains(needle), "falta `{needle}` en: {e}");
+        }
+    }
+
     fn pinned() -> serde_json::Value {
         serde_json::json!({
             "guest_mid_execution": {"requests ⇒ atribuido": 2},
             "guest_header_rejected": 5,
+            "by_network": {"Osaka": {
+                "guest_mid_execution": {"requests ⇒ atribuido": 2},
+                "guest_header_rejected": 5,
+            }},
             "under_construction": {FUTURE: {
                 "guest_mid_execution": {"requests ⇒ atribuido": 4},
                 "guest_header_rejected": 6,
@@ -830,6 +878,61 @@ mod tests {
         assert!(e.contains("Osaka") && e.contains("Prague"), "{e}");
     }
 
+    /// **La compensación**: los totales no cambian, y una red perdió un rechazo que
+    /// otra ganó. Vale para los de header y para cada clase de los de ejecución.
+    #[test]
+    fn two_finished_networks_do_not_compensate_each_other() {
+        let mut by_header = judgement(2, 4);
+        by_header.header.insert("Osaka".to_owned(), 4);
+        by_header.header.insert("Prague".to_owned(), 1);
+        rejects(
+            &by_header.check(&pinned()),
+            &[
+                "Osaka: rechazos por header o cuerpo: baseline 5, medido 4",
+                "Prague: rechazos por header o cuerpo: baseline 0, medido 1",
+            ],
+        );
+
+        let mut by_class = judgement(1, 4);
+        by_class
+            .seen
+            .insert(("Prague".to_owned(), REQUESTS, GuestVerdict::Attributed), 1);
+        by_class.registered.insert("Prague".to_owned(), 1);
+        rejects(
+            &by_class.check(&pinned()),
+            &[
+                "Osaka: `requests ⇒ atribuido`: baseline 2, medido 1",
+                "Prague: `requests ⇒ atribuido`: baseline 0, medido 1",
+            ],
+        );
+    }
+
+    /// Una red pineada que ya no se mide rompe: su pin no se saltea por no tener
+    /// contraparte.
+    #[test]
+    fn a_pinned_network_that_is_not_measured_is_a_difference() {
+        let mut extra = pinned();
+        extra["by_network"]["Prague"] = serde_json::json!({
+            "guest_mid_execution": {},
+            "guest_header_rejected": 3,
+        });
+        rejects(
+            &judgement(2, 4).check(&extra),
+            &["Prague: rechazos por header o cuerpo: baseline 3, medido 0"],
+        );
+    }
+
+    /// Un fork en construcción se pinea en un solo lugar.
+    #[test]
+    fn a_fork_under_construction_is_not_pinned_by_network() {
+        let mut twice = pinned();
+        twice["by_network"][FUTURE] = twice["under_construction"][FUTURE].clone();
+        rejects(
+            &judgement(2, 4).check(&twice),
+            &[&format!("`by_network.{FUTURE}`")],
+        );
+    }
+
     /// Un campo ausente no es un cero, y un fork terminado no tiene pin propio.
     #[test]
     fn a_missing_field_or_a_finished_fork_with_its_own_pin_is_an_error() {
@@ -837,6 +940,7 @@ mod tests {
         for field in [
             "guest_mid_execution",
             "guest_header_rejected",
+            "by_network",
             "under_construction",
         ] {
             let mut without = pinned();
@@ -856,9 +960,40 @@ mod tests {
             }
             assert!(good.check(&without).is_err(), "futuro.{field}");
         }
+        for field in ["guest_mid_execution", "guest_header_rejected"] {
+            let mut without = pinned();
+            if let Some(object) = without["by_network"]["Osaka"].as_object_mut() {
+                object.remove(field);
+            }
+            assert!(good.check(&without).is_err(), "Osaka.{field}");
+        }
         let mut exempt = pinned();
         exempt["under_construction"]["Osaka"] = serde_json::json!({});
         assert!(good.check(&exempt).is_err());
+    }
+
+    /// Los totales commiteados son la suma de las redes: los dos pines hablan de la
+    /// misma corrida.
+    #[test]
+    fn the_committed_totals_are_the_sum_of_the_networks() {
+        let read = |value: &serde_json::Value| match read_pin(value) {
+            Ok(pin) => pin,
+            Err(e) => panic!("{e}"),
+        };
+        let value = match crate::ratchet::read_baseline(&baseline_path()) {
+            Ok(value) => value,
+            Err(e) => panic!("{e}"),
+        };
+        let mut sum = Pin::default();
+        for (_, network) in value["by_network"].as_object().into_iter().flatten() {
+            let pin = read(network);
+            sum.header += pin.header;
+            for (key, count) in &pin.mid_execution {
+                crate::ratchet::bump(&mut sum.mid_execution, key, *count);
+            }
+        }
+        assert!(sum.header > 0 && !sum.mid_execution.is_empty());
+        assert_eq!(sum, read(&value));
     }
 
     /// El baseline commiteado parsea y no pinea un solo veredicto que no sea
@@ -869,7 +1004,9 @@ mod tests {
             Ok(value) => value,
             Err(e) => panic!("{e}"),
         };
+        let networks = value["by_network"].as_object().into_iter().flatten();
         let mut pins = vec![read_pin(&value)];
+        pins.extend(networks.map(|(_, pin)| read_pin(pin)));
         for fork in UNDER_CONSTRUCTION {
             pins.push(read_pin(&value["under_construction"][fork]));
         }
@@ -878,7 +1015,6 @@ mod tests {
                 Ok(pin) => pin,
                 Err(e) => panic!("{e}"),
             };
-            assert!(!pin.mid_execution.is_empty());
             for (key, count) in &pin.mid_execution {
                 assert!(key.ends_with("⇒ atribuido"), "{key}");
                 assert!(*count > 0, "{key}");

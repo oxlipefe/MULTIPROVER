@@ -275,7 +275,20 @@ pub fn spec_for_fork(fork: &str) -> Option<Spec> {
 
 /// Parsea todos los state tests de un archivo JSON.
 pub fn parse_file(raw: &str) -> Result<Vec<StateTest>, String> {
-    let root: Value = serde_json::from_str(raw).map_err(|e| format!("JSON inválido: {e}"))?;
+    parse_root(&parse_json(raw)?)
+}
+
+/// # Errors
+/// El texto no es JSON.
+pub fn parse_json(raw: &str) -> Result<Value, String> {
+    serde_json::from_str(raw).map_err(|e| format!("JSON inválido: {e}"))
+}
+
+/// Los tests de un fixture ya leído como JSON.
+///
+/// # Errors
+/// Algún test no tiene la forma del formato.
+pub fn parse_root(root: &Value) -> Result<Vec<StateTest>, String> {
     let map = root.as_object().ok_or("el fixture no es un objeto JSON")?;
     let mut tests = Vec::new();
     for (name, body) in map {

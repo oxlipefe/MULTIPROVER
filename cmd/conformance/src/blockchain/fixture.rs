@@ -160,9 +160,11 @@ pub struct FixtureAuthorization {
     pub s: U256,
 }
 
-/// Parsea todos los `blockchain_test` de un archivo.
-pub fn parse_file(raw: &str) -> Result<Vec<BlockchainTest>, String> {
-    let root: Value = serde_json::from_str(raw).map_err(|e| format!("JSON inválido: {e}"))?;
+/// Los `blockchain_test` de un fixture ya leído como JSON.
+///
+/// # Errors
+/// Algún test no tiene la forma del formato.
+pub fn parse_root(root: &Value) -> Result<Vec<BlockchainTest>, String> {
     let map = root.as_object().ok_or("el fixture no es un objeto JSON")?;
     let mut tests = Vec::new();
     for (name, body) in map {

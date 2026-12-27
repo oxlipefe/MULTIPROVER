@@ -82,8 +82,8 @@ pub struct Cluster {
 pub struct Report {
     pub passing: u32,
     pub failing: u32,
-    /// Casos fuera del scope, por red. Se listan en el reporte: una red nueva del
-    /// release tiene que verse, no perderse en un total.
+    /// Casos fuera del scope, por red. Se pinean: una red nueva del release obliga a
+    /// decidir si se mide.
     pub out_of_scope: ForkCounts,
     pub files_seen: u32,
     pub files_unparsed: u32,
@@ -211,8 +211,11 @@ pub fn run_with(witness: bool) -> Result<Report, String> {
                 continue;
             }
         };
-        report.revision.file(&label, &raw);
-        let tests = match fixture::parse_file(&raw) {
+        let parsed = crate::fixture::parse_json(&raw).and_then(|root| {
+            report.revision.file(&label, &root);
+            fixture::parse_root(&root)
+        });
+        let tests = match parsed {
             Ok(tests) => tests,
             Err(e) => {
                 report.files_unparsed = report.files_unparsed.saturating_add(1);
@@ -395,6 +398,10 @@ fn baseline_path() -> PathBuf {
 /// El baseline no se puede leer, le falta un campo, o algún conteo difiere.
 pub fn check_ratchet(report: &Report) -> Result<(), String> {
     report.revision.check()?;
+    check_against(report, &ratchet::read_baseline(&baseline_path())?)
+}
+
+fn check_against(report: &Report, baseline: &serde_json::Value) -> Result<(), String> {
     let (passing, failing) = crate::eest::split_tally(&report.per_fork, report.files_unparsed);
     let gap = |field, observed| Measure {
         field,
@@ -414,10 +421,11 @@ pub fn check_ratchet(report: &Report) -> Result<(), String> {
             &report.accepted_invalid_access_list,
         ),
         gap("bal_unverified_by_fork", &report.bal_unverified),
+        crate::eest::out_of_scope(&report.out_of_scope),
     ];
     eprintln!();
     ratchet::print_known(&measures);
-    ratchet::check(&ratchet::read_baseline(&baseline_path())?, &measures)?;
+    ratchet::check(baseline, &measures)?;
     eprintln!("[baseline] cada fork coincide con su pin.");
     Ok(())
 }
@@ -445,6 +453,26 @@ mod tests {
 
     use super::*;
     use crate::fixture::spec_for_fork;
+
+    /// El eje compara lo que quedó fuera del scope y el origen de los fixtures.
+    #[test]
+    fn the_axis_judges_the_networks_out_of_scope_and_the_source_of_the_fixtures() {
+        let baseline = match ratchet::read_baseline(&baseline_path()) {
+            Ok(value) => value,
+            Err(e) => panic!("{e}"),
+        };
+        crate::eest::tests::assert_out_of_scope_is_judged(|out_of_scope| {
+            let report = Report {
+                out_of_scope,
+                ..Report::default()
+            };
+            check_against(&report, &baseline)
+        });
+        let Err(e) = check_ratchet(&Report::default()) else {
+            panic!("un reporte sin origen tiene que romper");
+        };
+        assert!(e.starts_with("los fixtures salieron de {}"), "{e}");
+    }
 
     /// Los forks de mainnet que solo cambian el schedule de blobs: el release no
     /// trae ningún `state_test` de ellos.

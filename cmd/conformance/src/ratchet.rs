@@ -53,6 +53,9 @@ pub enum Kind {
     /// Lo que no se pudo medir, con su razón escrita en el baseline. Un fork
     /// terminado puede tenerlo; que crezca es deuda sin firmar.
     Debt,
+    /// Casos de redes que el eje no mide. No hay dirección mejor: que cambien dice
+    /// que cambió el release o el scope, y las dos cosas se firman.
+    OutOfScope,
 }
 
 /// Un conteo por fork, con el campo del baseline que lo pinea.
@@ -133,9 +136,13 @@ fn compare(measure: &Measure<'_>, pinned: &ForkCounts, diffs: &mut Vec<String>) 
         let worse = match measure.kind {
             Kind::Passing => got < pin,
             Kind::Gap | Kind::Debt => got > pin,
+            Kind::OutOfScope => false,
         };
         let verdict = if worse {
             "REGRESIÓN"
+        } else if measure.kind == Kind::OutOfScope {
+            "cambió lo que no se mide: decidí si entra al scope y mové el baseline en un commit \
+             explícito"
         } else {
             "mejora sin firmar: mové el baseline en un commit explícito"
         };
@@ -270,6 +277,40 @@ mod tests {
         assert_eq!(measured(2), Ok(()));
         rejects(measured(3), &["REGRESIÓN", "Osaka"]);
         rejects(measured(1), &["mejora sin firmar", "Osaka"]);
+    }
+
+    /// Lo que queda fuera del scope se pinea por red en los dos sentidos: una red
+    /// nueva, una que desaparece y un conteo que cambia rompen, y no por regresión.
+    #[test]
+    fn every_change_out_of_scope_asks_for_a_signature() {
+        let pinned = serde_json::json!({"fuera": {"London": 2, "Berlin": 1}});
+        let measured = |entries: &[(&str, u64)]| {
+            check(
+                &pinned,
+                &[Measure {
+                    field: "fuera",
+                    kind: Kind::OutOfScope,
+                    observed: &counts(entries),
+                }],
+            )
+        };
+        assert_eq!(measured(&[("London", 2), ("Berlin", 1)]), Ok(()));
+        for (entries, difference) in [
+            (
+                &[("London", 2), ("Berlin", 1), ("Nueva", 4)][..],
+                "Nueva: `fuera` medido 4, baseline 0 (cambió lo que no se mide",
+            ),
+            (
+                &[("London", 2)],
+                "Berlin: `fuera` medido 0, baseline 1 (cambió lo que no se mide",
+            ),
+            (
+                &[("London", 3), ("Berlin", 0)],
+                "London: `fuera` medido 3, baseline 2 (cambió lo que no se mide",
+            ),
+        ] {
+            rejects(measured(entries), &[difference]);
+        }
     }
 
     /// Un campo que falta no se lee como cero ni como exención: sin él, el

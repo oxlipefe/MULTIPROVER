@@ -1,5 +1,106 @@
 {
-  "_comment": "Trinquete del juicio del guest en `--witness-blocks`: cuántos bloques que el driver rechaza juzgó el guest, por clase de rechazo y veredicto, y cuántos por su header o su cuerpo. Pineado EXACTO en los dos sentidos: bajar un atribuido es una regresión y subirlo (o que aparezca una clase o un veredicto) es un cambio que se firma moviendo este archivo en un commit explícito. Solo se pinean veredictos atribuidos: cualquier otro falla su caso. Corpus entero de `tests@v21.0.3`, scope Paris..Amsterdam + BPO1 y BPO2 puras + siete transiciones (83 181 casos; 16 `undecodable_block` sin header publicado no los ve el guest). Con Amsterdam terminado sus conteos entran al total. De los 5 913 rechazos por header o cuerpo, 176 son `excessBlobGas` de las redes BPO1 y BPO2 puras (88 cada una) y 4 son campos fuera de fork en la transición BPO2ToAmsterdamAtTime15k (slot number y BAL hash, de más o de menos).",
+  "_comment": "Trinquete del juicio del guest en `--witness-blocks`: cuántos bloques que el driver rechaza juzgó el guest, por clase de rechazo y veredicto, y cuántos por su header o su cuerpo. Pineado EXACTO en los dos sentidos: bajar un atribuido es una regresión y subirlo (o que aparezca una clase o un veredicto) es un cambio que se firma moviendo este archivo en un commit explícito. Solo se pinean veredictos atribuidos: cualquier otro falla su caso. Corpus entero de `tests@v21.0.3`, scope Paris..Amsterdam + BPO1 y BPO2 puras + siete transiciones (83 181 casos; 16 `undecodable_block` sin header publicado no los ve el guest). Con Amsterdam terminado sus conteos entran al total. De los 5 913 rechazos por header o cuerpo, 176 son `excessBlobGas` de las redes BPO1 y BPO2 puras (88 cada una) y 4 son campos fuera de fork en la transición BPO2ToAmsterdamAtTime15k (slot number y BAL hash, de más o de menos). `by_network` pinea lo mismo red por red, así que un rechazo que una red pierde no lo tapa otra que gana uno.",
+  "by_network": {
+    "Amsterdam": {
+      "guest_header_rejected": 4257,
+      "guest_mid_execution": {
+        "block_access_list_size ⇒ atribuido": 6,
+        "deposit_layout ⇒ atribuido": 23,
+        "envelope ⇒ atribuido": 1,
+        "execute_error ⇒ atribuido": 1222,
+        "requests ⇒ atribuido": 49,
+        "signature ⇒ atribuido": 31,
+        "system_call ⇒ atribuido": 16
+      }
+    },
+    "BPO1": {
+      "guest_header_rejected": 88,
+      "guest_mid_execution": {}
+    },
+    "BPO1ToBPO2AtTime15k": {
+      "guest_header_rejected": 1,
+      "guest_mid_execution": {}
+    },
+    "BPO2": {
+      "guest_header_rejected": 88,
+      "guest_mid_execution": {}
+    },
+    "BPO2ToAmsterdamAtTime15k": {
+      "guest_header_rejected": 4,
+      "guest_mid_execution": {
+        "block_access_list_size ⇒ atribuido": 1,
+        "execute_error ⇒ atribuido": 30,
+        "system_contract_empty ⇒ atribuido": 4
+      }
+    },
+    "Cancun": {
+      "guest_header_rejected": 209,
+      "guest_mid_execution": {
+        "envelope ⇒ atribuido": 1,
+        "execute_error ⇒ atribuido": 617,
+        "signature ⇒ atribuido": 26
+      }
+    },
+    "CancunToPragueAtTime15k": {
+      "guest_header_rejected": 1,
+      "guest_mid_execution": {
+        "execute_error ⇒ atribuido": 2,
+        "system_contract_empty ⇒ atribuido": 4
+      }
+    },
+    "Osaka": {
+      "guest_header_rejected": 616,
+      "guest_mid_execution": {
+        "deposit_layout ⇒ atribuido": 23,
+        "envelope ⇒ atribuido": 1,
+        "execute_error ⇒ atribuido": 969,
+        "requests ⇒ atribuido": 43,
+        "signature ⇒ atribuido": 31,
+        "system_call ⇒ atribuido": 6
+      }
+    },
+    "OsakaToBPO1AtTime15k": {
+      "guest_header_rejected": 1,
+      "guest_mid_execution": {}
+    },
+    "Paris": {
+      "guest_header_rejected": 4,
+      "guest_mid_execution": {
+        "execute_error ⇒ atribuido": 274,
+        "signature ⇒ atribuido": 21
+      }
+    },
+    "Prague": {
+      "guest_header_rejected": 627,
+      "guest_mid_execution": {
+        "deposit_layout ⇒ atribuido": 23,
+        "envelope ⇒ atribuido": 1,
+        "execute_error ⇒ atribuido": 957,
+        "requests ⇒ atribuido": 43,
+        "signature ⇒ atribuido": 31,
+        "system_call ⇒ atribuido": 6
+      }
+    },
+    "PragueToOsakaAtTime15k": {
+      "guest_header_rejected": 4,
+      "guest_mid_execution": {
+        "execute_error ⇒ atribuido": 5
+      }
+    },
+    "Shanghai": {
+      "guest_header_rejected": 7,
+      "guest_mid_execution": {
+        "execute_error ⇒ atribuido": 285,
+        "signature ⇒ atribuido": 21
+      }
+    },
+    "ShanghaiToCancunAtTime15k": {
+      "guest_header_rejected": 6,
+      "guest_mid_execution": {
+        "execute_error ⇒ atribuido": 2
+      }
+    }
+  },
   "guest_header_rejected": 5913,
   "guest_mid_execution": {
     "block_access_list_size ⇒ atribuido": 7,

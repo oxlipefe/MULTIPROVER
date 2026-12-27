@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 use crate::fixture::{self, spec_for_fork};
 use crate::ratchet::{self, ForkCounts, Kind, Measure};
+use crate::revision::Observed;
 use crate::runner::{self, CaseOutcome, FailKind};
 
 /// Forks en scope de Repo B (post-Merge).
@@ -69,8 +70,11 @@ pub struct Cluster {
 pub struct Report {
     pub passing: u32,
     pub failing: u32,
-    /// Casos con fork fuera de scope (pre-Merge): saltados a propósito.
-    pub out_of_scope: u32,
+    /// Casos fuera del scope, por red. Se pinean: una red nueva del release obliga a
+    /// decidir si se mide.
+    pub out_of_scope: ForkCounts,
+    /// De qué revisión de la especificación salieron los fixtures.
+    pub revision: Observed,
     pub files_seen: u32,
     /// Archivos que no se pudieron leer/parsear. **No son skips**: cuentan
     /// como falla de categoría `parse`.
@@ -250,7 +254,11 @@ pub fn run() -> Result<Report, String> {
                 continue;
             }
         };
-        let tests = match fixture::parse_file(&raw) {
+        let parsed = fixture::parse_json(&raw).and_then(|root| {
+            report.revision.file(&label, &root);
+            fixture::parse_root(&root)
+        });
+        let tests = match parsed {
             Ok(tests) => tests,
             Err(e) => {
                 report.files_unparsed = report.files_unparsed.saturating_add(1);
@@ -269,7 +277,7 @@ pub fn run() -> Result<Report, String> {
                 // test bajo `tests/osaka/` puede estar parametrizado a
                 // Cancun/Prague.
                 if spec_for_fork(&case.fork).is_none() {
-                    report.out_of_scope = report.out_of_scope.saturating_add(1);
+                    ratchet::bump(&mut report.out_of_scope, &case.fork, 1);
                     continue;
                 }
                 let case_label = format!("{label}::{} [{}]", short(&test.name), case.fork);
@@ -279,7 +287,7 @@ pub fn run() -> Result<Report, String> {
                         tally(&mut report.per_fork, &case.fork, true);
                     }
                     CaseOutcome::SkippedFork(_) => {
-                        report.out_of_scope = report.out_of_scope.saturating_add(1);
+                        ratchet::bump(&mut report.out_of_scope, &case.fork, 1);
                     }
                     CaseOutcome::Fail(failure) => {
                         report.failing = report.failing.saturating_add(1);
@@ -330,9 +338,14 @@ pub fn print_report(report: &Report) {
         report.in_scope_total()
     );
     eprintln!(
-        "PASS {} | FAIL {} | fuera de scope (pre-Merge) {}",
-        report.passing, report.failing, report.out_of_scope
+        "PASS {} | FAIL {} | fuera de scope {}",
+        report.passing,
+        report.failing,
+        report.out_of_scope.values().sum::<u64>()
     );
+    for (network, count) in &report.out_of_scope {
+        eprintln!("  {count:>7}  {network}");
+    }
     print_fork_tally(&report.per_fork);
 
     if report.clusters.is_empty() {
@@ -402,6 +415,20 @@ pub(crate) fn split_tally(per_fork: &ForkTally, unparsed: u32) -> (ForkCounts, F
 /// # Errors
 /// El baseline no se puede leer, le falta un campo, o algún conteo difiere.
 pub fn check_ratchet(report: &Report) -> Result<(), String> {
+    report.revision.check_commit()?;
+    check_against(report, &ratchet::read_baseline(&baseline_path())?)
+}
+
+/// Las redes que el eje no mide, en la forma del trinquete.
+pub(crate) fn out_of_scope(observed: &ForkCounts) -> Measure<'_> {
+    Measure {
+        field: "out_of_scope_by_fork",
+        kind: Kind::OutOfScope,
+        observed,
+    }
+}
+
+fn check_against(report: &Report, baseline: &serde_json::Value) -> Result<(), String> {
     let (passing, failing) = split_tally(&report.per_fork, report.files_unparsed);
     let measures = [
         Measure {
@@ -419,10 +446,11 @@ pub fn check_ratchet(report: &Report) -> Result<(), String> {
             kind: Kind::Gap,
             observed: &report.accepted_invalid,
         },
+        out_of_scope(&report.out_of_scope),
     ];
     eprintln!();
     ratchet::print_known(&measures);
-    ratchet::check(&ratchet::read_baseline(&baseline_path())?, &measures)?;
+    ratchet::check(baseline, &measures)?;
     eprintln!("[baseline] cada fork coincide con su pin.");
     Ok(())
 }
@@ -559,6 +587,42 @@ mod pin_tests {
 }
 
 #[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// Contra su baseline commiteado, un eje que midió una red de más fuera del
+    /// scope lo dice con su nombre.
+    #[track_caller]
+    pub(crate) fn assert_out_of_scope_is_judged(judge: impl Fn(ForkCounts) -> Result<(), String>) {
+        let Err(e) = judge(ForkCounts::from([("Nueva".to_owned(), 3)])) else {
+            panic!("una red nueva tiene que romper el eje");
+        };
+        let difference = "Nueva: `out_of_scope_by_fork` medido 3, baseline 0";
+        assert!(e.contains(difference), "{e}");
+    }
+
+    /// El eje compara lo que quedó fuera del scope y el origen de los fixtures.
+    #[test]
+    fn the_axis_judges_the_networks_out_of_scope_and_the_source_of_the_fixtures() {
+        let baseline = match ratchet::read_baseline(&baseline_path()) {
+            Ok(value) => value,
+            Err(e) => panic!("{e}"),
+        };
+        assert_out_of_scope_is_judged(|out_of_scope| {
+            let report = Report {
+                out_of_scope,
+                ..Report::default()
+            };
+            check_against(&report, &baseline)
+        });
+        let Err(e) = check_ratchet(&Report::default()) else {
+            panic!("un reporte sin origen tiene que romper");
+        };
+        assert!(e.starts_with("los fixtures salieron de {}"), "{e}");
+    }
+}
+
+#[cfg(test)]
 mod dump_tests {
     use super::{FAILURE_MESSAGE_CHARS, ForkTally, failure_line, tally};
 
@@ -625,8 +689,8 @@ mod scope_tests {
     }
 
     /// La revisión de Amsterdam es la del release que corren los dos ejes. Esto fija
-    /// el tag; el commit y los EIPs los contrasta `--eest-blockchain` contra los
-    /// fixtures, que acá no están (ver [`crate::revision`]).
+    /// el tag; el commit lo contrastan los dos ejes contra los fixtures, y los EIPs
+    /// `--eest-blockchain`: acá los fixtures no están (ver [`crate::revision`]).
     #[test]
     fn the_amsterdam_revision_names_the_pinned_release() {
         let tag = repo_b_common::spec::AMSTERDAM_REVISION.tag;

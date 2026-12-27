@@ -1,9 +1,24 @@
 {
-  "_comment": "Trinquete del eje blockchain_test, por red y EXACTO en los dos sentidos: menos es regresión, más se firma moviendo este archivo en un commit explícito. Release tests@v21.0.3, 83 181 casos en scope: Paris..Amsterdam, las redes BPO1 y BPO2 puras y las siete transiciones que cruza mainnet desde el Merge. Pasan todos y ninguna red admite un pin de fallas. Todo bloque de Amsterdam aceptado tiene el `blockAccessListHash` de la lista que construyó el motor (`bal_unverified_by_fork` vacío). El fork de cada bloque sale del timestamp de su header, y el schedule de blobs de BPO1, BPO2 y Amsterdam se contrasta con el `blobSchedule` de cada fixture.",
+  "_comment": "Trinquete del eje blockchain_test, por red y EXACTO en los dos sentidos: menos es regresión, más se firma moviendo este archivo en un commit explícito. Release tests@v21.0.3, 83 181 casos en scope: Paris..Amsterdam, las redes BPO1 y BPO2 puras y las siete transiciones que cruza mainnet desde el Merge. Pasan todos y ninguna red admite un pin de fallas. Todo bloque de Amsterdam aceptado tiene el `blockAccessListHash` de la lista que construyó el motor (`bal_unverified_by_fork` vacío). El fork de cada bloque sale del timestamp de su header, y el schedule de blobs de BPO1, BPO2 y Amsterdam se contrasta con el `blobSchedule` de cada fixture. Los casos fuera del scope se pinean por red y coinciden con el índice del release.",
   "accepted_invalid_block_access_list_by_fork": {},
   "accepted_invalid_block_by_fork": {},
   "bal_unverified_by_fork": {},
   "failing_by_fork": {},
+  "out_of_scope_by_fork": {
+    "AmsterdamBPODecrease": 190,
+    "AmsterdamBPOIncrease": 190,
+    "AmsterdamToBPODecreaseAtTime15k": 24,
+    "AmsterdamToBPOIncreaseAtTime15k": 26,
+    "Berlin": 4079,
+    "Byzantium": 2717,
+    "ConstantinopleFix": 2914,
+    "Frontier": 863,
+    "Homestead": 933,
+    "Istanbul": 3074,
+    "London": 4361,
+    "SpuriousDragon": 1214,
+    "TangerineWhistle": 1135
+  },
   "passing_by_fork": {
     "Amsterdam": 26417,
     "BPO1": 190,

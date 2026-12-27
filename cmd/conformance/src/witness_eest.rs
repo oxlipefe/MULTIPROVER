@@ -529,29 +529,17 @@ pub const DEFERRED_REASON_BLOCK_HASH: &str = "BLOCKHASH en un `state_test` se si
      `state_test_only`. La regla del opcode la prueba el eje de bloques, con \
      headers reales.";
 
-/// **El piso del juez de `Mode::StateTest`**: casos que el guest juzgó contra
-/// el fixture (root igual o rechazo por la razón esperada). Medido sobre
-/// `tests@v21.0.3` con Amsterdam en scope (46 470 coinciden + 3 558 rechazos
-/// por la razón del fixture; Paris..Osaka solos daban 45 338 + 2 797). Con
-/// las fallas del guest suman todos los que ejecutan. Si baja, el eje falla — un juez que deja de juzgar casos en silencio es un gate que
-/// mide una fracción.
-pub const GUEST_JUDGED_MIN: u32 = 50_028;
-
 /// El techo de casos sin input para el guest. Ver `GuestJudgement::Unjudged`.
 /// Cero: los 80 casos sin `secretKey` del corpus (`test_bad_v_r_s`, cuya firma
 /// es inválida a propósito y no sale de ninguna clave) se juzgan con su
 /// `txbytes`.
+///
+/// Con este techo y las fallas pineadas por fork, los que el guest juzgó quedan
+/// fijos sin un piso propio: todo caso que ejecuta cae en uno de los tres grupos
+/// (ver `Report::tally`), y los que ejecutan se pinean por fork.
 pub const GUEST_UNJUDGED_MAX: u32 = 0;
 
-fn compare_guest(report: &Report) -> Result<(), String> {
-    let juzgados = report.guest_ok.saturating_add(report.guest_rejected);
-    if juzgados < GUEST_JUDGED_MIN {
-        return Err(format!(
-            "REGRESIÓN en el juez de Mode::StateTest: {juzgados} casos juzgados, el piso es 
-             {GUEST_JUDGED_MIN} (−{}).",
-            GUEST_JUDGED_MIN.saturating_sub(juzgados)
-        ));
-    }
+fn compare_guest_unjudged(report: &Report) -> Result<(), String> {
     if report.guest_unjudged > GUEST_UNJUDGED_MAX {
         return Err(format!(
             "REGRESIÓN en el juez de Mode::StateTest: {} casos sin input, el techo es 
@@ -689,7 +677,7 @@ fn check_against(report: &Report, baseline: &serde_json::Value) -> Result<(), St
     ];
     eprintln!();
     ratchet::check(baseline, &measures)?;
-    compare_guest(report)?;
+    compare_guest_unjudged(report)?;
     eprintln!("[baseline] cada fork coincide con su pin.");
     Ok(())
 }
@@ -816,27 +804,51 @@ mod tests {
         assert_eq!(r.heaviest, (900, "grande".to_owned()));
     }
 
-    /// **El juez de `Mode::StateTest` tiene piso y techo**: un caso juzgado de
-    /// menos, o uno sin input de más, rompe el eje.
+    /// Un caso sin input para el guest rompe el eje.
     #[test]
-    fn the_guest_judge_has_a_floor_and_a_ceiling() {
-        let mut r = Report {
-            guest_ok: GUEST_JUDGED_MIN.saturating_sub(10),
-            guest_rejected: 10,
-            ..Report::default()
+    fn an_unjudged_case_breaks_the_axis() {
+        let report = Report {
+            guest_unjudged: GUEST_UNJUDGED_MAX.saturating_add(1),
+            ..healthy()
         };
-        assert_eq!(compare_guest(&r), Ok(()));
-        r.guest_rejected = 9;
-        let Err(e) = compare_guest(&r) else {
-            panic!("un juzgado de menos tiene que romper el piso");
-        };
-        assert!(e.contains("(−1)"), "{e}");
-        r.guest_rejected = 10;
-        r.guest_unjudged = GUEST_UNJUDGED_MAX.saturating_add(1);
-        let Err(e) = compare_guest(&r) else {
+        let Err(e) = check_against(&report, &healthy_baseline()) else {
             panic!("uno sin input de más tiene que romper el techo");
         };
-        assert!(e.contains("sin input"), "{e}");
+        assert!(e.contains("1 casos sin input"), "{e}");
+    }
+
+    /// **Todo caso que ejecuta cae en un solo grupo del juez**: juzgado, sin input
+    /// o fallado. Es lo que deja fijos a los juzgados sin pinearlos: con los que
+    /// ejecutan, las fallas y los sin input pineados, uno que se deja de juzgar
+    /// mueve alguno de los tres.
+    #[test]
+    fn every_executed_case_is_judged_unjudged_or_failing() {
+        let verdicts = [
+            Ok(GuestJudgement::Matched),
+            Ok(GuestJudgement::Rejected),
+            Ok(GuestJudgement::Unjudged("sin firma".to_owned())),
+            Err("otro root".to_owned()),
+        ];
+        let mut r = Report::default();
+        for guest in verdicts {
+            let run = WitnessRun {
+                bytes: 10,
+                nodes: 1,
+                root: Ok(()),
+                codec: Ok(()),
+                input: None,
+                guest,
+                sender: Ok(()),
+                executed_tx: true,
+            };
+            r.record_executed(&run, "caso", "Osaka");
+        }
+        assert_eq!(
+            r.executed_by_fork,
+            ForkCounts::from([("Osaka".to_owned(), 4)])
+        );
+        assert_eq!((r.guest_ok, r.guest_rejected, r.guest_unjudged), (1, 1, 1));
+        assert_eq!(r.guest_failing_by_fork, forks(&[("Osaka", 1)]));
     }
 
     fn forks(entries: &[(&str, u32)]) -> GuestFailsByFork {
@@ -890,17 +902,13 @@ mod tests {
         assert_eq!(compare_guest_failures(&forks(&[]), &forks(&[])), Ok(()));
     }
 
-    const JUDGED: u64 = GUEST_JUDGED_MIN as u64;
-
     /// Un reporte que cierra con [`healthy_baseline`].
     fn healthy() -> Report {
-        let executed =
-            || ForkCounts::from([("Osaka".to_owned(), JUDGED - 10), ("Prague".to_owned(), 11)]);
+        let executed = || ForkCounts::from([("Osaka".to_owned(), 40), ("Prague".to_owned(), 11)]);
         Report {
             executed_by_fork: executed(),
             root_ok_by_fork: executed(),
             deferred_by_fork: ForkCounts::from([("Osaka".to_owned(), 2)]),
-            guest_ok: GUEST_JUDGED_MIN,
             guest_failing_by_fork: forks(&[(FUTURE, 1)]),
             ..Report::default()
         }
@@ -908,8 +916,8 @@ mod tests {
 
     fn healthy_baseline() -> serde_json::Value {
         serde_json::json!({
-            "executed_by_fork": {"Osaka": JUDGED - 10, "Prague": 11},
-            "root_ok_by_fork": {"Osaka": JUDGED - 10, "Prague": 11},
+            "executed_by_fork": {"Osaka": 40, "Prague": 11},
+            "root_ok_by_fork": {"Osaka": 40, "Prague": 11},
             "deferred_by_fork": {"Osaka": 2},
             GUEST_FAILS_KEY: {FUTURE: 1},
         })
@@ -922,20 +930,23 @@ mod tests {
         ("deferred_by_fork", |r| &mut r.deferred_by_fork),
     ];
 
-    /// Cada población se pinea exacta: uno de más o uno de menos en un fork rompe,
-    /// y el error nombra el campo.
+    /// Cada población se pinea exacta: uno de más o uno de menos en un fork rompe.
+    /// Se afirma sobre la línea de la diferencia: el error lleva además todo lo
+    /// medido, así que el nombre del campo y el del fork aparecen siempre.
     #[test]
     fn every_population_is_pinned_both_ways() {
         for (field, population) in POPULATIONS {
             for delta in [-1_i64, 1] {
                 let mut moved = healthy();
-                for count in population(&mut moved).values_mut().take(1) {
-                    *count = count.saturating_add_signed(delta);
-                }
+                let counts = population(&mut moved);
+                let pin = counts["Osaka"];
+                let got = pin.saturating_add_signed(delta);
+                counts.insert("Osaka".to_owned(), got);
                 let Err(e) = check_against(&moved, &healthy_baseline()) else {
                     panic!("{field} {delta} tiene que romper");
                 };
-                assert!(e.contains(field) && e.contains("Osaka"), "{e}");
+                let difference = format!("Osaka: `{field}` medido {got}, baseline {pin} (");
+                assert!(e.contains(&difference), "{e}");
             }
         }
     }
@@ -954,7 +965,9 @@ mod tests {
             let Err(e) = check_against(&crossed, &healthy_baseline()) else {
                 panic!("{field}: dos forks se compensaron");
             };
-            assert!(e.contains("Osaka") && e.contains("Prague"), "{e}");
+            for fork in ["Osaka", "Prague"] {
+                assert!(e.contains(&format!("{fork}: `{field}` medido ")), "{e}");
+            }
         }
     }
 
@@ -1021,7 +1034,7 @@ mod tests {
             let Err(e) = check_against(&healthy(), &without) else {
                 panic!("sin `{field}` tiene que romper");
             };
-            assert!(e.contains(field), "{e}");
+            assert!(e.contains(&format!("el baseline no trae `{field}`")), "{e}");
         }
     }
 

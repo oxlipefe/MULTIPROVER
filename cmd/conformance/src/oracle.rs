@@ -116,8 +116,7 @@ pub const ORACLE_BLIND_SPOTS: &[OracleBlindSpot] = &[
               no son de consenso. Lo que SÍ se compara es el veredicto: que \
               uno la rechace y el otro la ejecute es divergencia",
         covered_by: "EEST: `expectException` compara el rechazo caso por caso \
-                     y `AcceptedInvalidTx` es su propia categoría de falla \
-                     (2.9b-1, 2.9b-3e)",
+                     y `AcceptedInvalidTx` es su propia categoría de falla",
     },
     OracleBlindSpot {
         what: "la RAZÓN del halt",

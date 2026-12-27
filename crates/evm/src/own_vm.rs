@@ -1017,7 +1017,7 @@ impl Vm for OwnVm {
         _state: &dyn State,
         _overrides: Option<&StateOverrides>,
     ) -> Result<ExecutionOutcome, VmError> {
-        Err(internal("eth_call no implementado hasta Fase 2"))
+        Err(internal("eth_call no implementado"))
     }
 }
 

@@ -1305,16 +1305,16 @@ fn run_vendored_subset() -> ExitCode {
     eprintln!();
     eprintln!("subset vendoreado: {passed} PASS, {failed} FAIL, {skipped} SKIP");
     #[cfg(feature = "diff-revm")]
-    eprintln!("[diferencial bit-idéntico vs revm] feature ACTIVA, bridge pendiente (Fase 2).");
+    eprintln!("[diferencial bit-idéntico vs revm] feature ACTIVA: se corre con `--diff <set>`.");
     #[cfg(not(feature = "diff-revm"))]
-    eprintln!("[diferencial bit-idéntico vs revm] feature inactiva; se activa en Fase 2.");
+    eprintln!("[diferencial bit-idéntico vs revm] feature inactiva (`--features diff-revm`).");
     // Que los dos ejes de EEST cierren sin residuo (`--eest`, `--eest-blockchain`)
     // no pone el gate global en verde, y a propósito: falta el fuzzing diferencial,
     // y **cerrarlo es una decisión humana**, no algo que este harness pueda
     // declararse a sí mismo.
     eprintln!(
-        "GATE Fase 2 (existencia): RED — los dos ejes de EEST cerraron; falta el fuzzing \
-         diferencial y el cierre de fase es una decisión humana."
+        "GATE global (existencia): RED — los dos ejes de EEST cerraron; falta el fuzzing \
+         diferencial y cerrarlo es una decisión humana."
     );
 
     // Exit = resultado de ESTA corrida (subset vendoreado). El gate global

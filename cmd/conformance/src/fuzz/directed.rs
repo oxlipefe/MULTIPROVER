@@ -225,7 +225,7 @@ fn reject_expected_values(file: &str, case: &str, body: &Value) -> Result<(), St
                 if entry.get(key).is_some() {
                     return Err(format!(
                         "{file}: el caso `{case}` [{fork}] declara `post.{key}`. \
-                         Una semilla dirigida NO lleva valores esperados (§2): el juez es \
+                         Una semilla dirigida NO lleva valores esperados: el juez es \
                          revm, no el fixture"
                     ));
                 }

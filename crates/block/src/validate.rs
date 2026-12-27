@@ -430,10 +430,9 @@ pub fn check_requests_hash(header: &Header, computed: B256, spec: Spec) -> Resul
 /// accesos que la ejecución produjo, y este motor todavía no la computa.
 ///
 /// Fail-closed: desde Amsterdam un bloque con el compromiso sin verificar **no se
-/// acepta**, aunque todo lo demás cierre. No es un juicio sobre el bloque {2014}puede
-/// ser perfectamente válido{2014}, es que afirmar su validez exige una regla que nadie
-/// evaluó. Corre última, para que un bloque que viola otra regla se rechace por
-/// ella.
+/// acepta**, aunque todo lo demás cierre. El bloque puede ser
+/// perfectamente válido, pero afirmarlo exige una regla que nadie evaluó. Corre
+/// última, para que un bloque que viola otra regla se rechace por ella.
 pub fn require_verified_block_access_list(header: &Header, spec: Spec) -> Result<(), BlockError> {
     if !spec.is_enabled(Spec::Amsterdam) {
         return Ok(());

@@ -729,6 +729,7 @@ fn check_against(report: &Report, baseline: &serde_json::Value) -> Result<(), St
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ratchet::FUTURE;
 
     fn report(executed: u32, deferred: u32) -> Report {
         Report {
@@ -875,9 +876,9 @@ mod tests {
     /// Un fork en construcción con tantas fallas del guest como su pin pasa.
     #[test]
     fn guest_failures_equal_to_the_pin_pass() {
-        let pinned = forks(&[("Amsterdam", 15)]);
+        let pinned = forks(&[(FUTURE, 15)]);
         assert_eq!(
-            compare_guest_failures(&forks(&[("Amsterdam", 15)]), &pinned),
+            compare_guest_failures(&forks(&[(FUTURE, 15)]), &pinned),
             Ok(())
         );
     }
@@ -885,11 +886,11 @@ mod tests {
     /// Más fallas que el pin es una regresión.
     #[test]
     fn guest_failures_above_the_pin_fail() {
-        let pinned = forks(&[("Amsterdam", 15)]);
-        let Err(e) = compare_guest_failures(&forks(&[("Amsterdam", 16)]), &pinned) else {
+        let pinned = forks(&[(FUTURE, 15)]);
+        let Err(e) = compare_guest_failures(&forks(&[(FUTURE, 16)]), &pinned) else {
             panic!("una falla de más tiene que romper el eje");
         };
-        assert!(e.contains("REGRESIÓN") && e.contains("Amsterdam"), "{e}");
+        assert!(e.contains("REGRESIÓN") && e.contains(FUTURE), "{e}");
     }
 
     /// Menos fallas que el pin también falla: el pin se baja en un commit
@@ -897,8 +898,8 @@ mod tests {
     /// Incluye el fork pineado que ya no falla nada.
     #[test]
     fn guest_failures_below_the_pin_ask_for_a_new_baseline() {
-        let pinned = forks(&[("Amsterdam", 15)]);
-        for observed in [forks(&[("Amsterdam", 14)]), forks(&[])] {
+        let pinned = forks(&[(FUTURE, 15)]);
+        for observed in [forks(&[(FUTURE, 14)]), forks(&[])] {
             let Err(e) = compare_guest_failures(&observed, &pinned) else {
                 panic!("una mejora sin firmar tiene que romper el eje: {observed:?}");
             };
@@ -910,8 +911,8 @@ mod tests {
     /// no hay exención general.
     #[test]
     fn a_fork_without_a_pin_demands_zero_guest_failures() {
-        let pinned = forks(&[("Amsterdam", 15)]);
-        let observed = forks(&[("Amsterdam", 15), ("Osaka", 1)]);
+        let pinned = forks(&[(FUTURE, 15)]);
+        let observed = forks(&[(FUTURE, 15), ("Osaka", 1)]);
         let Err(e) = compare_guest_failures(&observed, &pinned) else {
             panic!("una falla en un fork sin pin tiene que romper el eje");
         };
@@ -960,7 +961,7 @@ mod tests {
             executed: GUEST_JUDGED_MIN + 1,
             root_ok: GUEST_JUDGED_MIN + 1,
             guest_ok: GUEST_JUDGED_MIN,
-            guest_failing_by_fork: forks(&[("Amsterdam", 1)]),
+            guest_failing_by_fork: forks(&[(FUTURE, 1)]),
             ..Report::default()
         }
     }
@@ -970,7 +971,7 @@ mod tests {
             "executed": GUEST_JUDGED_MIN + 1,
             "deferred": 0,
             "root_ok": GUEST_JUDGED_MIN + 1,
-            GUEST_FAILS_KEY: {"Amsterdam": 1},
+            GUEST_FAILS_KEY: {FUTURE: 1},
         })
     }
 
@@ -980,9 +981,9 @@ mod tests {
     fn the_whole_ratchet_judges_the_guest_failures() {
         assert_eq!(check_against(&healthy(), &healthy_baseline()), Ok(()));
         for observed in [
-            forks(&[("Amsterdam", 2)]),
+            forks(&[(FUTURE, 2)]),
             forks(&[]),
-            forks(&[("Amsterdam", 1), ("Osaka", 1)]),
+            forks(&[(FUTURE, 1), ("Osaka", 1)]),
         ] {
             let report = Report {
                 guest_failing_by_fork: observed,
@@ -1014,8 +1015,8 @@ mod tests {
             parse_guest_failures(&serde_json::json!({ GUEST_FAILS_KEY: pin }))
         };
         assert_eq!(
-            parse(serde_json::json!({"Amsterdam": 7})),
-            Ok(forks(&[("Amsterdam", 7)]))
+            parse(serde_json::json!({FUTURE: 7})),
+            Ok(forks(&[(FUTURE, 7)]))
         );
         assert_eq!(parse(serde_json::json!({})), Ok(forks(&[])));
         assert!(
@@ -1024,12 +1025,12 @@ mod tests {
         );
         for malformed in [
             serde_json::json!(7),
-            serde_json::json!(["Amsterdam"]),
-            serde_json::json!({"Amsterdam": "7"}),
-            serde_json::json!({"Amsterdam": null}),
-            serde_json::json!({"Amsterdam": 1.5}),
-            serde_json::json!({"Amsterdam": -1}),
-            serde_json::json!({"Amsterdam": u64::from(u32::MAX) + 1}),
+            serde_json::json!([FUTURE]),
+            serde_json::json!({FUTURE: "7"}),
+            serde_json::json!({FUTURE: null}),
+            serde_json::json!({FUTURE: 1.5}),
+            serde_json::json!({FUTURE: -1}),
+            serde_json::json!({FUTURE: u64::from(u32::MAX) + 1}),
         ] {
             assert!(parse(malformed.clone()).is_err(), "{malformed}");
         }

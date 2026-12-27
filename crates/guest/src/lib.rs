@@ -43,15 +43,16 @@
 //!    `repo_b_block::system_calls`, la misma que corre el harness. Las de
 //!    cierre (7002 y 7251) sí son *checked*: un predeploy sin código o una
 //!    llamada que no termina en éxito invalidan el bloque.
-//! 3. **No prueba bloques de Amsterdam.** Los decodifica, los valida y los
-//!    ejecuta, pero su `blockAccessListHash` (EIP-7928) compromete una lista que
-//!    el motor no computa: `Full` termina en
-//!    `BlockError::BlockAccessListUnverified` y no hay journal. Los modos
-//!    ablacionados no llegan a esa regla, igual que no llegan al `stateRoot`, y
-//!    por eso no nombran ningún bloque. `Mode::StateTest` tampoco: corre
-//!    transacciones sueltas y sí publica un journal con `fork = Amsterdam` y su
-//!    `post_state_root`, pero con `block_hash` y `parent_hash` en cero. Eso
-//!    afirma el resultado de esas transacciones, no la validez de un bloque.
+//! 3. **No dice qué revisión de Amsterdam probó.** El fork todavía no tiene fecha:
+//!    una prueba con `fork = Amsterdam` vale para la especificación de
+//!    `repo_b_common::spec::AMSTERDAM_REVISION`, y no para lo que mainnet active si
+//!    cambia antes. El journal lleva el fork y no la revisión; la fija el binario
+//!    del guest. La política de mainnet no acepta un journal de Amsterdam mientras
+//!    el fork no esté en su calendario.
+//! 4. **`Mode::StateTest` no prueba un bloque.** Corre transacciones sueltas y
+//!    publica un journal —también con `fork = Amsterdam`— con su
+//!    `post_state_root`, pero con `block_hash` y `parent_hash` en cero: afirma el
+//!    resultado de esas transacciones, no la validez de un bloque.
 
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
@@ -71,6 +72,7 @@ use repo_b_block::{
     PostExecution, SystemCall, SystemCallError, SystemCalls, run_system_calls,
     validate_post_execution,
 };
+use repo_b_common::block_access_list::BlockAccessList;
 use repo_b_common::primitives::{Address, B256, Bytes};
 use repo_b_common::receipt::Receipt;
 use repo_b_common::spec::Spec;
@@ -121,8 +123,8 @@ pub struct GuestInput<'a> {
     /// hacen irrepresentable pedir que una llamada de cierre corra al arrancar.
     ///
     /// Corren **después** del settle de withdrawals y antes de cerrar, porque
-    /// su output es la fuente de dos de los tres tipos de request de EIP-7685 y
-    /// esos requests se derivan del estado que las withdrawals ya dejaron.
+    /// su output es la fuente de casi todos los requests de EIP-7685 (menos los
+    /// depósitos), y esos requests se derivan del estado que las withdrawals ya dejaron.
     pub closing_system_calls: &'a [SystemCall],
 }
 
@@ -131,7 +133,7 @@ pub struct GuestInput<'a> {
 pub struct BlockOutput {
     pub changes: StateChanges,
     /// Los outputs crudos de `closing_system_calls`, **en el mismo orden**. Son
-    /// la fuente de dos de los tres tipos de request de EIP-7685.
+    /// la fuente de los requests de EIP-7685 que no son depósitos.
     pub closing_outputs: Vec<Bytes>,
     /// Un receipt por tx ejecutada: de acá salen `receiptsRoot`, el bloom y los
     /// depósitos de EIP-6110.
@@ -139,6 +141,9 @@ pub struct BlockOutput {
     /// El `gasUsed` del bloque. No es el acumulado de los receipts: desde
     /// Amsterdam los refunds no lo bajan y el gas de estado se cuenta aparte.
     pub gas_used: u64,
+    /// EIP-7928: la lista de accesos que la ejecución construyó. `None` antes de
+    /// Amsterdam.
+    pub block_access_list: Option<BlockAccessList>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -357,11 +362,11 @@ pub fn check_block(input: &BlockInput) -> Result<CheckedBlock, GuestError> {
     })
 }
 
-/// **Lo ejecutado contra el header**: el `requestsHash` (Prague+), y después
-/// `stateRoot`, `gasUsed`, `receiptsRoot` y bloom. Desde Amsterdam el header
-/// compromete además la lista de accesos del bloque, que el motor no computa:
-/// un bloque así se rechaza siempre, al final. Devuelve el post-state root,
-/// que a esta altura es el `stateRoot` del header.
+/// **Lo ejecutado contra el header**: el tope de la lista de accesos (Amsterdam),
+/// el `requestsHash` (Prague+), y después `stateRoot`, `gasUsed`, `receiptsRoot`,
+/// bloom y el hash de la lista de accesos. La lista es la
+/// que construyó esta ejecución: el input no trae ninguna. Devuelve el post-state
+/// root, que a esta altura es el `stateRoot` del header.
 fn check_post(
     checked: &CheckedBlock,
     state: &WitnessState,
@@ -369,13 +374,11 @@ fn check_post(
     salida: &BlockOutput,
 ) -> Result<B256, GuestError> {
     let spec = checked.spec;
+    let access_list = salida.block_access_list.as_ref();
+    repo_b_block::check_block_access_list_size(&checked.header, access_list, spec)
+        .map_err(GuestError::Block)?;
     if spec.is_enabled(Spec::Prague) {
-        let [withdrawal, consolidation] = salida.closing_outputs.as_slice() else {
-            return Err(GuestError::Input(
-                "un bloque de Prague sin las dos system calls de cierre",
-            ));
-        };
-        let requests = collect_requests(&salida.receipts, withdrawal, consolidation)
+        let requests = collect_requests(&salida.receipts, &salida.closing_outputs, spec)
             .map_err(GuestError::Block)?;
         repo_b_block::check_requests_hash(&checked.header, requests_hash(&requests), spec)
             .map_err(GuestError::Block)?;
@@ -391,7 +394,7 @@ fn check_post(
         logs_bloom: block_logs_bloom(&salida.receipts),
     };
     validate_post_execution(&checked.header, &executed).map_err(GuestError::Block)?;
-    repo_b_block::require_verified_block_access_list(&checked.header, spec)
+    repo_b_block::check_block_access_list_hash(&checked.header, access_list, spec)
         .map_err(GuestError::Block)?;
     Ok(state_root)
 }
@@ -576,6 +579,7 @@ fn run_on(
         closing_outputs,
         receipts,
         gas_used,
+        block_access_list: vm.block_access_list().cloned(),
     })
 }
 

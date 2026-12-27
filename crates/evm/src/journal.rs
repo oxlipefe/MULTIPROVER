@@ -33,13 +33,21 @@ use repo_b_interpreter::host::{
     StateLoad, TxEnv as HostTxEnv,
 };
 
+use crate::access_recorder::Accesses;
 use crate::error::{InternalError, StateError, VmError};
 use crate::result::StateChanges;
 use crate::state::State;
-use crate::types::{BlockEnv, Spec};
+use crate::types::{BlockEnv, SYSTEM_ADDRESS, Spec};
 
 /// EIP-3529: el refund liquidable es a lo sumo `gas_used / REFUND_QUOTIENT`.
 pub const REFUND_QUOTIENT: u64 = 5;
+
+/// EIP-7708: `keccak256("Transfer(address,address,uint256)")`, el primer topic
+/// del log que deja cada movimiento de ETH.
+pub const TRANSFER_TOPIC: B256 = B256::new([
+    0xdd, 0xf2, 0x52, 0xad, 0x1b, 0xe2, 0xc8, 0x9b, 0x69, 0xc2, 0xb0, 0x68, 0xfc, 0x37, 0x8d, 0xaa,
+    0x95, 0x2b, 0xa7, 0xf1, 0x63, 0xc4, 0xa1, 0x16, 0x28, 0xf5, 0x5a, 0x4d, 0xf5, 0x23, 0xb3, 0xef,
+]);
 
 /// Por qué un movimiento de balance no se pudo hacer. **No es un halt**: una
 /// call sin fondos pushea 0 al caller y le devuelve el gas reenviado
@@ -139,14 +147,13 @@ pub struct Journal<'a> {
     /// refund/transient de este módulo nunca los leen.
     host_env: HostBlockEnv,
     host_tx: HostTxEnv,
-    /// Fork en el que corre esta tx. `None` = journal **sin activar**: los
-    /// tests que solo ejercitan storage/refund/transient nunca lo necesitan.
-    ///
-    /// Es `Option` y no un `Spec` con default a propósito. Un default plausible
-    /// (`Prague`) haría que un journal mal construido conteste la regla de
-    /// consenso EQUIVOCADA en silencio, que es justo lo que este repo no
-    /// acepta: la ausencia se declara y `selfdestruct` falla ruidoso.
-    spec: Option<Spec>,
+    /// Fork en el que corre esta tx. Lo exige el constructor: con uno por omisión, un
+    /// journal mal construido contestaría la regla de otro fork en silencio.
+    spec: Spec,
+    /// EIP-7928: las cuentas que la ejecución leyó, en el orden que sea. **No es
+    /// journaled**: un revert deshace lo escrito, no el hecho de haber leído. Se
+    /// llena desde Amsterdam; antes nadie la pide.
+    accessed: BTreeSet<Address>,
     /// Overlay de balances. Read-through al `State` la primera vez;
     /// desde acá salen `BALANCE`/`SELFBALANCE`/`EXTCODEHASH` (EIP-161) y el
     /// diff final. Es el journal —no `own_vm`— quien mueve balance, porque con
@@ -166,13 +173,13 @@ pub struct Journal<'a> {
     /// SELFDESTRUCT destruir la cuenta de verdad. Journaled: el revert de un
     /// frame de creación borra la marca.
     created: BTreeSet<Address>,
-    /// Cuentas efectivamente destruidas (EIP-6780). `state_changes()` emite un
-    /// `AccountUpdate { destroyed: true }` y el consumidor las borra enteras.
+    /// Cuentas efectivamente destruidas (EIP-6780). Qué queda de cada una
+    /// lo decide `destroyed_update`.
     destroyed: BTreeSet<Address>,
 }
 
 impl<'a> Journal<'a> {
-    pub fn new(state: &'a dyn State) -> Self {
+    pub fn new(state: &'a dyn State, spec: Spec) -> Self {
         Self {
             state,
             storage: BTreeMap::new(),
@@ -185,7 +192,8 @@ impl<'a> Journal<'a> {
             error: None,
             host_env: HostBlockEnv::default(),
             host_tx: HostTxEnv::default(),
-            spec: None,
+            spec,
+            accessed: BTreeSet::new(),
             balances: BTreeMap::new(),
             nonces: BTreeMap::new(),
             code: BTreeMap::new(),
@@ -204,13 +212,8 @@ impl<'a> Journal<'a> {
         self
     }
 
-    /// Fija el fork. Separado de `with_frame_context` porque `Spec` es un tipo
-    /// de `evm` y aquel builder recibe la proyección hacia el intérprete: meter
-    /// `Spec` ahí sería cruzar el seam, y eso es 2.9b-3b, no este slice.
-    #[must_use]
-    pub fn with_spec(mut self, spec: Spec) -> Self {
-        self.spec = Some(spec);
-        self
+    fn is_amsterdam(&self) -> bool {
+        self.spec.is_enabled(Spec::Amsterdam)
     }
 
     /// Pre-warming de la tx (EIP-2929 §tx + EIP-3651 + EIP-2930). Se corre
@@ -383,6 +386,9 @@ impl<'a> Journal<'a> {
     ///   implícito: leer el balance mete la cuenta en el overlay, y el diff
     ///   solo emite lo que DIFIERE del `State`, así que un touch de cero no
     ///   crea una cuenta vacía (EIP-161).
+    ///
+    /// Desde Amsterdam (EIP-7708), mover algo a otra cuenta deja un log. Es
+    /// journaled como cualquier otro: si el frame falla, se va con el value.
     pub fn transfer(
         &mut self,
         from: Address,
@@ -409,6 +415,9 @@ impl<'a> Journal<'a> {
             .ok_or(TransferError::BalanceOverflow)?;
         self.set_balance(from, from_balance, from_next);
         self.set_balance(to, to_balance, to_next);
+        if self.is_amsterdam() {
+            self.push_log(transfer_log(from, to, amount));
+        }
         Ok(())
     }
 
@@ -640,20 +649,36 @@ impl<'a> Journal<'a> {
                 .or_insert_with(|| empty_update(addr))
                 .storage = storage;
         }
-        // EIP-6780: la cuenta destruida se borra ENTERA. El update es
-        // exclusivo (el consumidor ni mira el resto de los campos), así que se
-        // sobrescribe lo que hubieran puesto los overlays.
         for addr in &self.destroyed {
-            updates.insert(
-                *addr,
-                AccountUpdate {
-                    address: *addr,
-                    destroyed: true,
-                    ..AccountUpdate::default()
-                },
-            );
+            match self.destroyed_update(*addr)? {
+                Some(update) => updates.insert(*addr, update),
+                None => updates.remove(addr),
+            };
         }
         Ok(updates.into_values().collect())
+    }
+
+    /// El diff de una cuenta destruida en esta tx, que reemplaza a lo que hubieran
+    /// puesto los overlays.
+    ///
+    /// Hasta Osaka la cuenta se borra ENTERA. Desde Amsterdam (EIP-8246) pierde
+    /// código, nonce y storage pero **conserva el saldo**, y solo se borra si es
+    /// cero (EIP-161). Emitir nada más que el saldo alcanza: solo se destruye lo
+    /// creado en la tx, y una creación exige que la cuenta no tuviera ninguna de
+    /// las otras tres cosas en el `State`.
+    fn destroyed_update(&self, addr: Address) -> Result<Option<AccountUpdate>, StateError> {
+        let (state_balance, _, _) = self.state_account_info(addr)?;
+        let balance = self.balances.get(&addr).copied().unwrap_or(state_balance);
+        if !self.is_amsterdam() || balance.is_zero() {
+            return Ok(Some(AccountUpdate {
+                destroyed: true,
+                ..empty_update(addr)
+            }));
+        }
+        Ok((balance != state_balance).then(|| AccountUpdate {
+            balance: Some(balance),
+            ..empty_update(addr)
+        }))
     }
 
     /// El diff de storage de la tx: SOLO los slots cuyo valor final difiere
@@ -666,6 +691,21 @@ impl<'a> Journal<'a> {
             }
         }
         changes
+    }
+
+    /// EIP-7928: lo que la ejecución tocó, incluido lo de los frames revertidos.
+    /// Vacío antes de Amsterdam.
+    ///
+    /// Los slots salen del overlay de storage: tocar uno —leerlo o escribirlo— lo
+    /// mete ahí, y un revert le restaura el valor sin sacarlo.
+    pub(crate) fn accesses(&self) -> Accesses {
+        if !self.is_amsterdam() {
+            return Accesses::default();
+        }
+        Accesses {
+            accounts: self.accessed.clone(),
+            slots: self.storage.keys().copied().collect(),
+        }
     }
 
     /// Consume el primer error del `State` ocurrido durante la ejecución.
@@ -760,7 +800,13 @@ impl<'a> Journal<'a> {
     /// `(balance, nonce, code_hash)` del `State`, sin overlay. Read-through
     /// fail-closed: un error se registra y el caller lo convierte en `VmError`
     /// (jamás se aproxima como cuenta inexistente).
+    ///
+    /// Los overlays se llenan desde acá, así que **la primera lectura de cada
+    /// cuenta pasa por este punto**: es donde EIP-7928 la da por tocada.
     fn account_info(&mut self, addr: Address) -> (U256, u64, B256) {
+        if self.is_amsterdam() {
+            self.accessed.insert(addr);
+        }
         match self.state_account_info(addr) {
             Ok(info) => info,
             Err(err) => {
@@ -897,6 +943,14 @@ impl<'a> Journal<'a> {
 }
 
 impl Host for Journal<'_> {
+    fn is_account_cold(&self, addr: Address) -> bool {
+        !self.warm_addresses.contains(&addr)
+    }
+
+    fn is_slot_cold(&self, addr: Address, key: U256) -> bool {
+        !self.warm_slots.contains(&(addr, key))
+    }
+
     fn sload(&mut self, addr: Address, key: U256) -> StateLoad<U256> {
         let is_cold = self.warm_slot(addr, key);
         StateLoad {
@@ -1037,6 +1091,7 @@ impl Host for Journal<'_> {
     /// 2. si `beneficiary != addr`, moverle TODO el balance de `addr`.
     /// 3. si `addr` se creó en esta tx: marcarla destruida y dejar su balance
     ///    en 0 (con `beneficiary == addr` eso equivale a **quemar** el saldo).
+    ///    Desde Amsterdam (EIP-8246) nada se quema: ese saldo se queda.
     /// 4. si NO se creó en esta tx: la cuenta **sobrevive** con su código y su
     ///    storage; solo se movió el balance. Ese es el cambio de 6780.
     fn selfdestruct(
@@ -1062,21 +1117,9 @@ impl Host for Journal<'_> {
         // cuenta entera se haya creado en esta tx o no. Literal del oráculo
         // (`revm::journal::inner::selfdestruct`):
         //     if acc.is_created_locally() || !is_cancun_enabled { ... }
-        //
-        // Fail-closed sobre un journal sin fork: NO se destruye y se registra
-        // el error, que aborta la tx. Adivinar el fork acá sería elegir entre
-        // dos reglas de consenso a ciegas.
-        let destroys = match self.spec {
-            Some(spec) => self.is_created_in_tx(addr) || !spec.is_enabled(Spec::Cancun),
-            None => {
-                self.record_error(StateError::Database(alloc::string::String::from(
-                    "SELFDESTRUCT sin `Spec` fijado en el Journal (falta `with_spec`)",
-                )));
-                false
-            }
-        };
+        let destroys = self.is_created_in_tx(addr) || !self.spec.is_enabled(Spec::Cancun);
         if destroys {
-            if addr == beneficiary && self.debit(addr, balance).is_err() {
+            if addr == beneficiary && !self.is_amsterdam() && self.debit(addr, balance).is_err() {
                 self.record_error(StateError::Database(alloc::string::String::from(
                     "SELFDESTRUCT no pudo quemar el balance propio (invariante rota)",
                 )));
@@ -1094,6 +1137,20 @@ impl Host for Journal<'_> {
             },
             is_cold,
         }
+    }
+}
+
+/// EIP-7708: el log de un movimiento de ETH. Lo emite la dirección de sistema,
+/// así que ningún contrato puede falsificarlo.
+fn transfer_log(from: Address, to: Address, amount: U256) -> Log {
+    Log {
+        address: SYSTEM_ADDRESS,
+        topics: alloc::vec![
+            TRANSFER_TOPIC,
+            B256::left_padding_from(from.as_slice()),
+            B256::left_padding_from(to.as_slice()),
+        ],
+        data: Bytes::copy_from_slice(&amount.to_be_bytes::<32>()),
     }
 }
 

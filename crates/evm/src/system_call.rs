@@ -78,6 +78,21 @@ pub const CONSOLIDATION_REQUESTS_ADDRESS: Address = Address::new([
     0x90, 0x00, 0x72, 0x51,
 ]);
 
+/// EIP-8282 — el predeploy de depósitos de builders. Misma forma que el de 7002:
+/// system call al cerrar el bloque, output = requests de tipo 3.
+/// (`0x0000BFF46984E3725691FA540A8C7589300D8282`.)
+pub const BUILDER_DEPOSIT_REQUESTS_ADDRESS: Address = Address::new([
+    0x00, 0x00, 0xbf, 0xf4, 0x69, 0x84, 0xe3, 0x72, 0x56, 0x91, 0xfa, 0x54, 0x0a, 0x8c, 0x75, 0x89,
+    0x30, 0x0d, 0x82, 0x82,
+]);
+
+/// EIP-8282 — el predeploy de salidas de builders: requests de tipo 4.
+/// (`0x000064D678505AD48F8CCB093BC65613800E8282`.)
+pub const BUILDER_EXIT_REQUESTS_ADDRESS: Address = Address::new([
+    0x00, 0x00, 0x64, 0xd6, 0x78, 0x50, 0x5a, 0xd4, 0x8f, 0x8c, 0xcb, 0x09, 0x3b, 0xc6, 0x56, 0x13,
+    0x80, 0x0e, 0x82, 0x82,
+]);
+
 /// Corre un system call contra `state` y devuelve su resultado + el diff.
 ///
 /// Fail-closed como una tx: un fallo de lectura del `State` en cualquier punto
@@ -91,19 +106,17 @@ pub(crate) fn execute_system_call(
     to: Address,
     data: Bytes,
 ) -> Result<TxOutcome, VmError> {
-    let mut journal = Journal::new(state)
-        .with_frame_context(
-            host_env(env)?,
-            HostTxEnv {
-                // `ORIGIN` dentro de un system call ES `SYSTEM_ADDRESS`: el
-                // mensaje no tiene otro originante. `GASPRICE` es 0 (no se
-                // cobra gas) y no hay blob hashes que exponer.
-                origin: SYSTEM_ADDRESS,
-                gas_price: 0,
-                blob_hashes: Vec::new(),
-            },
-        )
-        .with_spec(env.spec);
+    let mut journal = Journal::new(state, env.spec).with_frame_context(
+        host_env(env)?,
+        HostTxEnv {
+            // `ORIGIN` dentro de un system call ES `SYSTEM_ADDRESS`: el
+            // mensaje no tiene otro originante. `GASPRICE` es 0 (no se
+            // cobra gas) y no hay blob hashes que exponer.
+            origin: SYSTEM_ADDRESS,
+            gas_price: 0,
+            blob_hashes: Vec::new(),
+        },
+    );
     let result = run_system_call(&mut journal, env, to, data);
     journal.state_error_wins(result)
 }
@@ -141,6 +154,8 @@ fn run_system_call(
             },
             state_changes: Vec::new(),
             block_gas: BlockGas::default(),
+            // Mirar si hay código ya es leer la cuenta.
+            accesses: journal.accesses(),
         });
     }
 
@@ -217,6 +232,7 @@ fn run_system_call(
         result,
         state_changes,
         block_gas: BlockGas::default(),
+        accesses: journal.accesses(),
     })
 }
 

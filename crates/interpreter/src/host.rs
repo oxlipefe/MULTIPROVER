@@ -116,6 +116,12 @@ pub struct CreateTarget {
 /// no invertir la dirección de dependencias: usa solo tipos de
 /// `common`.
 pub trait Host {
+    /// EIP-2929: ¿un acceso a la cuenta `addr` sería frío? **No accede**: no la
+    /// lee ni la calienta. Es lo que deja cobrar el acceso antes de hacerlo.
+    fn is_account_cold(&self, addr: Address) -> bool;
+    /// Lo mismo para un slot.
+    fn is_slot_cold(&self, addr: Address, key: U256) -> bool;
+
     fn sload(&mut self, addr: Address, key: U256) -> StateLoad<U256>;
     fn sstore(&mut self, addr: Address, key: U256, value: U256) -> StateLoad<SStoreResult>;
     /// EIP-1153 — transient storage: sin cold/warm, no journaled más allá de

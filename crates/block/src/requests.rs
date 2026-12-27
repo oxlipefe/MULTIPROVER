@@ -1,6 +1,6 @@
 //! EIP-7685 — los *general purpose execution layer requests* y su commitment.
 //!
-//! Tres fuentes, y cada una falla distinto:
+//! Dos clases de fuente, y cada una falla distinto:
 //!
 //! - **tipo 0, depósitos (EIP-6110):** se parsean de los **logs** que el
 //!   contrato de depósito emitió durante el bloque. El layout del evento se
@@ -8,16 +8,25 @@
 //! - **tipo 1, withdrawal requests (EIP-7002):** el **output crudo** de la
 //!   system call al predeploy. El contrato ya serializa; acá no se re-formatea.
 //! - **tipo 2, consolidations (EIP-7251):** ídem, con su propio predeploy.
+//! - **tipos 3 y 4, depósitos y salidas de builders (EIP-8282, Amsterdam):** ídem.
+//!
+//! Qué predeploys hay en cada fork y qué tipo le toca a cada uno lo dice una sola
+//! tabla, [`request_sources`], que también es la que arma las system calls.
 //!
 //! El `requestsHash` se computa de lo que el bloque produjo y se contrasta
 //! contra el campo del header; tomarlo del header sería una tautología.
 
 use alloc::vec::Vec;
 
-use alloy_primitives::{Address, B256};
+use alloy_primitives::{Address, B256, Bytes};
 use repo_b_common::crypto::Crypto;
 use repo_b_common::receipt::{Log, Receipt};
+use repo_b_common::spec::Spec;
 use repo_b_evm::crypto::Active;
+use repo_b_evm::{
+    BUILDER_DEPOSIT_REQUESTS_ADDRESS, BUILDER_EXIT_REQUESTS_ADDRESS,
+    CONSOLIDATION_REQUESTS_ADDRESS, WITHDRAWAL_REQUESTS_ADDRESS,
+};
 
 use crate::error::BlockError;
 
@@ -41,11 +50,53 @@ pub const DEPOSIT_EVENT_SIGNATURE_HASH: B256 = B256::new([
     0xe7, 0xe1, 0xee, 0x91, 0x2f, 0xc0, 0x88, 0x9a, 0xa7, 0x90, 0x80, 0x3b, 0xe3, 0x90, 0x38, 0xc5,
 ]);
 
-/// Los tres tipos de request, en el orden ASCENDENTE que EIP-7685 exige. El
+/// Los tipos de request, en el orden ASCENDENTE que EIP-7685 exige. El
 /// byte de tipo va adelante de la lista serializada de esa fuente.
 pub const DEPOSIT_REQUEST_TYPE: u8 = 0x00;
 pub const WITHDRAWAL_REQUEST_TYPE: u8 = 0x01;
 pub const CONSOLIDATION_REQUEST_TYPE: u8 = 0x02;
+pub const BUILDER_DEPOSIT_REQUEST_TYPE: u8 = 0x03;
+pub const BUILDER_EXIT_REQUEST_TYPE: u8 = 0x04;
+
+/// Un predeploy cuyo output, al cerrar el bloque, es una lista de requests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RequestSource {
+    pub address: Address,
+    pub request_type: u8,
+    /// El primer fork que lo llama.
+    since: Spec,
+}
+
+/// En orden ascendente de tipo, que es el de las llamadas y el del commitment.
+const REQUEST_SOURCES: [RequestSource; 4] = [
+    RequestSource {
+        address: WITHDRAWAL_REQUESTS_ADDRESS,
+        request_type: WITHDRAWAL_REQUEST_TYPE,
+        since: Spec::Prague,
+    },
+    RequestSource {
+        address: CONSOLIDATION_REQUESTS_ADDRESS,
+        request_type: CONSOLIDATION_REQUEST_TYPE,
+        since: Spec::Prague,
+    },
+    RequestSource {
+        address: BUILDER_DEPOSIT_REQUESTS_ADDRESS,
+        request_type: BUILDER_DEPOSIT_REQUEST_TYPE,
+        since: Spec::Amsterdam,
+    },
+    RequestSource {
+        address: BUILDER_EXIT_REQUESTS_ADDRESS,
+        request_type: BUILDER_EXIT_REQUEST_TYPE,
+        since: Spec::Amsterdam,
+    },
+];
+
+/// Los predeploys que un bloque de `spec` llama al cerrar, en orden.
+pub fn request_sources(spec: Spec) -> impl Iterator<Item = &'static RequestSource> {
+    REQUEST_SOURCES
+        .iter()
+        .filter(move |source| spec.is_enabled(source.since))
+}
 
 /// EIP-6110 — el largo EXACTO del `data` de un `DepositEvent`. No hay
 /// right-pad: un log de otro largo es un layout inválido, no un evento corto.
@@ -120,22 +171,33 @@ pub fn requests_hash(requests: &[Vec<u8>]) -> B256 {
 
 /// Arma la lista de requests del bloque, en el orden ascendente de tipo.
 ///
-/// `withdrawal_output` y `consolidation_output` son el output CRUDO de las dos
-/// system calls; los depósitos salen de los logs de los receipts.
+/// `closing_outputs` son los outputs CRUDOS de las system calls de cierre, uno por
+/// cada [`request_sources`] del fork y en ese orden; los depósitos salen de los
+/// logs de los receipts.
+///
+/// # Errors
+/// `RequestSources` si no hay un output por fuente; `DepositLayout` si un evento
+/// de depósito está mal formado.
 pub fn collect_requests(
     receipts: &[Receipt],
-    withdrawal_output: &[u8],
-    consolidation_output: &[u8],
+    closing_outputs: &[Bytes],
+    spec: Spec,
 ) -> Result<Vec<Vec<u8>>, BlockError> {
+    let expected = request_sources(spec).count();
+    if closing_outputs.len() != expected {
+        return Err(BlockError::RequestSources {
+            expected,
+            outputs: closing_outputs.len(),
+        });
+    }
     let deposits = parse_deposits(receipts)?;
-    Ok([
-        typed_request(DEPOSIT_REQUEST_TYPE, &deposits),
-        typed_request(WITHDRAWAL_REQUEST_TYPE, withdrawal_output),
-        typed_request(CONSOLIDATION_REQUEST_TYPE, consolidation_output),
-    ]
-    .into_iter()
-    .flatten()
-    .collect())
+    let from_system_calls = request_sources(spec)
+        .zip(closing_outputs)
+        .filter_map(|(source, output)| typed_request(source.request_type, output));
+    Ok(typed_request(DEPOSIT_REQUEST_TYPE, &deposits)
+        .into_iter()
+        .chain(from_system_calls)
+        .collect())
 }
 
 /// EIP-6110: los depósitos del bloque, concatenados en el orden en el que se
@@ -203,8 +265,6 @@ fn slice(data: &[u8], offset: usize, length: usize) -> Result<&[u8], BlockError>
 mod tests {
     use alloc::vec;
 
-    use repo_b_common::primitives::Bytes;
-
     use super::*;
 
     /// El `requestsHash` de un bloque SIN requests es el SHA-256 de la cadena
@@ -216,7 +276,10 @@ mod tests {
             alloc::format!("{empty}"),
             "0xe3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         );
-        assert_eq!(collect_requests(&[], &[], &[]), Ok(Vec::new()));
+        assert_eq!(
+            collect_requests(&[], &[Bytes::new(), Bytes::new()], Spec::Prague),
+            Ok(Vec::new())
+        );
     }
 
     /// El orden de los tipos es parte del commitment.
@@ -233,16 +296,43 @@ mod tests {
         assert_ne!(requests_hash(&ascending), requests_hash(&descending));
     }
 
-    /// El output de las system calls entra CRUDO, con su byte de tipo adelante.
+    /// El output de cada system call entra CRUDO, con su byte de tipo adelante y
+    /// en orden ascendente; uno vacío no entra. Las fuentes son las del fork.
     #[test]
-    fn the_system_call_output_enters_raw_behind_its_type_byte() {
+    fn each_system_call_output_enters_raw_behind_the_type_byte_of_its_source() {
+        let output = |byte: u8| Bytes::copy_from_slice(&[byte, byte]);
+        let prague = [output(0x11), output(0x22)];
+        for spec in [Spec::Prague, Spec::Osaka, Spec::Bpo2] {
+            assert_eq!(
+                collect_requests(&[], &prague, spec),
+                Ok(vec![vec![0x01, 0x11, 0x11], vec![0x02, 0x22, 0x22]]),
+                "{spec:?}"
+            );
+        }
+        let amsterdam = [output(0x11), Bytes::new(), output(0x33), output(0x44)];
         assert_eq!(
-            collect_requests(&[], &[0x11, 0x22], &[0x33]),
+            collect_requests(&[], &amsterdam, Spec::Amsterdam),
             Ok(vec![
-                vec![WITHDRAWAL_REQUEST_TYPE, 0x11, 0x22],
-                vec![CONSOLIDATION_REQUEST_TYPE, 0x33],
+                vec![0x01, 0x11, 0x11],
+                vec![0x03, 0x33, 0x33],
+                vec![0x04, 0x44, 0x44],
             ])
         );
+    }
+
+    /// Un output de más o de menos no se acomoda: sería un request con el tipo de
+    /// otro, o uno que desaparece del commitment.
+    #[test]
+    fn the_number_of_outputs_is_the_one_of_the_fork() {
+        for (spec, expected) in [(Spec::Osaka, 2), (Spec::Bpo2, 2), (Spec::Amsterdam, 4)] {
+            for outputs in [0, expected - 1, expected + 1] {
+                assert_eq!(
+                    collect_requests(&[], &vec![Bytes::new(); outputs], spec),
+                    Err(BlockError::RequestSources { expected, outputs }),
+                    "{spec:?}"
+                );
+            }
+        }
     }
 
     const FIELD_MARKERS: [u8; 5] = [0xa0, 0xa1, 0xa2, 0xa3, 0xa4];

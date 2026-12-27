@@ -16,7 +16,7 @@ use repo_b_guest::journal::Mode;
 
 use super::driver::{FailKind, Failure, RunBlock};
 use super::fixture::{BlockHeader, BlockchainTest, TestBlock};
-use crate::ratchet::{ForkCounts, UNDER_CONSTRUCTION, is_under_construction};
+use crate::ratchet::{ForkCounts, UNDER_CONSTRUCTION, is_under_construction, under_construction};
 
 /// Qué hizo el guest con un bloque que el driver rechazó durante la ejecución.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -142,6 +142,7 @@ pub fn is_mid_execution(kind: FailKind) -> bool {
             | FailKind::SystemCall
             | FailKind::SystemContractEmpty
             | FailKind::Requests
+            | FailKind::BlockAccessListSize
             | FailKind::DepositLayout
     )
 }
@@ -152,7 +153,6 @@ pub static JUDGEMENT: Mutex<Judgement> = Mutex::new(Judgement {
     seen: BTreeMap::new(),
     registered: ForkCounts::new(),
     header: ForkCounts::new(),
-    access_list_refused: ForkCounts::new(),
 });
 
 /// **Un bloque que el driver rechaza durante la ejecución, el guest también.**
@@ -295,8 +295,6 @@ pub struct Judgement {
     pub registered: ForkCounts,
     /// Los rechazados por su header o su cuerpo.
     pub header: ForkCounts,
-    /// Los que el driver acepta y el guest rechaza solo por su lista de accesos.
-    pub access_list_refused: ForkCounts,
 }
 
 /// Los conteos de un grupo de forks, en la forma del baseline.
@@ -343,7 +341,7 @@ impl Judgement {
     fn check(&self, baseline: &serde_json::Value) -> Result<(), String> {
         let mut diffs = Vec::new();
         self.check_finished(baseline, &mut diffs)?;
-        for fork in UNDER_CONSTRUCTION {
+        for fork in under_construction() {
             self.check_under_construction(fork, baseline, &mut diffs)?;
         }
         if let Some(pinned) = baseline
@@ -394,15 +392,8 @@ impl Judgement {
                 ));
             }
         }
-        for (fork, count) in &self.access_list_refused {
-            if !is_under_construction(fork) && *count > 0 {
-                diffs.push(format!(
-                    "{fork}: el guest rechazó {count} bloques por su lista de accesos"
-                ));
-            }
-        }
         ratchet_diff(
-            "Paris..BPO2",
+            "forks terminados",
             &read_pin(baseline)?,
             &self.pin_of(|fork| !is_under_construction(fork)),
             diffs,
@@ -424,15 +415,12 @@ impl Judgement {
             .and_then(|v| v.get(fork))
             .ok_or_else(|| format!("el baseline no trae `under_construction.{fork}`"))?;
         ratchet_diff(fork, &read_pin(pinned)?, &self.pin_of(|f| f == fork), diffs);
-        for (field, counts) in [
-            ("registered_mid_execution", &self.registered),
-            ("access_list_refused", &self.access_list_refused),
-        ] {
-            let want = read_count(pinned, field)?;
-            let got = counts.get(fork).copied().unwrap_or_default();
-            if want != got {
-                diffs.push(format!("{fork}: `{field}`: baseline {want}, medido {got}"));
-            }
+        let want = read_count(pinned, "registered_mid_execution")?;
+        let got = self.registered.get(fork).copied().unwrap_or_default();
+        if want != got {
+            diffs.push(format!(
+                "{fork}: `registered_mid_execution`: baseline {want}, medido {got}"
+            ));
         }
         Ok(())
     }
@@ -449,7 +437,10 @@ impl Judgement {
     }
 
     pub fn print(&self) {
-        for (title, building) in [("Paris..BPO2", false), ("en construcción", true)] {
+        for (title, building) in [("forks terminados", false), ("en construcción", true)] {
+            if building && UNDER_CONSTRUCTION.is_empty() {
+                continue;
+            }
             let keep = |fork: &str| is_under_construction(fork) == building;
             let pin = self.pin_of(keep);
             let sum = |counts: &ForkCounts| -> u64 {
@@ -472,10 +463,8 @@ impl Judgement {
             if building {
                 eprintln!(
                     "[KNOWN] fork en construcción: {} rechazos son de casos que fallan y el eje \
-                     no registra; el guest rechaza además {} bloques que el driver acepta, solo \
-                     porque nadie verifica su `blockAccessListHash` (EIP-7928)",
-                    seen.saturating_sub(registered),
-                    sum(&self.access_list_refused)
+                     no registra",
+                    seen.saturating_sub(registered)
                 );
             }
         }
@@ -534,6 +523,7 @@ fn ratchet_diff(group: &str, pinned: &Pin, measured: &Pin, diffs: &mut Vec<Strin
 
 #[cfg(test)]
 mod tests {
+    use crate::ratchet::FUTURE;
     use repo_b_evm::error::{ConsensusError, InternalError, VmError};
 
     use super::*;
@@ -761,9 +751,8 @@ mod tests {
     const REQUESTS: &str = "requests";
 
     fn judgement(osaka: u64, amsterdam: u64) -> Judgement {
-        let forks = |o: u64, a: u64| {
-            ForkCounts::from([("Osaka".to_owned(), o), ("Amsterdam".to_owned(), a)])
-        };
+        let forks =
+            |o: u64, a: u64| ForkCounts::from([("Osaka".to_owned(), o), (FUTURE.to_owned(), a)]);
         Judgement {
             seen: BTreeMap::from([
                 (
@@ -771,13 +760,12 @@ mod tests {
                     osaka,
                 ),
                 (
-                    ("Amsterdam".to_owned(), REQUESTS, GuestVerdict::Attributed),
+                    (FUTURE.to_owned(), REQUESTS, GuestVerdict::Attributed),
                     amsterdam,
                 ),
             ]),
             registered: forks(osaka, 1),
             header: forks(5, 6),
-            access_list_refused: ForkCounts::from([("Amsterdam".to_owned(), 9)]),
         }
     }
 
@@ -785,11 +773,10 @@ mod tests {
         serde_json::json!({
             "guest_mid_execution": {"requests ⇒ atribuido": 2},
             "guest_header_rejected": 5,
-            "under_construction": {"Amsterdam": {
+            "under_construction": {FUTURE: {
                 "guest_mid_execution": {"requests ⇒ atribuido": 4},
                 "guest_header_rejected": 6,
                 "registered_mid_execution": 1,
-                "access_list_refused": 9,
             }},
         })
     }
@@ -806,7 +793,7 @@ mod tests {
                 "{osaka} {amsterdam}"
             );
         }
-        for fork in ["Osaka", "Amsterdam"] {
+        for fork in ["Osaka", FUTURE] {
             let mut new_verdict = judgement(2, 4);
             new_verdict
                 .seen
@@ -814,11 +801,7 @@ mod tests {
             assert!(new_verdict.check(&pinned()).is_err(), "{fork}");
             assert_eq!(new_verdict.unattributed(), 1);
             type Field = fn(&mut Judgement) -> &mut ForkCounts;
-            let fields: [Field; 3] = [
-                |j| &mut j.header,
-                |j| &mut j.registered,
-                |j| &mut j.access_list_refused,
-            ];
+            let fields: [Field; 2] = [|j| &mut j.header, |j| &mut j.registered];
             for change in fields {
                 let mut moved = judgement(2, 4);
                 crate::ratchet::bump(change(&mut moved), fork, 1);
@@ -866,13 +849,12 @@ mod tests {
             "guest_mid_execution",
             "guest_header_rejected",
             "registered_mid_execution",
-            "access_list_refused",
         ] {
             let mut without = pinned();
-            if let Some(object) = without["under_construction"]["Amsterdam"].as_object_mut() {
+            if let Some(object) = without["under_construction"][FUTURE].as_object_mut() {
                 object.remove(field);
             }
-            assert!(good.check(&without).is_err(), "Amsterdam.{field}");
+            assert!(good.check(&without).is_err(), "futuro.{field}");
         }
         let mut exempt = pinned();
         exempt["under_construction"]["Osaka"] = serde_json::json!({});

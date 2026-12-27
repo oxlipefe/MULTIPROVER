@@ -168,6 +168,14 @@ impl MockHost {
 }
 
 impl Host for MockHost {
+    fn is_account_cold(&self, addr: Address) -> bool {
+        !self.warm_addresses.contains(&addr)
+    }
+
+    fn is_slot_cold(&self, addr: Address, key: U256) -> bool {
+        !self.warm.contains(&(addr, key))
+    }
+
     fn sload(&mut self, addr: Address, key: U256) -> StateLoad<U256> {
         let is_cold = self.warm.insert((addr, key));
         let value = self

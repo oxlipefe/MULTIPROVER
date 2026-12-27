@@ -17,14 +17,16 @@ use alloc::vec::Vec;
 use repo_b_common::access_list::AccessList;
 use repo_b_common::account::AccountUpdate;
 use repo_b_common::authorization::{AuthorizationList, delegation_target};
+use repo_b_common::block_access_list::BlockAccessList;
 use repo_b_common::primitives::{Address, Bytes, KECCAK256_EMPTY, U256};
 use repo_b_common::receipt::Receipt;
 use repo_b_common::transaction::{Transaction, TxType};
 use repo_b_common::withdrawal::Withdrawal;
-use repo_b_interpreter::MAX_INITCODE_SIZE;
 use repo_b_interpreter::amsterdam;
 use repo_b_interpreter::gas::cost;
+use repo_b_interpreter::schedule::initcode_size_limit;
 
+use crate::access_recorder::AccessRecorder;
 use crate::block::BlockState;
 use crate::error::{ConsensusError, InternalError, VmError};
 use crate::execution;
@@ -95,6 +97,47 @@ struct BlockContext {
     withdrawals_settled: bool,
     /// Lo que pagaron los senders: el acumulado de los receipts.
     cumulative_gas_used: u64,
+    /// EIP-7928. `None` antes de Amsterdam: no hay lista que armar.
+    recorder: Option<AccessRecorder>,
+}
+
+impl BlockContext {
+    /// Anota lo que tocó una ejecución y le aplica su diff al estado del bloque.
+    fn absorb(&mut self, outcome: &execution::TxOutcome) -> Result<(), VmError> {
+        if let Some(recorder) = self.recorder.as_mut() {
+            recorder.record(&self.state, &outcome.accesses, &outcome.state_changes)?;
+        }
+        self.state.apply(&outcome.state_changes);
+        Ok(())
+    }
+
+    /// Cierra el índice en curso de la lista de accesos.
+    fn close_index(&mut self) -> Result<(), VmError> {
+        match self.recorder.as_mut() {
+            Some(recorder) => recorder
+                .close_index(&self.state)?
+                .ok_or_else(|| internal("overflow del índice de la lista de accesos")),
+            None => Ok(()),
+        }
+    }
+
+    /// Cierra el índice de las llamadas de apertura, si sigue abierto: lo que
+    /// viene después —la primera tx o el cierre del bloque— tiene el suyo.
+    fn close_opening_index(&mut self) -> Result<(), VmError> {
+        if self
+            .recorder
+            .as_ref()
+            .is_some_and(AccessRecorder::is_opening)
+        {
+            self.close_index()?;
+        }
+        Ok(())
+    }
+
+    /// ¿El bloque lleva lista de accesos y está entre la primera tx y el cierre?
+    fn is_between_txs(&self) -> bool {
+        !self.withdrawals_settled && self.recorder.as_ref().is_some_and(|r| !r.is_opening())
+    }
 }
 
 /// La implementación propia del seam `Vm` de zeth.
@@ -110,6 +153,8 @@ pub struct OwnVm {
     /// Gas consumido por el bloque en curso o el último cerrado, igual que
     /// `receipts`.
     block_gas: BlockGas,
+    /// La lista de accesos del último bloque cerrado, igual que `receipts`.
+    block_access_list: Option<BlockAccessList>,
 }
 
 impl OwnVm {
@@ -134,12 +179,17 @@ impl OwnVm {
         }
         self.receipts.clear();
         self.block_gas = BlockGas::default();
+        self.block_access_list = None;
         self.block = Some(BlockContext {
             env: env.clone(),
             state: BlockState::new(state.clone_state()),
             withdrawals,
             withdrawals_settled: false,
             cumulative_gas_used: 0,
+            recorder: env
+                .spec
+                .is_enabled(Spec::Amsterdam)
+                .then(AccessRecorder::default),
         });
         Ok(())
     }
@@ -164,6 +214,7 @@ impl OwnVm {
         if block.withdrawals_settled {
             return Err(internal("las withdrawals del bloque ya se acreditaron"));
         }
+        block.close_opening_index()?;
         apply_withdrawals(block)?;
         block.withdrawals_settled = true;
         Ok(())
@@ -216,6 +267,17 @@ impl OwnVm {
     pub fn block_gas_used(&self) -> u64 {
         self.block_gas.header_gas_used()
     }
+
+    /// EIP-7928: la lista de accesos del bloque, tal como salió de ejecutarlo.
+    /// `None` antes de Amsterdam y mientras el bloque sigue abierto.
+    ///
+    /// Una withdrawal y una system call de cierre comparten el índice `n + 1`, que
+    /// se abre al acreditar las withdrawals: por eso, desde Amsterdam, una system
+    /// call entre la primera tx y `settle_withdrawals_in_block` es un error.
+    #[must_use]
+    pub fn block_access_list(&self) -> Option<&BlockAccessList> {
+        self.block_access_list.as_ref()
+    }
 }
 
 /// EIP-4895: acredita las withdrawals al cerrar el bloque.
@@ -232,9 +294,16 @@ impl OwnVm {
 /// que dejó la anterior, porque el diff se aplica al overlay en el acto.
 fn apply_withdrawals(block: &mut BlockContext) -> Result<(), VmError> {
     let BlockContext {
-        withdrawals, state, ..
+        withdrawals,
+        state,
+        recorder,
+        ..
     } = block;
     for withdrawal in withdrawals.iter() {
+        // EIP-7928: la cuenta se toca aunque el monto sea cero.
+        if let Some(recorder) = recorder.as_mut() {
+            recorder.record_account(state, withdrawal.address)?;
+        }
         let existing = state.account(withdrawal.address)?;
         let (balance, nonce, code_hash) = existing
             .as_ref()
@@ -635,10 +704,10 @@ fn validate_and_execute(
     let is_create = tx.to.is_none();
     // EIP-3860 a nivel tx: un initcode por encima del tope invalida la tx
     // ENTERA (no es un halt del frame, como sí lo es en el opcode).
-    // EIP-3860 (Shanghai): antes no hay tope de initcode a nivel tx.
-    if is_create && env.spec.is_enabled(Spec::Shanghai) && tx.input.len() > MAX_INITCODE_SIZE {
+    let over_limit = initcode_size_limit(env.spec).is_some_and(|limit| tx.input.len() > limit);
+    if is_create && over_limit {
         return Err(invalid_tx(
-            "initcode de la tx por encima de MAX_INITCODE_SIZE (EIP-3860)",
+            "initcode de la tx por encima del tope del fork (EIP-3860)",
         ));
     }
     // --- Validación de consenso de la tx ---
@@ -839,6 +908,10 @@ impl Vm for OwnVm {
         let Some(mut block) = self.block.take() else {
             return Err(internal("transact_in_block sin un bloque abierto"));
         };
+        if block.recorder.is_some() && block.withdrawals_settled {
+            self.block = Some(block);
+            return Err(internal("una tx después de acreditar las withdrawals"));
+        }
         if let Err(err) = check_block_gas_available(tx, &block, self.block_gas) {
             self.block = Some(block);
             return Err(err);
@@ -859,9 +932,16 @@ impl Vm for OwnVm {
             self.block = Some(block);
             return Err(internal("overflow acumulando el gas del bloque"));
         };
+        let recorded = block
+            .close_opening_index()
+            .and_then(|()| block.absorb(&outcome))
+            .and_then(|()| block.close_index());
+        if let Err(err) = recorded {
+            self.block = Some(block);
+            return Err(err);
+        }
         self.block_gas = block_gas;
         block.cumulative_gas_used = cumulative_gas_used;
-        block.state.apply(&outcome.state_changes);
         self.receipts.push(Receipt {
             success: outcome.result.is_success(),
             cumulative_gas_used,
@@ -892,6 +972,12 @@ impl Vm for OwnVm {
         let Some(mut block) = self.block.take() else {
             return Err(internal("system_call_in_block sin un bloque abierto"));
         };
+        if block.is_between_txs() {
+            self.block = Some(block);
+            return Err(internal(
+                "una system call de cierre antes de acreditar las withdrawals",
+            ));
+        }
         let executed = crate::system_call::execute_system_call(&block.env, &block.state, to, data);
         let outcome = match executed {
             Ok(outcome) => outcome,
@@ -900,8 +986,9 @@ impl Vm for OwnVm {
                 return Err(err);
             }
         };
-        block.state.apply(&outcome.state_changes);
+        let recorded = block.absorb(&outcome);
         self.block = Some(block);
+        recorded?;
         Ok(ExecutionOutcome {
             result: outcome.result,
             state_changes: outcome.state_changes,
@@ -916,8 +1003,11 @@ impl Vm for OwnVm {
             return Err(internal("finish_block sin un bloque abierto"));
         };
         if !block.withdrawals_settled {
+            block.close_opening_index()?;
             apply_withdrawals(&mut block)?;
         }
+        block.close_index()?;
+        self.block_access_list = block.recorder.take().map(AccessRecorder::into_list);
         Ok(block.state.into_changes())
     }
 
@@ -1449,7 +1539,7 @@ mod tests {
         let state = state_with_sender(1_000_000_000);
         let mut create_tx = legacy_transfer(0, u128::from(BASE_FEE));
         create_tx.to = None;
-        create_tx.input = Bytes::from(vec![0x00; MAX_INITCODE_SIZE + 1]);
+        create_tx.input = Bytes::from(vec![0x00; initcode_size_limit(env().spec).unwrap_or(0) + 1]);
         create_tx.gas_limit = 10_000_000;
         assert!(matches!(
             vm.execute_tx(&create_tx, &env(), &state),

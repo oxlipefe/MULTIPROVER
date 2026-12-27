@@ -76,6 +76,14 @@ impl<'a> RefundTrackingHost<'a> {
 }
 
 impl Host for RefundTrackingHost<'_> {
+    fn is_account_cold(&self, addr: Address) -> bool {
+        self.inner.is_account_cold(addr)
+    }
+
+    fn is_slot_cold(&self, addr: Address, key: U256) -> bool {
+        self.inner.is_slot_cold(addr, key)
+    }
+
     fn sload(&mut self, addr: Address, key: U256) -> StateLoad<U256> {
         self.inner.sload(addr, key)
     }

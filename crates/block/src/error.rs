@@ -154,8 +154,17 @@ pub enum BlockError {
     LogsBloom,
     /// EIP-7685: `requestsHash` distinto del de los requests del bloque.
     RequestsHash { declared: B256, computed: B256 },
-    /// EIP-7928: el header compromete una lista de accesos que nadie recomputó.
-    /// **No dice que el bloque sea inválido**: dice que su validez no se
+    /// El bloque no trae un output por cada system call de cierre de su fork. No
+    /// es un veredicto sobre el bloque: quien lo ejecutó no corrió las que tocaban.
+    RequestSources { expected: usize, outputs: usize },
+    /// EIP-7928: la lista de accesos tiene más ítems que los que el `gasLimit`
+    /// del bloque paga.
+    BlockAccessListTooLarge { items: u64, max: u64 },
+    /// EIP-7928: el `blockAccessListHash` no es el de la lista que la ejecución
+    /// produjo.
+    BlockAccessListHash { declared: B256, computed: B256 },
+    /// EIP-7928: el header compromete una lista de accesos y el motor no entregó
+    /// ninguna. **No dice que el bloque sea inválido**: dice que su validez no se
     /// verificó, y por eso no se acepta.
     BlockAccessListUnverified { declared: B256 },
     /// EIP-6110: un log del contrato de depósito con un layout que no es el
@@ -304,9 +313,21 @@ impl fmt::Display for BlockError {
                 f,
                 "requestsHash declarado {declared}, los requests del bloque dan {computed}"
             ),
+            Self::RequestSources { expected, outputs } => write!(
+                f,
+                "el fork tiene {expected} system calls de cierre y el bloque trae {outputs} outputs"
+            ),
             Self::BlockAccessListUnverified { declared } => write!(
                 f,
-                "blockAccessListHash declarado {declared}: el motor no computa la lista de accesos y no lo puede verificar"
+                "blockAccessListHash declarado {declared}: no hay lista de accesos contra la que verificarlo"
+            ),
+            Self::BlockAccessListTooLarge { items, max } => write!(
+                f,
+                "la lista de accesos tiene {items} ítems y el gasLimit del bloque admite {max}"
+            ),
+            Self::BlockAccessListHash { declared, computed } => write!(
+                f,
+                "blockAccessListHash declarado {declared}, la lista de accesos del bloque da {computed}"
             ),
             Self::DepositLayout { reason } => {
                 write!(f, "layout del DepositEvent: {reason}")

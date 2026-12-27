@@ -7,10 +7,13 @@
 //! —header, tries, bloom, RLP— son del crate `repo-b-block`, que este harness
 //! consume y contrasta contra lo que el fixture publica.
 
+pub mod access_list;
 pub mod driver;
 pub mod dump;
 pub mod eest;
 pub mod fixture;
+#[cfg(test)]
+mod guest_amsterdam;
 #[cfg(test)]
 mod guest_case;
 pub mod guest_verdict;

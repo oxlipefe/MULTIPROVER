@@ -35,18 +35,20 @@ const IN_SCOPE: [&str; 7] = [
 /// `blockchain_test`, así que el eje `state_test` no tiene contraparte y el test
 /// que compara los dos `IN_SCOPE` no las mira.
 ///
-/// Son todas las que cruza una cadena real de mainnet desde el Merge: cada una
+/// Son todas las que cruza una cadena real de mainnet desde el Merge, incluida la
+/// que viene: cada una
 /// juzga lo que solo existe en el bloque de activación (los campos del header
 /// que aparecen, el `excessBlobGas` que arranca, un predeploy que todavía no se
 /// desplegó). Fuera, con la razón: `BPO2ToBPO3` y `BPO3ToBPO4` exigen forks que
 /// mainnet no tiene.
-const TRANSITIONS_IN_SCOPE: [&str; 6] = [
+const TRANSITIONS_IN_SCOPE: [&str; 7] = [
     "ParisToShanghaiAtTime15k",
     "ShanghaiToCancunAtTime15k",
     "CancunToPragueAtTime15k",
     "PragueToOsakaAtTime15k",
     "OsakaToBPO1AtTime15k",
     "BPO1ToBPO2AtTime15k",
+    "BPO2ToAmsterdamAtTime15k",
 ];
 
 /// ¿Este `network` se mide?
@@ -91,11 +93,11 @@ pub struct Report {
     pub rejected: BTreeMap<(String, FailKind), u32>,
     /// Los de `rejected` que se rechazaron a mitad de ejecución, por red.
     pub rejected_mid_execution: ForkCounts,
-    /// Bloques aceptados, en casos que pasan, cuyo `blockAccessListHash` no
-    /// verificó nadie (EIP-7928), por red.
+    /// Bloques aceptados, en casos que pasan, cuyo `blockAccessListHash` no es el
+    /// de la lista construida (EIP-7928), por red. Tiene que ser cero.
     pub bal_unverified: ForkCounts,
     /// Bloques inválidos que el driver aceptó, por red. Los que solo tienen mal
-    /// la lista de accesos van aparte: son el hueco conocido.
+    /// la lista de accesos van aparte.
     pub accepted_invalid: ForkCounts,
     pub accepted_invalid_access_list: ForkCounts,
     /// Pasan/fallan por red del caso.
@@ -308,12 +310,12 @@ pub fn print_report(report: &Report) {
         report.passing, report.failing, report.out_of_scope
     );
     crate::eest::print_fork_tally(&report.per_fork);
+    super::access_list::print_tally();
     let unverified: u64 = report.bal_unverified.values().sum();
     if unverified > 0 {
         eprintln!(
-            "[KNOWN] bal_unverified: {} bloques aceptados sin verificar su `blockAccessListHash` \
-             (EIP-7928): el motor no computa la lista de accesos, y el guest los rechaza",
-            unverified
+            "[FAIL] bal_unverified: {unverified} bloques aceptados con un `blockAccessListHash` \
+             que no es el de la lista construida"
         );
     }
 

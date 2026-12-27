@@ -12,10 +12,25 @@ use std::path::Path;
 /// Los forks cuyo motor todavía no implementa todos sus EIPs. Son los únicos que
 /// pueden tener huecos pineados: en cualquier otro, un baseline que declare una
 /// falla es un error y no una exención.
-pub const UNDER_CONSTRUCTION: [&str; 1] = ["Amsterdam"];
+///
+/// Hoy no hay ninguno: todo lo que se mide exige cero fallas.
+pub const UNDER_CONSTRUCTION: [&str; 0] = [];
+
+/// Un fork que no existe, en construcción solo para los tests del trinquete: sus
+/// reglas se prueban aunque la lista de verdad esté vacía.
+#[cfg(test)]
+pub const FUTURE: &str = "Futuro";
+
+pub fn under_construction() -> impl Iterator<Item = &'static str> {
+    #[cfg(test)]
+    let extra = Some(FUTURE);
+    #[cfg(not(test))]
+    let extra = None;
+    UNDER_CONSTRUCTION.into_iter().chain(extra)
+}
 
 pub fn is_under_construction(fork: &str) -> bool {
-    UNDER_CONSTRUCTION.contains(&fork)
+    under_construction().any(|building| building == fork)
 }
 
 /// Un conteo por fork (o red de transición) del caso.
@@ -154,8 +169,8 @@ mod tests {
 
     fn baseline() -> serde_json::Value {
         serde_json::json!({
-            "pasan": {"Osaka": 10, "Amsterdam": 3},
-            "fallan": {"Amsterdam": 7},
+            "pasan": {"Osaka": 10, FUTURE: 3},
+            "fallan": {FUTURE: 7},
         })
     }
 
@@ -198,11 +213,7 @@ mod tests {
     #[test]
     fn the_pinned_counts_pass() {
         assert_eq!(
-            against(
-                &baseline(),
-                &[("Osaka", 10), ("Amsterdam", 3)],
-                &[("Amsterdam", 7)]
-            ),
+            against(&baseline(), &[("Osaka", 10), (FUTURE, 3)], &[(FUTURE, 7)]),
             Ok(())
         );
     }
@@ -214,8 +225,8 @@ mod tests {
         rejects(
             against(
                 &baseline(),
-                &[("Osaka", 9), ("Amsterdam", 4)],
-                &[("Osaka", 1), ("Amsterdam", 6)],
+                &[("Osaka", 9), (FUTURE, 4)],
+                &[("Osaka", 1), (FUTURE, 6)],
             ),
             &["REGRESIÓN", "Osaka"],
         );
@@ -225,24 +236,16 @@ mod tests {
     #[test]
     fn an_unsigned_improvement_asks_for_a_new_baseline() {
         rejects(
-            against(
-                &baseline(),
-                &[("Osaka", 10), ("Amsterdam", 4)],
-                &[("Amsterdam", 6)],
-            ),
-            &["Amsterdam", "commit explícito"],
+            against(&baseline(), &[("Osaka", 10), (FUTURE, 4)], &[(FUTURE, 6)]),
+            &[FUTURE, "commit explícito"],
         );
     }
 
     #[test]
     fn more_failures_than_the_pin_is_a_regression() {
         rejects(
-            against(
-                &baseline(),
-                &[("Osaka", 10), ("Amsterdam", 3)],
-                &[("Amsterdam", 8)],
-            ),
-            &["REGRESIÓN", "Amsterdam"],
+            against(&baseline(), &[("Osaka", 10), (FUTURE, 3)], &[(FUTURE, 8)]),
+            &["REGRESIÓN", FUTURE],
         );
     }
 
@@ -250,8 +253,8 @@ mod tests {
     /// conteo dejaría de medirse en silencio.
     #[test]
     fn a_missing_or_malformed_field_is_an_error() {
-        let pass = [("Osaka", 10), ("Amsterdam", 3)];
-        let fail = [("Amsterdam", 7)];
+        let pass = [("Osaka", 10), (FUTURE, 3)];
+        let fail = [(FUTURE, 7)];
         for field in ["pasan", "fallan"] {
             let mut without = baseline();
             if let Some(object) = without.as_object_mut() {
@@ -262,8 +265,8 @@ mod tests {
             wrong[field] = serde_json::json!(13);
             rejects(against(&wrong, &pass, &fail), &[field]);
             let mut negative = baseline();
-            negative[field]["Amsterdam"] = serde_json::json!(-1);
-            rejects(against(&negative, &pass, &fail), &[field, "Amsterdam"]);
+            negative[field][FUTURE] = serde_json::json!(-1);
+            rejects(against(&negative, &pass, &fail), &[field, FUTURE]);
         }
     }
 
@@ -274,13 +277,13 @@ mod tests {
         rejects(
             against(
                 &baseline(),
-                &[("Osaka", 10), ("Amsterdam", 3), ("Prague", 1)],
-                &[("Amsterdam", 7)],
+                &[("Osaka", 10), (FUTURE, 3), ("Prague", 1)],
+                &[(FUTURE, 7)],
             ),
             &["Prague"],
         );
         rejects(
-            against(&baseline(), &[("Amsterdam", 3)], &[("Amsterdam", 7)]),
+            against(&baseline(), &[(FUTURE, 3)], &[(FUTURE, 7)]),
             &["REGRESIÓN", "Osaka"],
         );
     }
@@ -295,8 +298,8 @@ mod tests {
         rejects(
             against(
                 &exempt,
-                &[("Osaka", 9), ("Amsterdam", 3)],
-                &[("Osaka", 1), ("Amsterdam", 7)],
+                &[("Osaka", 9), (FUTURE, 3)],
+                &[("Osaka", 1), (FUTURE, 7)],
             ),
             &["Osaka"],
         );

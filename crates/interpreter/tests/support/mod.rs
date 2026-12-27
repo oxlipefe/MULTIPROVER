@@ -15,7 +15,8 @@
 
 use repo_b_common::primitives::{Address, B256, Bytes, KECCAK256_EMPTY, U256};
 use repo_b_common::receipt::Log;
-use repo_b_interpreter::host::{AccountLoad, BlockEnv, TxEnv};
+use repo_b_interpreter::call::CreateKind;
+use repo_b_interpreter::host::{AccountLoad, BlockEnv, CreateTarget, TxEnv};
 use repo_b_interpreter::{
     Host, Interpreter, InterpreterAction, InterpreterOutcome, SStoreResult, SelfDestructResult,
     StateLoad,
@@ -129,6 +130,20 @@ impl Host for NoopHost {
             },
             is_cold: true,
         }
+    }
+
+    /// Toda creación cae en la dirección cero, que acá está vacía.
+    fn create_target(
+        &mut self,
+        _creator: Address,
+        _kind: CreateKind,
+        _init_code: &Bytes,
+        _value: U256,
+    ) -> Option<CreateTarget> {
+        Some(CreateTarget {
+            address: Address::ZERO,
+            is_empty: true,
+        })
     }
 
     fn code_by_address(&mut self, _addr: Address) -> StateLoad<Bytes> {

@@ -13,6 +13,7 @@
 
 extern crate alloc;
 
+pub mod amsterdam;
 pub mod arithmetic;
 pub mod bytecode;
 pub mod call;
@@ -23,7 +24,9 @@ pub mod interpreter;
 pub mod memory;
 pub mod opcode;
 pub mod result;
+pub mod schedule;
 pub mod stack;
+pub mod state_gas;
 #[cfg(feature = "tracer")]
 pub mod tracer;
 
@@ -34,11 +37,12 @@ pub use call::{
 };
 pub use context::CallContext;
 pub use gas::{Gas, MAX_CODE_SIZE, MAX_INITCODE_SIZE};
-pub use host::{Host, SStoreResult, SelfDestructResult, StateLoad};
+pub use host::{CreateTarget, Host, SStoreResult, SelfDestructResult, StateLoad};
 pub use interpreter::Interpreter;
 pub use memory::Memory;
 pub use result::{Halt, InterpreterOutcome};
 pub use stack::Stack;
+pub use state_gas::StateGas;
 #[cfg(feature = "tracer")]
 pub use tracer::{RefundTrackingHost, StepRecord, StepSink};
 

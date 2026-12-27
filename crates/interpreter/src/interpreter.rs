@@ -15,6 +15,8 @@ use repo_b_common::primitives::{Address, B256, Bytes, KECCAK256_EMPTY, U256, kec
 use repo_b_common::receipt::Log;
 use repo_b_common::spec::Spec;
 
+use crate::CALL_DEPTH_LIMIT;
+use crate::amsterdam;
 use crate::arithmetic;
 use crate::bytecode::Bytecode;
 use crate::call::{
@@ -27,7 +29,9 @@ use crate::host::{AccountLoad, Host, SStoreResult, SelfDestructResult};
 use crate::memory::Memory;
 use crate::opcode;
 use crate::result::{Halt, InterpreterOutcome};
+use crate::schedule::AccessCosts;
 use crate::stack::Stack;
+use crate::state_gas::StateGas;
 
 /// `BLOCKHASH` (EIP-2935 aparte): ancestros válidos = `[number-256, number-1]`.
 const BLOCKHASH_WINDOW: u64 = 256;
@@ -80,10 +84,17 @@ pub struct Interpreter {
     /// EIP-3860. Un fork por omisión sería una regla de consenso equivocada
     /// contestada en silencio.
     spec: Spec,
+    /// Los precios de `spec`, resueltos una vez por frame.
+    costs: &'static AccessCosts,
     bytecode: Bytecode,
     stack: Stack,
     memory: Memory,
     gas: Gas,
+    /// EIP-8037: la dimensión de estado de este frame. En cero antes de Amsterdam.
+    state_gas: StateGas,
+    /// EIP-8037: el opcode que suspendió el frame pagó una cuenta nueva. Si el
+    /// sub-frame falla, esa cuenta no existe y el `resume` devuelve el cobro.
+    paid_new_account: bool,
     pc: usize,
     /// EIP-211: output del ÚLTIMO sub-call de ESTE frame. Vacío al entrar
     /// (nunca hereda el del padre).
@@ -101,14 +112,23 @@ impl Interpreter {
     /// Construye el intérprete para un frame. El código a ejecutar sale del
     /// `context` (`bytecode`), que también alimenta los opcodes de contexto.
     pub fn new(context: CallContext, gas_limit: u64, spec: Spec) -> Self {
+        Self::with_meter(context, Gas::new(gas_limit), StateGas::default(), spec)
+    }
+
+    /// Como [`Self::new`], con las dos dimensiones de gas ya abiertas: el frame
+    /// raíz de una tx de Amsterdam arranca con parte del gas gastada.
+    pub fn with_meter(context: CallContext, gas: Gas, state_gas: StateGas, spec: Spec) -> Self {
         let bytecode = Bytecode::analyze(context.bytecode.clone());
         Self {
             context,
             spec,
+            costs: AccessCosts::for_spec(spec),
             bytecode,
             stack: Stack::new(),
             memory: Memory::new(),
-            gas: Gas::new(gas_limit),
+            gas,
+            state_gas,
+            paid_new_account: false,
             pc: 0,
             return_data: Bytes::new(),
             return_window: (0, 0),
@@ -125,6 +145,40 @@ impl Interpreter {
     /// Profundidad de este frame en la pila de calls (raíz = 0).
     pub fn depth(&self) -> usize {
         self.context.depth
+    }
+
+    /// Reemplaza las dos dimensiones de gas de un frame que todavía no corrió.
+    pub fn set_meter(&mut self, gas: Gas, state_gas: StateGas) {
+        self.gas = gas;
+        self.state_gas = state_gas;
+    }
+
+    /// El medidor de estado del frame (EIP-8037).
+    pub fn state_gas(&self) -> StateGas {
+        self.state_gas
+    }
+
+    /// Cobra el depósito del código que devolvió un initcode. Hasta Osaka es un
+    /// precio por byte; desde Amsterdam (EIP-8037), hashearlo es ejecución y
+    /// guardarlo es estado.
+    ///
+    /// # Errors
+    /// `OutOfGas` si no alcanza: la creación falla entera (EIP-2).
+    pub fn charge_code_deposit(&mut self, code_len: usize) -> Result<(), Halt> {
+        let bytes = u64::try_from(code_len).map_err(|_| Halt::OutOfGas)?;
+        let price = |per_unit: u64, units: u64| units.checked_mul(per_unit).ok_or(Halt::OutOfGas);
+        if !self.spec.is_enabled(Spec::Amsterdam) {
+            return self.gas.consume(price(cost::CODE_DEPOSIT, bytes)?);
+        }
+        self.gas
+            .consume(price(cost::KECCAK256_WORD, bytes.div_ceil(32))?)?;
+        let deposit = price(amsterdam::COST_PER_STATE_BYTE, bytes)?;
+        self.state_gas.charge(&mut self.gas, deposit)
+    }
+
+    /// Gas de ejecución gastado por el frame hasta ahora.
+    pub fn gas_used(&self) -> u64 {
+        self.gas.used()
     }
 
     /// Corre hasta que el frame termine **o** abra un sub-frame. `host` es
@@ -175,8 +229,10 @@ impl Interpreter {
             address,
             output,
             gas_remaining,
+            state_gas,
         } = outcome;
         self.gas.restore(gas_remaining);
+        self.absorb_state_gas(&state_gas, address.is_some());
         self.return_data = output;
         let word = address.map_or(U256::ZERO, word_from_address);
         if let Err(reason) = self.stack.push(word) {
@@ -189,8 +245,10 @@ impl Interpreter {
             success,
             output,
             gas_remaining,
+            state_gas,
         } = outcome;
         self.gas.restore(gas_remaining);
+        self.absorb_state_gas(&state_gas, success);
         let (offset, len) = self.return_window;
         let output_len = u64::try_from(output.len()).unwrap_or(u64::MAX);
         let copied = len.min(output_len);
@@ -204,6 +262,24 @@ impl Interpreter {
             U256::ZERO
         };
         self.stack.push(status)
+    }
+
+    /// EIP-8037: recupera el medidor del sub-frame y, si falló, el cobro de la
+    /// cuenta que no llegó a crearse.
+    fn absorb_state_gas(&mut self, child: &StateGas, succeeded: bool) {
+        self.state_gas.absorb(&mut self.gas, child, succeeded);
+        if core::mem::take(&mut self.paid_new_account) && !succeeded {
+            self.state_gas
+                .credit(&mut self.gas, amsterdam::STATE_NEW_ACCOUNT);
+        }
+    }
+
+    /// EIP-8037: cobra la cuenta que el sub-frame está por crear.
+    fn charge_new_account(&mut self) -> Result<(), Halt> {
+        self.state_gas
+            .charge(&mut self.gas, amsterdam::STATE_NEW_ACCOUNT)?;
+        self.paid_new_account = true;
+        Ok(())
     }
 
     /// Idéntico a `run`, pero emite un `StepRecord` (EIP-3155) por opcode a
@@ -301,10 +377,13 @@ impl Interpreter {
                 Err(reason) => self.halt(reason),
             }),
             Control::Revert { offset, len } => StepOutcome::Done(match self.output(offset, len) {
-                Ok(output) => InterpreterOutcome::Revert {
-                    output,
-                    gas_used: self.gas.used(),
-                },
+                Ok(output) => {
+                    self.state_gas.roll_back(&mut self.gas);
+                    InterpreterOutcome::Revert {
+                        output,
+                        gas_used: self.gas.used(),
+                    }
+                }
                 Err(reason) => self.halt(reason),
             }),
             Control::Call(inputs) => {
@@ -563,6 +642,7 @@ impl Interpreter {
                 let addr = address_from_word(self.stack.pop()?);
                 let code = host.code_by_address(addr);
                 self.charge_account_access(code.is_cold)?;
+                self.gas.consume(self.costs.code_read)?;
                 self.stack.push(len_as_word(code.data.len()))?;
                 Ok(Control::Advance(1))
             }
@@ -663,8 +743,8 @@ impl Interpreter {
                 self.log_op(host, n_topics)
             }
             // --- creación de contratos ---
-            opcode::CREATE => self.create_op(false),
-            opcode::CREATE2 => self.create_op(true),
+            opcode::CREATE => self.create_op(host, false),
+            opcode::CREATE2 => self.create_op(host, true),
             opcode::SELFDESTRUCT => self.selfdestruct_op(host),
             // --- sub-calls ---
             opcode::CALL => self.call_op(host, CallKind::Call),
@@ -821,6 +901,57 @@ impl Interpreter {
         Ok(Control::Advance(1))
     }
 
+    /// SSTORE desde Amsterdam (EIP-8037 y EIP-8038): el acceso se cobra siempre,
+    /// la escritura cada vez que el slot se aleja de su valor original, y estrenar
+    /// un slot es gas de estado.
+    ///
+    /// El gas de ejecución se cobra antes que el de estado: quedarse corto no toca
+    /// el reservorio.
+    fn sstore_amsterdam(&mut self, host: &mut dyn Host) -> Result<Control, Halt> {
+        if self.gas.remaining() <= cost::SSTORE_SENTRY {
+            return Err(Halt::OutOfGas);
+        }
+        let key = self.stack.pop()?;
+        let value = self.stack.pop()?;
+        let load = host.sstore(self.context.address, key, value);
+        let SStoreResult {
+            original,
+            current,
+            new,
+        } = load.data;
+        let access = if load.is_cold {
+            amsterdam::COLD_STORAGE_ACCESS
+        } else {
+            cost::WARM_ACCESS
+        };
+        let leaves_original = original == current && current != new;
+        let returns_to_original = current != new && original == new;
+        let write = if leaves_original {
+            amsterdam::STORAGE_WRITE
+        } else {
+            0
+        };
+
+        if returns_to_original && original.is_zero() {
+            self.state_gas
+                .credit(&mut self.gas, amsterdam::STATE_STORAGE_SET);
+        }
+        self.gas
+            .consume(access.checked_add(write).ok_or(Halt::OutOfGas)?)?;
+        if leaves_original && original.is_zero() {
+            self.state_gas
+                .charge(&mut self.gas, amsterdam::STATE_STORAGE_SET)?;
+        }
+        sstore_refund(
+            host,
+            load.data,
+            amsterdam::REFUND_STORAGE_CLEAR,
+            amsterdam::REFUND_STORAGE_WRITE,
+            amsterdam::REFUND_STORAGE_WRITE,
+        );
+        Ok(Control::Advance(1))
+    }
+
     /// SSTORE (EIP-2200/2929/3529), en el orden de la spec: sentry → gate de
     /// static → costo (cold surcharge + base) → refund.
     fn sstore_op(&mut self, host: &mut dyn Host) -> Result<Control, Halt> {
@@ -831,6 +962,9 @@ impl Interpreter {
         }
         if self.context.is_static {
             return Err(Halt::StateChangeDuringStaticCall);
+        }
+        if self.spec.is_enabled(Spec::Amsterdam) {
+            return self.sstore_amsterdam(host);
         }
         // Yellow Paper: µ_s[0] = key (tope), µ_s[1] = value.
         let key = self.stack.pop()?;
@@ -853,7 +987,13 @@ impl Interpreter {
         let surcharge = if load.is_cold { cost::COLD_SLOAD } else { 0 };
         let gas_cost = surcharge.checked_add(base).ok_or(Halt::OutOfGas)?;
         self.gas.consume(gas_cost)?;
-        sstore_refund(host, original, current, new);
+        sstore_refund(
+            host,
+            load.data,
+            refund::SSTORE_CLEARS,
+            refund::SSTORE_SET_UNDO,
+            refund::SSTORE_RESET_UNDO,
+        );
         Ok(Control::Advance(1))
     }
 
@@ -876,12 +1016,7 @@ impl Interpreter {
     /// EIP-2929: costo de un acceso a CUENTA (BALANCE/EXTCODESIZE/
     /// EXTCODECOPY/EXTCODEHASH) — distinto del de storage (`(addr, slot)`).
     fn charge_account_access(&mut self, is_cold: bool) -> Result<(), Halt> {
-        let gas_cost = if is_cold {
-            cost::COLD_ACCOUNT_ACCESS
-        } else {
-            cost::WARM_ACCOUNT_ACCESS
-        };
-        self.gas.consume(gas_cost)
+        self.gas.consume(self.costs.account(is_cold))
     }
 
     /// EXTCODECOPY(address, destOffset, offset, length): access cost de la
@@ -891,6 +1026,7 @@ impl Interpreter {
         let addr = address_from_word(self.stack.pop()?);
         let code = host.code_by_address(addr);
         self.charge_account_access(code.is_cold)?;
+        self.gas.consume(self.costs.code_read)?;
         let dest = self.stack.pop()?;
         let src_offset = self.stack.pop()?;
         let len = self.stack.pop()?;
@@ -960,23 +1096,23 @@ impl Interpreter {
         self.charge_account_access(target_account.is_cold)?;
         // (2) surcharge por mover value.
         if moves_value {
-            self.gas.consume(cost::CALL_VALUE)?;
+            self.gas.consume(self.costs.call_value)?;
         }
         // (3) creación de cuenta: SOLO CALL, solo con value, solo si está
-        // muerta (EIP-161: inexistente o vacía).
-        if kind == CallKind::Call && moves_value && target_account.data.is_empty {
+        // muerta (EIP-161: inexistente o vacía). Desde Amsterdam es gas de
+        // estado y se cobra después de todo el de ejecución (paso 5).
+        let is_amsterdam = self.spec.is_enabled(Spec::Amsterdam);
+        let creates_account = kind == CallKind::Call && moves_value && target_account.data.is_empty;
+        if creates_account && !is_amsterdam {
             self.gas.consume(cost::NEW_ACCOUNT)?;
         }
         // (4) EIP-7702: resolver la delegación es un acceso a cuenta PROPIO,
-        // cobrado ADEMÁS del de `code_address` — 100 fijos + 2500 si la
-        // dirección delegada está fría (revm: `load_account_delegated`). Una
+        // cobrado ADEMÁS del de `code_address`, al precio que le toque a la
+        // dirección delegada (revm: `load_account_delegated`). Una
         // cuenta vacía nunca tiene designator, así que el early-return de revm
         // para `is_empty` no cambia nada acá.
         if let Some(delegated) = host.load_delegated_account(code_address) {
-            self.gas.consume(cost::WARM_ACCOUNT_ACCESS)?;
-            if delegated.is_cold {
-                self.gas.consume(cost::COLD_ACCOUNT_ADDITIONAL)?;
-            }
+            self.charge_account_access(delegated.is_cold)?;
         }
         // (5) las dos ventanas de memoria.
         let (in_offset, in_len) = self.memory_window(in_offset_raw, in_len_raw)?;
@@ -986,6 +1122,9 @@ impl Interpreter {
         } else {
             Bytes::copy_from_slice(self.memory.slice(in_offset, in_len)?)
         };
+        if creates_account && is_amsterdam {
+            self.charge_new_account()?;
+        }
         // (6) EIP-150.
         let forwarded = u64::try_from(requested_gas)
             .unwrap_or(u64::MAX)
@@ -997,12 +1136,14 @@ impl Interpreter {
 
         self.return_window = (out_offset, out_len);
         self.return_data = Bytes::new();
+        let state_gas = self.state_gas.drain();
         Ok(Control::Call(Box::new(self.call_inputs(
             kind,
             code_address,
             value,
             input,
             gas_limit,
+            state_gas,
         ))))
     }
 
@@ -1020,10 +1161,10 @@ impl Interpreter {
     /// 5. `min(remaining, remaining − ⌊remaining/64⌋)` (EIP-150), cobrado.
     ///    **Sin stipend**: CREATE no tiene equivalente al 2300 de CALL.
     ///
-    /// **NO se cobra `NEW_ACCOUNT`**: los 32000 de `G_create` ya incluyen crear
+    /// Hasta Osaka **NO se cobra `NEW_ACCOUNT`**: los 32000 de `G_create` ya incluyen crear
     /// la cuenta (el Yellow Paper los separa de `G_newaccount`, que es de
     /// CALL-con-value y SELFDESTRUCT).
-    fn create_op(&mut self, is_create2: bool) -> Result<Control, Halt> {
+    fn create_op(&mut self, host: &mut dyn Host, is_create2: bool) -> Result<Control, Halt> {
         if self.context.is_static {
             return Err(Halt::StateChangeDuringStaticCall);
         }
@@ -1058,33 +1199,55 @@ impl Interpreter {
             Bytes::copy_from_slice(self.memory.slice(offset, len)?)
         };
 
+        let is_amsterdam = self.spec.is_enabled(Spec::Amsterdam);
         let kind = if is_create2 {
             let salt = self.stack.pop()?;
             let hash_cost = len
                 .div_ceil(32)
                 .checked_mul(cost::KECCAK256_WORD)
                 .ok_or(Halt::OutOfGas)?;
-            self.gas.consume(cost::CREATE)?;
+            self.gas.consume(self.costs.create)?;
             self.gas.consume(hash_cost)?;
             CreateKind::Create2 { salt }
         } else {
-            self.gas.consume(cost::CREATE)?;
+            self.gas.consume(self.costs.create)?;
             CreateKind::Create
+        };
+
+        // El buffer de returndata se limpia ya: si la creación no llega a
+        // ejecutarse (depth/fondos/colisión), el frame no debe seguir viendo el
+        // output de una call anterior.
+        self.return_data = Bytes::new();
+        // EIP-8037: la cuenta nueva se paga ANTES de separar el gas del hijo, y
+        // solo si la creación va a ejecutarse.
+        let address = if is_amsterdam {
+            let target = if self.context.depth < CALL_DEPTH_LIMIT {
+                host.create_target(self.context.address, kind, &init_code, value)
+            } else {
+                None
+            };
+            let Some(target) = target else {
+                self.stack.push(U256::ZERO)?;
+                return Ok(Control::Advance(1));
+            };
+            if target.is_empty {
+                self.charge_new_account()?;
+            }
+            Some(target.address)
+        } else {
+            None
         };
 
         let gas_limit = max_forwardable(self.gas.remaining());
         self.gas.consume(gas_limit)?;
-
-        // El buffer de returndata se limpia ya: si el executor decide no
-        // ejecutar (depth/fondos/colisión), el frame no debe seguir viendo el
-        // output de una call anterior.
-        self.return_data = Bytes::new();
         Ok(Control::Create(Box::new(CreateInputs {
             creator: self.context.address,
             kind,
             value,
             init_code,
             gas_limit,
+            state_gas: self.state_gas.drain(),
+            address,
             is_static: self.context.is_static,
         })))
     }
@@ -1116,11 +1279,18 @@ impl Interpreter {
             target_exists,
             previously_destroyed: _,
         } = load.data;
-        if had_value && !target_exists {
+        let is_amsterdam = self.spec.is_enabled(Spec::Amsterdam);
+        let creates_account = had_value && !target_exists;
+        if creates_account && !is_amsterdam {
             self.gas.consume(cost::NEW_ACCOUNT)?;
         }
         if load.is_cold {
-            self.gas.consume(cost::SELFDESTRUCT_COLD)?;
+            self.gas.consume(self.costs.selfdestruct_cold)?;
+        }
+        if creates_account && is_amsterdam {
+            self.gas.consume(amsterdam::ACCOUNT_WRITE)?;
+            self.state_gas
+                .charge(&mut self.gas, amsterdam::STATE_NEW_ACCOUNT)?;
         }
         Ok(Control::Stop)
     }
@@ -1134,6 +1304,7 @@ impl Interpreter {
         value: U256,
         input: Bytes,
         gas_limit: u64,
+        state_gas: u64,
     ) -> CallInputs {
         let (target, caller, apparent_value, is_static) = match kind {
             // Contexto y storage del target; caller = quien ejecuta.
@@ -1173,6 +1344,7 @@ impl Interpreter {
             value: apparent_value,
             input,
             gas_limit,
+            state_gas,
             is_static,
         }
     }
@@ -1302,8 +1474,11 @@ impl Interpreter {
         self.memory.write_padded(dest, source, src_offset, len)
     }
 
-    /// Semántica de Halt: consume TODO el gas.
-    fn halt(&mut self, reason: Halt) -> InterpreterOutcome {
+    /// Semántica de Halt: consume TODO el gas de ejecución. El de estado vuelve
+    /// primero a su bolsa (EIP-8037): lo que había desbordado se pierde con el
+    /// resto, el reservorio no.
+    pub fn halt(&mut self, reason: Halt) -> InterpreterOutcome {
+        self.state_gas.roll_back(&mut self.gas);
         self.gas.consume_all();
         InterpreterOutcome::Halt {
             reason,
@@ -1406,28 +1581,39 @@ fn shift_amount(raw: U256) -> Option<usize> {
 
 /// Refund de SSTORE (EIP-3529), literal a la spec (números calculados a mano
 /// en los tests, no derivados de este código).
-fn sstore_refund(host: &mut dyn Host, original: U256, current: U256, new: U256) {
+fn sstore_refund(
+    host: &mut dyn Host,
+    slot: SStoreResult,
+    clears: i64,
+    set_undo: i64,
+    reset_undo: i64,
+) {
+    let SStoreResult {
+        original,
+        current,
+        new,
+    } = slot;
     if current == original {
         // Primer cambio del slot en esta tx: se libera un `original != 0`.
         if current != new && !original.is_zero() && new.is_zero() {
-            host.refund(refund::SSTORE_CLEARS);
+            host.refund(clears);
         }
         return;
     }
     // Slot "dirty": ya se tocó antes en esta misma tx.
     if !original.is_zero() {
         if current.is_zero() {
-            host.refund(-refund::SSTORE_CLEARS);
+            host.refund(-clears);
         }
         if new.is_zero() {
-            host.refund(refund::SSTORE_CLEARS);
+            host.refund(clears);
         }
     }
     if new == original {
         if original.is_zero() {
-            host.refund(refund::SSTORE_SET_UNDO);
+            host.refund(set_undo);
         } else {
-            host.refund(refund::SSTORE_RESET_UNDO);
+            host.refund(reset_undo);
         }
     }
 }

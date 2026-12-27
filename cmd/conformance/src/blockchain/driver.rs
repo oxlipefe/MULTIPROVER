@@ -472,6 +472,11 @@ pub fn run_case_with(test: &BlockchainTest, witness: bool) -> CaseOutcome {
                 {
                     return CaseOutcome::Fail(failure);
                 }
+                // El `postState` inline solo enriquece el diagnóstico del
+                // ÚLTIMO bloque: es el estado final de la cadena, no el de cada
+                // bloque intermedio.
+                let is_last = index.saturating_add(1) == test.blocks.len();
+                let expected_state = is_last.then_some(test.post_state.as_ref()).flatten();
                 validated
                     .and_then(|()| {
                         run_block(&RunBlock {
@@ -488,6 +493,13 @@ pub fn run_case_with(test: &BlockchainTest, witness: bool) -> CaseOutcome {
                             shape,
                         })
                     })
+                    // Ejecutar un bloque no es aceptarlo: lo ejecutado tiene que
+                    // cerrar contra lo que el header declara, sea el bloque válido
+                    // o no.
+                    .and_then(|executed| {
+                        contrast(header, block, &executed, shape, expected_state)
+                            .map_or(Ok(executed), Err)
+                    })
                     .map(|executed| (header, spec, hash, executed))
             }
         };
@@ -495,9 +507,6 @@ pub fn run_case_with(test: &BlockchainTest, witness: bool) -> CaseOutcome {
         match attempt {
             Ok((header, spec, hash, executed)) => {
                 // La dirección peligrosa: aceptar lo que el protocolo rechaza.
-                // Se contrasta ANTES de mirar el post-state, porque un
-                // bloque inválido igual puede producir el root que su propio
-                // header declara.
                 if let Some(exception) = &block.expect_exception {
                     return CaseOutcome::Fail(Failure::new(
                         accepted_invalid_kind(exception),
@@ -507,14 +516,6 @@ pub fn run_case_with(test: &BlockchainTest, witness: bool) -> CaseOutcome {
                              lo ACEPTÓ"
                         ),
                     ));
-                }
-                // El `postState` inline solo enriquece el diagnóstico del
-                // ÚLTIMO bloque: es el estado final de la cadena, no el de cada
-                // bloque intermedio.
-                let is_last = index + 1 == test.blocks.len();
-                let expected_state = is_last.then_some(test.post_state.as_ref()).flatten();
-                if let Some(failure) = contrast(header, block, &executed, shape, expected_state) {
-                    return CaseOutcome::Fail(failure);
                 }
                 if block_access_list_unverified(&header.fields, spec) {
                     passed.bal_unverified = passed.bal_unverified.saturating_add(1);
@@ -1004,6 +1005,19 @@ fn rejection_explained(kind: FailKind, exception: &str) -> Option<bool> {
             exception,
             &["RLP_BLOCK_LIMIT_EXCEEDED"],
         )),
+        // Lo que la ejecución contradice del header. Un motor con un bug propio
+        // también lo contradice, así que solo cuenta el campo que el fixture nombra.
+        FailKind::StateRoot => Some(crate::runner::names_any(exception, &["INVALID_STATE_ROOT"])),
+        FailKind::GasUsed => Some(crate::runner::names_any(exception, &["INVALID_GAS_USED"])),
+        FailKind::ReceiptTrie => Some(crate::runner::names_any(
+            exception,
+            &["INVALID_RECEIPTS_ROOT"],
+        )),
+        FailKind::Bloom => Some(crate::runner::names_any(exception, &["INVALID_LOG_BLOOM"])),
+        FailKind::TransactionsTrie => Some(crate::runner::names_any(
+            exception,
+            &["INVALID_TRANSACTIONS_ROOT"],
+        )),
         _ => None,
     }
 }
@@ -1236,9 +1250,7 @@ fn execute_block(
     }
 
     let receipts = vm.receipts().to_vec();
-    let gas_used = receipts
-        .last()
-        .map_or(0, |receipt| receipt.cumulative_gas_used);
+    let gas_used = vm.block_gas_used();
 
     // EIP-7685: los requests se derivan DESPUÉS de las withdrawals, que por eso
     // se acreditan acá y no en `finish_block` — las dos system calls de abajo
@@ -1424,6 +1436,7 @@ fn journal_esperado(
         changes: completo.changes.clone(),
         closing_outputs: completo.closing_outputs.clone(),
         receipts: completo.receipts.clone(),
+        gas_used: completo.gas_used,
     };
     Journal {
         mode: Mode::Full,
@@ -1518,7 +1531,8 @@ fn verify_roundtrip(
             "bloque {number}: el input no sobrevivió el round-trip"
         )));
     }
-    let veredicto = contrast(args.header, args.block, completo, args.shape, None);
+    let veredicto = contrast(args.header, args.block, completo, args.shape, None)
+        .map(|(Rejection::Protocol(failure) | Rejection::Internal(failure))| failure);
     let guest = repo_b_guest::run_block_input(Mode::Full, &vuelto);
     // EIP-7928: el motor no computa la lista de accesos, así que el guest TIENE
     // que rechazar el bloque, y por esa razón exacta. Es su última regla: que
@@ -1739,7 +1753,7 @@ fn contrast(
     executed: &ExecutedBlock,
     shape: &'static str,
     expected_state: Option<&BTreeMap<Address, FixtureAccount>>,
-) -> Option<Failure> {
+) -> Option<Rejection> {
     let number = header.fields.number;
     let tx_types = block
         .transactions
@@ -1749,11 +1763,11 @@ fn contrast(
     let receipts_root = match roots::receipts_root(&tx_types, &executed.receipts) {
         Ok(root) => root,
         Err(e) => {
-            return Some(Failure::new(
+            return Some(Rejection::Internal(Failure::new(
                 FailKind::ReceiptTrie,
                 error_head(&e.to_string()),
                 format!("bloque {number}: no se pudo armar el receiptTrie: {e}"),
-            ));
+            )));
         }
     };
     let computed = PostExecution {
@@ -1779,26 +1793,32 @@ fn contrast(
             BlockError::GasUsed { .. } => FailKind::GasUsed,
             BlockError::ReceiptsRoot { .. } => FailKind::ReceiptTrie,
             BlockError::LogsBloom => FailKind::Bloom,
-            _ => FailKind::InternalError,
+            _ => {
+                return Some(Rejection::Internal(Failure::new(
+                    FailKind::InternalError,
+                    shape,
+                    message,
+                )));
+            }
         };
-        return Some(Failure::new(kind, shape, message));
+        return Some(Rejection::Protocol(Failure::new(kind, shape, message)));
     }
     let encoded = match encoded_transactions(&block.transactions) {
         Ok(encoded) => encoded,
         Err(e) => {
-            return Some(Failure::new(
+            return Some(Rejection::Internal(Failure::new(
                 FailKind::TransactionsTrie,
                 error_head(&e),
                 format!("no se pudo encodear una tx: {e}"),
-            ));
+            )));
         }
     };
     if let Err(e) = repo_b_block::check_transactions_root(&header.fields, &encoded) {
-        return Some(Failure::new(
+        return Some(Rejection::Protocol(Failure::new(
             FailKind::TransactionsTrie,
             shape,
             format!("bloque {number}: {e}"),
-        ));
+        )));
     }
     // El `withdrawalsRoot` NO se contrasta acá: es una regla de header y vive
     // en `validate_header`, que corre antes de ejecutar. Un bloque cuyo
@@ -1964,7 +1984,7 @@ fn check_blob_schedule(
 
 #[cfg(test)]
 mod tests {
-    use repo_b_common::primitives::U256;
+    use repo_b_common::primitives::{U256, keccak256};
     use repo_b_evm::error::{ConsensusError, InternalError};
 
     use super::*;
@@ -2224,6 +2244,11 @@ mod tests {
     /// Una legacy EIP-155 firmada de verdad para `signed_for`, con el `sender`
     /// declarado igual a la dirección de la clave.
     fn signed_legacy(signed_for: u64) -> FixtureTx {
+        signed_legacy_with(signed_for, |_| ())
+    }
+
+    /// Lo mismo, con los campos que `edit` cambie antes de firmar.
+    fn signed_legacy_with(signed_for: u64, edit: impl FnOnce(&mut FixtureTx)) -> FixtureTx {
         let Ok(key) = k256::ecdsa::SigningKey::from_slice(&SECRET) else {
             panic!("la clave de prueba es una clave de secp256k1");
         };
@@ -2249,6 +2274,7 @@ mod tests {
             s: U256::from(1u8),
             fee_exceeds_u128: false,
         };
+        edit(&mut tx);
         let hash = match super::super::fixture::signed_transaction(&tx)
             .and_then(|f| f.signing_hash(signed_for).map_err(|e| e.0.to_owned()))
         {
@@ -2446,5 +2472,304 @@ mod tests {
             ),
             None
         );
+    }
+
+    fn published(fields: repo_b_block::Header) -> BlockHeader {
+        BlockHeader {
+            hash: fields.hash(),
+            fields,
+        }
+    }
+
+    /// La lista RLP de ítems ya encodeados.
+    fn list_of(items: &[Vec<u8>]) -> Vec<u8> {
+        let payload = items.concat();
+        let mut rlp = Vec::new();
+        alloy_rlp::Header {
+            list: true,
+            payload_length: payload.len(),
+        }
+        .encode(&mut rlp);
+        rlp.extend_from_slice(&payload);
+        rlp
+    }
+
+    /// Un bloque de Paris sin txs sobre un estado vacío: lo ejecutado es
+    /// trivial, así que lo único que puede invalidarlo es lo que `edit` le
+    /// cambie al header.
+    fn empty_block_case(
+        exception: Option<&str>,
+        edit: impl FnOnce(&mut repo_b_block::Header),
+    ) -> BlockchainTest {
+        let empty_root = repo_b_common::primitives::EMPTY_ROOT_HASH;
+        let genesis = repo_b_block::Header {
+            ommers_hash: keccak256([0xc0]),
+            state_root: empty_root,
+            transactions_root: empty_root,
+            receipts_root: empty_root,
+            withdrawals_root: None,
+            number: 0,
+            timestamp: 0,
+            ..shanghai_header()
+        };
+        let mut fields = repo_b_block::Header {
+            parent_hash: genesis.hash(),
+            number: 1,
+            timestamp: 12,
+            ..genesis.clone()
+        };
+        edit(&mut fields);
+        // [header, txs, ommers], con las dos listas vacías.
+        let rlp = list_of(&[fields.rlp(), vec![0xc0], vec![0xc0]]);
+        BlockchainTest {
+            name: "test".to_owned(),
+            network: "Paris".to_owned(),
+            chain_id: 1,
+            pre: BTreeMap::new(),
+            last_block_hash: if exception.is_some() {
+                genesis.hash()
+            } else {
+                fields.hash()
+            },
+            genesis: published(genesis),
+            blocks: vec![TestBlock {
+                expect_exception: exception.map(str::to_owned),
+                header: Some(published(fields)),
+                transactions: Vec::new(),
+                withdrawals: None,
+                ommers: Some(0),
+                rlp: rlp.into(),
+            }],
+            post_state: None,
+            blob_schedule: BTreeMap::new(),
+        }
+    }
+
+    fn rejected_reasons(test: &BlockchainTest) -> Result<Vec<FailKind>, FailKind> {
+        match run_case_with(test, false) {
+            CaseOutcome::Pass(passed) => Ok(passed.rejected.iter().map(|b| b.reason).collect()),
+            CaseOutcome::Fail(failure) => Err(failure.kind),
+        }
+    }
+
+    /// Un bloque está aceptado recién cuando lo ejecutado cierra contra su
+    /// header, y no apenas termina de ejecutarse.
+    #[test]
+    fn a_header_the_execution_contradicts_rejects_the_block() {
+        type Edit = fn(&mut repo_b_block::Header);
+        const WRONG: B256 = B256::repeat_byte(1);
+        let cases: [(&str, FailKind, Edit); 5] = [
+            ("INVALID_STATE_ROOT", FailKind::StateRoot, |h| {
+                h.state_root = WRONG;
+            }),
+            ("INVALID_GAS_USED", FailKind::GasUsed, |h| h.gas_used = 1),
+            ("INVALID_RECEIPTS_ROOT", FailKind::ReceiptTrie, |h| {
+                h.receipts_root = WRONG;
+            }),
+            ("INVALID_LOG_BLOOM", FailKind::Bloom, |h| {
+                h.logs_bloom.0[0] = 1;
+            }),
+            (
+                "INVALID_TRANSACTIONS_ROOT",
+                FailKind::TransactionsTrie,
+                |h| h.transactions_root = WRONG,
+            ),
+        ];
+        for (name, kind, edit) in cases {
+            let named = format!("BlockException.{name}");
+            assert_eq!(
+                rejected_reasons(&empty_block_case(Some(&named), edit)),
+                Ok(vec![kind]),
+                "{name}"
+            );
+            // Rechazarlo por otra cosa que la declarada no es un acierto: es lo
+            // que haría un motor con un bug propio.
+            assert_eq!(
+                rejected_reasons(&empty_block_case(
+                    Some("BlockException.INVALID_REQUESTS"),
+                    edit
+                )),
+                Err(FailKind::WrongRejectionReason),
+                "{name}"
+            );
+            // Y en un bloque válido sigue siendo la falla del motor.
+            assert_eq!(
+                rejected_reasons(&empty_block_case(None, edit)),
+                Err(kind),
+                "{name}"
+            );
+        }
+    }
+
+    /// Si nada lo contradice, un bloque declarado inválido está aceptado.
+    #[test]
+    fn an_invalid_block_that_passes_every_check_is_accepted() {
+        assert_eq!(
+            rejected_reasons(&empty_block_case(None, |_| ())),
+            Ok(vec![])
+        );
+        assert_eq!(
+            rejected_reasons(&empty_block_case(
+                Some("BlockException.INVALID_GAS_USED"),
+                |_| ()
+            )),
+            Err(FailKind::AcceptedInvalidBlock)
+        );
+    }
+
+    /// Un bloque de Amsterdam con una tx que estrena un slot, y su header con lo
+    /// que la ejecución produce salvo `gas_used`, que se declara.
+    struct AmsterdamBlock {
+        test: BlockchainTest,
+        witness: repo_b_common::witness::ExecutionWitness,
+    }
+
+    fn with_run<T>(test: &BlockchainTest, run: impl FnOnce(&RunBlock<'_>) -> T) -> T {
+        let parent = &test.genesis.fields;
+        let Some((block, header)) = test
+            .blocks
+            .first()
+            .and_then(|b| b.header.as_ref().map(|h| (b, h)))
+        else {
+            panic!("el caso tiene un bloque con header");
+        };
+        run(&RunBlock {
+            spec: Spec::Amsterdam,
+            test,
+            block,
+            header,
+            parent_hash: parent.hash(),
+            pre: &test.pre,
+            block_hashes: &BTreeMap::from([(0, parent.hash())]),
+            chain: &BTreeMap::from([(0, Bytes::from(parent.rlp()))]),
+            from_witness: None,
+            witness: false,
+            shape: "test",
+        })
+    }
+
+    fn amsterdam_block(gas_used: u64) -> AmsterdamBlock {
+        const CONTRACT: Address = Address::new([0xc0; 20]);
+        let account = |balance: u64, code: &[u8]| FixtureAccount {
+            balance: U256::from(balance),
+            nonce: 1,
+            code: Bytes::copy_from_slice(code),
+            storage: BTreeMap::new(),
+        };
+        let tx = signed_legacy_with(CHAIN, |tx| {
+            tx.gas_limit = 200_000;
+            tx.to = Some(CONTRACT);
+            tx.value = U256::ZERO;
+        });
+        let stop = &[0x00];
+        let pre = BTreeMap::from([
+            (
+                tx.sender,
+                FixtureAccount {
+                    nonce: 0,
+                    ..account(1_000_000_000, &[])
+                },
+            ),
+            // SSTORE(0, 1).
+            (CONTRACT, account(0, &[0x60, 0x01, 0x5f, 0x55])),
+            // Los dos contratos de cierre tienen que existir.
+            (repo_b_evm::WITHDRAWAL_REQUESTS_ADDRESS, account(0, stop)),
+            (repo_b_evm::CONSOLIDATION_REQUESTS_ADDRESS, account(0, stop)),
+        ]);
+        let empty_root = repo_b_common::primitives::EMPTY_ROOT_HASH;
+        let mut test = empty_block_case(None, |_| ());
+        let genesis = repo_b_block::Header {
+            state_root: compute_state_root(&pre),
+            withdrawals_root: Some(empty_root),
+            blob_gas_used: Some(0),
+            excess_blob_gas: Some(0),
+            parent_beacon_block_root: Some(B256::ZERO),
+            requests_hash: Some(block_requests::requests_hash(&[])),
+            block_access_list_hash: Some(B256::ZERO),
+            slot_number: Some(0),
+            ..test.genesis.fields.clone()
+        };
+        let Ok(encoded) = encoded_transactions(std::slice::from_ref(&tx)) else {
+            panic!("la tx de prueba se encodea");
+        };
+        let transactions_root = roots::transactions_root(&encoded);
+        let mut fields = repo_b_block::Header {
+            parent_hash: genesis.hash(),
+            number: 1,
+            timestamp: 12,
+            slot_number: Some(1),
+            transactions_root,
+            gas_used,
+            ..genesis.clone()
+        };
+        test.network = "Amsterdam".to_owned();
+        test.pre = pre;
+        test.genesis = published(genesis);
+        let publish = |test: &mut BlockchainTest, fields: &repo_b_block::Header| {
+            test.blocks = vec![TestBlock {
+                expect_exception: None,
+                header: Some(published(fields.clone())),
+                transactions: vec![tx.clone()],
+                withdrawals: Some(Vec::new()),
+                ommers: Some(0),
+                rlp: list_of(&[fields.rlp(), list_of(&encoded), vec![0xc0], vec![0xc0]]).into(),
+            }];
+        };
+        publish(&mut test, &fields);
+        let (executed, log) = with_run(&test, |args| {
+            let base = MemoryState::from_pre(args.pre).with_block_hashes(args.block_hashes.clone());
+            let recorder = repo_b_witness::RecordingState::new(Box::new(base));
+            match execute_block(args, &recorder) {
+                Ok(executed) => (executed, recorder.log()),
+                Err(e) => panic!("el bloque de prueba ejecuta: {e:?}"),
+            }
+        });
+        let tx_types = [repo_b_common::transaction::TxType::Legacy];
+        let Ok(receipts_root) = roots::receipts_root(&tx_types, &executed.receipts) else {
+            panic!("los receipts de prueba se encodean");
+        };
+        fields.state_root = compute_state_root(&executed.post);
+        fields.receipts_root = receipts_root;
+        fields.logs_bloom = roots::block_logs_bloom(&executed.receipts);
+        publish(&mut test, &fields);
+        let witness = with_run(&test, |args| {
+            let shape = crate::witness_build::ShapeChanges::of(&executed.changes, args.pre);
+            crate::witness_build::build_block(args.pre, &log, args.chain, 1, &shape)
+        });
+        AmsterdamBlock { test, witness }
+    }
+
+    /// EIP-8037: el `gasUsed` del header es la mayor de las dos dimensiones. El
+    /// guest rechaza cualquier otra cuenta POR EL GAS, antes de llegar a la lista
+    /// de accesos por la que rechaza todo bloque de Amsterdam.
+    #[test]
+    fn the_guest_rejects_an_amsterdam_block_by_its_two_dimensional_gas() {
+        // 12000 + 3000 de la tx, 5 de los PUSH y 12100 del SSTORE.
+        const EXECUTION: u64 = 27_105;
+        const STATE: u64 = 97_920;
+        let verdict = |gas_used| {
+            let AmsterdamBlock { test, witness } = amsterdam_block(gas_used);
+            let input = with_run(&test, |args| guest_input_of(args, &witness));
+            repo_b_guest::run_block_input(repo_b_guest::journal::Mode::Full, &input)
+        };
+        assert_eq!(
+            verdict(STATE),
+            Err(repo_b_guest::GuestError::Block(
+                BlockError::BlockAccessListUnverified {
+                    declared: B256::ZERO
+                }
+            )),
+            "con el gas bien, solo queda la lista de accesos"
+        );
+        for declared in [EXECUTION, EXECUTION + STATE, STATE - 1, STATE + 1] {
+            assert_eq!(
+                verdict(declared),
+                Err(repo_b_guest::GuestError::Block(BlockError::GasUsed {
+                    declared,
+                    computed: STATE,
+                })),
+                "{declared}"
+            );
+        }
     }
 }

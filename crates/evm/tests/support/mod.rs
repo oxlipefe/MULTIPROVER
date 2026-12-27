@@ -74,6 +74,14 @@ impl MemState {
         self
     }
 
+    #[must_use]
+    pub fn with_nonce(mut self, addr: Address, nonce: u64) -> Self {
+        if let Some(account) = self.accounts.get_mut(&addr) {
+            account.nonce = nonce;
+        }
+        self
+    }
+
     /// Rompe el vínculo hash→bytecode de una cuenta: el `State` conoce el
     /// `code_hash` pero no puede servir los bytes (witness incompleto).
     #[must_use]

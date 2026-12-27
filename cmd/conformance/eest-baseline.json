@@ -1,13 +1,11 @@
 {
-  "_comment": "Trinquete del eje state_test, por fork y EXACTO en los dos sentidos: menos es regresión, más se firma moviendo este archivo en un commit explícito. Release tests@v21.0.3, 65 045 casos en scope. Paris..Osaka pasa entero (48 138) y no admite un pin de fallas. Amsterdam es un fork en construcción: pasan 1 815 de 16 907. Sus 15 092 fallas, por causa: 8 254 txs rechazadas por el tope de 2^24 de EIP-7825, que en Amsterdam relaja EIP-8037 y que tapa todo lo demás de esos casos; 5 683 de state root y 78 de logs por el schedule de gas y las reglas nuevas (2780, 7976, 7981, 8037, 8038, 7708, 7954); 784 txs válidas rechazadas por gas intrínseco; 19 por el tope de initcode (7954); y 274 txs inválidas aceptadas (192 INTRINSIC_GAS_TOO_LOW + 82 INTRINSIC_GAS_BELOW_FLOOR_GAS_COST), la dirección peligrosa, pineadas aparte.",
-  "accepted_invalid_tx_by_fork": {
-    "Amsterdam": 274
-  },
+  "_comment": "Trinquete del eje state_test, por fork y EXACTO en los dos sentidos: menos es regresión, más se firma moviendo este archivo en un commit explícito. Release tests@v21.0.3, 65 045 casos en scope. Paris..Osaka pasa entero (48 138) y no admite un pin de fallas. Amsterdam es un fork en construcción: pasan 11 429 de 16 907. Sus 5 478 fallas, por causa: 5 340 de logs (el state root ya coincide; faltan los de transferencia de ETH de EIP-7708), y 119 de state root y 19 txs rechazadas por los topes de código e initcode (EIP-7954) y el SELFDESTRUCT que no quema saldo (EIP-8246). Ninguna tx inválida se acepta.",
+  "accepted_invalid_tx_by_fork": {},
   "failing_by_fork": {
-    "Amsterdam": 15092
+    "Amsterdam": 5478
   },
   "passing_by_fork": {
-    "Amsterdam": 1815,
+    "Amsterdam": 11429,
     "Cancun": 11578,
     "Osaka": 14664,
     "Paris": 3889,

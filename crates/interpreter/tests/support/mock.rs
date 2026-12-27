@@ -15,7 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use repo_b_common::primitives::{Address, B256, Bytes, KECCAK256_EMPTY, U256};
 use repo_b_common::receipt::Log;
-use repo_b_interpreter::host::{AccountLoad, BlockEnv, SelfDestructResult, TxEnv};
+use repo_b_interpreter::call::CreateKind;
+use repo_b_interpreter::host::{AccountLoad, BlockEnv, CreateTarget, SelfDestructResult, TxEnv};
 use repo_b_interpreter::{Host, SStoreResult, StateLoad};
 
 #[derive(Debug, Clone, Copy)]
@@ -45,11 +46,19 @@ pub struct MockHost {
     /// `(cuenta, beneficiary)` de cada SELFDESTRUCT, para que el test audite
     /// que el opcode delegó en el host (y no "movió balance" por su cuenta).
     selfdestructs: Vec<(Address, Address)>,
+    /// Lo que contesta `create_target`; `None` = la creación no se ejecuta.
+    create_target: Option<CreateTarget>,
 }
 
 impl MockHost {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    #[must_use]
+    pub fn with_create_target(mut self, target: CreateTarget) -> Self {
+        self.create_target = Some(target);
+        self
     }
 
     #[must_use]
@@ -234,6 +243,17 @@ impl Host for MockHost {
             is_empty: true,
         });
         StateLoad { data, is_cold }
+    }
+
+    /// El destino que el test haya fijado; por defecto, uno vacío.
+    fn create_target(
+        &mut self,
+        _creator: Address,
+        _kind: CreateKind,
+        _init_code: &Bytes,
+        _value: U256,
+    ) -> Option<CreateTarget> {
+        self.create_target
     }
 
     fn code_by_address(&mut self, addr: Address) -> StateLoad<Bytes> {

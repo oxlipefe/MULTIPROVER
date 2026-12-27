@@ -685,7 +685,7 @@ fn run_record_replay() -> ExitCode {
 /// Sale 0 si el harness corrió el set y **no retrocedió** contra el baseline.
 /// NO exige "todo verde": eso es el gate de FASE, no el de esta corrida.
 fn run_eest() -> ExitCode {
-    eprintln!("== Repo B — execution-spec-tests (state_test, Paris..Prague) ==");
+    eprintln!("== Repo B — execution-spec-tests (state_test, Paris..Amsterdam) ==");
     let report = match eest::run() {
         Ok(report) => report,
         Err(e) => {
@@ -713,7 +713,7 @@ fn run_eest() -> ExitCode {
 /// retrocedió contra SU baseline. Los dos baselines son independientes para que
 /// una mejora de un eje no tape una regresión del otro.
 fn run_eest_blockchain() -> ExitCode {
-    eprintln!("== Repo B — execution-spec-tests (blockchain_test, Paris..Prague) ==");
+    eprintln!("== Repo B — execution-spec-tests (blockchain_test, Paris..Amsterdam) ==");
     let report = match blockchain::eest::run() {
         Ok(report) => report,
         Err(e) => {

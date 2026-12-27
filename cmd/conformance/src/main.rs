@@ -6,8 +6,7 @@
 //!
 //! Sin flags corre el subset de fixtures **vendoreados** (`fixtures/`): el
 //! exit code refleja ESTA corrida (una regresión del subset rompe CI) y el
-//! reporte deja explícito que el gate global sigue RED hasta igualar
-//! el set completo de zeth.
+//! reporte dice que el set completo se mide con otros flags.
 
 mod blockchain;
 #[cfg(feature = "diff-revm")]
@@ -1308,17 +1307,14 @@ fn run_vendored_subset() -> ExitCode {
     eprintln!("[diferencial bit-idéntico vs revm] feature ACTIVA: se corre con `--diff <set>`.");
     #[cfg(not(feature = "diff-revm"))]
     eprintln!("[diferencial bit-idéntico vs revm] feature inactiva (`--features diff-revm`).");
-    // Que los dos ejes de EEST cierren sin residuo (`--eest`, `--eest-blockchain`)
-    // no pone el gate global en verde, y a propósito: falta el fuzzing diferencial,
-    // y **cerrarlo es una decisión humana**, no algo que este harness pueda
-    // declararse a sí mismo.
+    // Esta corrida no midió el set completo, así que no dice en qué estado está:
+    // un veredicto escrito a mano acá queda viejo sin que nada lo note.
     eprintln!(
-        "GATE global (existencia): RED — los dos ejes de EEST cerraron; falta el fuzzing \
-         diferencial y cerrarlo es una decisión humana."
+        "Esta corrida mide solo el subset vendoreado. El set completo se mide con `--eest`, \
+         `--eest-blockchain`, `--witness-eest`, `--witness-blocks`, `--diff <set>` y `--fuzz`."
     );
 
-    // Exit = resultado de ESTA corrida (subset vendoreado). El gate global
-    // se mide con `--eest`.
+    // Exit = resultado de ESTA corrida (subset vendoreado).
     if failed == 0 && passed > 0 {
         ExitCode::SUCCESS
     } else {

@@ -20,6 +20,8 @@ license = "Apache-2.0 OR MIT"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+# Formal-verification harnesses (Kani) are compiled only under `cfg(kani)`.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
 
 [workspace.lints.clippy]
 unwrap_used = "warn"

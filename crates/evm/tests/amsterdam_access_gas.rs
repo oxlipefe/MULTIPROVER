@@ -109,9 +109,13 @@ fn reading_an_account_and_reading_its_code_have_their_own_price() {
 #[test]
 fn a_storage_write_is_paid_when_the_slot_leaves_its_original_value() {
     const WRITE: u64 = 12_100; // 2100 del acceso frío + 10000
+    const CLEAR: u64 = 11_616; // 12100 · 4800 / 5000
+    // Estrenar otro slot al final: el tope de un quinto del gas no debe morder.
+    const PADDING: [u8; 5] = [0x60, 1, 0x60, 1, 0x55];
+    const PADDING_GAS: u64 = 6 + WRITE + NEW_SLOT;
     // (valor inicial, escrituras, ejecución, estado, refund)
     #[rustfmt::skip]
-    let cases: [(u64, &[u8], u64, u64, u64); 11] = [
+    let cases: [(u64, &[u8], u64, u64, u64); 14] = [
         (0, &[0], 2_100, 0, 0),
         (0, &[1], WRITE, NEW_SLOT, 0),
         (0, &[1, 2], WRITE + 100, NEW_SLOT, 0),
@@ -123,34 +127,31 @@ fn a_storage_write_is_paid_when_the_slot_leaves_its_original_value() {
             NEW_SLOT,
             10_000,
         ),
+        // El refund de restaurar es uno solo; el crédito de estado también.
+        (0, &[1, 2, 0], WRITE + 200, 0, 10_000),
         (5, &[5], 2_100, 0, 0),
         (5, &[6], WRITE, 0, 0),
         (5, &[6, 7], WRITE + 100, 0, 0),
         (5, &[6, 5], WRITE + 100, 0, 10_000),
-        (5, &[0], WRITE, 0, 11_616),
+        (5, &[0], WRITE, 0, CLEAR),
+        // Vaciarlo ya sucio también se premia, sin volver a pagar la escritura.
+        (5, &[6, 0], WRITE + 100, 0, CLEAR),
+        // Y volver a llenarlo quita ese premio: no es el valor original.
+        (5, &[0, 6], WRITE + 100, 0, 0),
         (5, &[0, 5], WRITE + 100, 0, 10_000),
     ];
     for (initial, writes, execution, new_state, refund) in cases {
         let code: Vec<u8> = writes
             .iter()
             .flat_map(|value| [0x60, *value, 0x5F, 0x55])
+            .chain(PADDING)
             .collect();
         let name = format!("{initial} -> {writes:?}");
         let (gas, refunded) = measure(Spec::Amsterdam, &code, 0, initial);
-        let expected = 5 * writes.len() as u64 + execution + new_state;
+        let expected = 5 * writes.len() as u64 + execution + new_state + PADDING_GAS;
         assert_eq!(gas, expected, "{name}");
-        assert_eq!(refunded, refund.min((15_000 + gas) / 5), "{name}");
+        assert_eq!(refunded, refund, "{name}");
     }
-}
-
-#[test]
-fn clearing_a_slot_refunds_its_full_price_when_the_cap_leaves_room() {
-    // Vaciar el slot 0 y estrenar el 1, para que un quinto del gas alcance.
-    let code = [0x5F, 0x5F, 0x55, 0x60, 1, 0x60, 1, 0x55];
-    let (gas, refund) = measure(Spec::Amsterdam, &code, 0, 5);
-    assert_eq!(gas, 4 + 12_100 + 6 + 12_100 + NEW_SLOT);
-    // 12100 · 4800 / 5000.
-    assert_eq!(refund, 11_616);
 }
 
 #[test]

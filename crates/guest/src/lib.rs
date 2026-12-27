@@ -48,7 +48,10 @@
 //!    (EIP-7928), pero al fork todavía le faltan reglas en el motor: `Full`
 //!    termina en `BlockError::ForkUnderConstruction` y no hay journal. Los modos
 //!    ablacionados no llegan a esa regla, igual que no llegan al `stateRoot`, y
-//!    por eso no nombran ningún bloque.
+//!    por eso no nombran ningún bloque. `Mode::StateTest` tampoco: corre
+//!    transacciones sueltas y sí publica un journal con `fork = Amsterdam` y su
+//!    `post_state_root`, pero con `block_hash` y `parent_hash` en cero. Eso
+//!    afirma el resultado de esas transacciones, no la validez de un bloque.
 
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]

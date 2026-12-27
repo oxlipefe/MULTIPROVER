@@ -6,9 +6,9 @@
 //! aceptarlo es un bloque inválido probado como válido, y rechazarlo por otra
 //! regla es que los dos no aplicaron la misma.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Mutex;
 
-use core::sync::atomic::{AtomicU64, Ordering};
 use repo_b_common::primitives::Bytes;
 use repo_b_evm::types::Spec;
 use repo_b_guest::GuestError;
@@ -16,6 +16,7 @@ use repo_b_guest::journal::Mode;
 
 use super::driver::{FailKind, Failure, RunBlock};
 use super::fixture::{BlockHeader, BlockchainTest, TestBlock};
+use crate::ratchet::{ForkCounts, UNDER_CONSTRUCTION, is_under_construction};
 
 /// Qué hizo el guest con un bloque que el driver rechazó durante la ejecución.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -146,10 +147,14 @@ pub fn is_mid_execution(kind: FailKind) -> bool {
     )
 }
 
-/// Veredictos del guest sobre los rechazos a mitad de ejecución, por clase del
-/// driver.
-pub static GUEST_EXEC_VERDICTS: std::sync::Mutex<BTreeMap<(&'static str, GuestVerdict), u64>> =
-    std::sync::Mutex::new(BTreeMap::new());
+/// Lo que el guest hizo con los rechazos, que se llena durante la corrida.
+/// `registered` lo completa el eje al terminar.
+pub static JUDGEMENT: Mutex<Judgement> = Mutex::new(Judgement {
+    seen: BTreeMap::new(),
+    registered: ForkCounts::new(),
+    header: ForkCounts::new(),
+    fork_refused: ForkCounts::new(),
+});
 
 /// **Un bloque que el driver rechaza durante la ejecución, el guest también.**
 ///
@@ -177,9 +182,10 @@ pub(super) fn guest_rejects_execution(
         .map_err(|_| repo_b_guest::GuestError::Input("el input no decodifica"))
         .and_then(|decoded| repo_b_guest::run_block_input(Mode::Full, &decoded));
     let verdict = classify_guest_rejection(failure.guest_rule.as_deref(), &guest);
-    if let Ok(mut verdicts) = GUEST_EXEC_VERDICTS.lock() {
-        let entry = verdicts
-            .entry((failure.kind.as_str(), verdict))
+    if let Ok(mut judgement) = JUDGEMENT.lock() {
+        let entry = judgement
+            .seen
+            .entry((args.test.network.clone(), failure.kind.as_str(), verdict))
             .or_default();
         *entry = entry.saturating_add(1);
     }
@@ -245,7 +251,9 @@ pub(super) fn guest_rejects_header(
         .and_then(|decoded| repo_b_guest::run_block_input(Mode::Full, &decoded));
     let verdict = classify_guest_rejection(failure.guest_rule.as_deref(), &guest);
     let Some(what) = verdict.failure() else {
-        GUEST_HEADER_REJECTED.fetch_add(1, Ordering::Relaxed);
+        if let Ok(mut judgement) = JUDGEMENT.lock() {
+            crate::ratchet::bump(&mut judgement.header, &test.network, 1);
+        }
         return None;
     };
     Some(Failure::new(
@@ -260,15 +268,15 @@ pub(super) fn guest_rejects_header(
     ))
 }
 
-/// Bloques que el driver rechaza por su header o su cuerpo y el guest rechazó
-/// por la misma regla.
-pub static GUEST_HEADER_REJECTED: AtomicU64 = AtomicU64::new(0);
-
 /// El baseline del eje: cuántos rechazos juzgó el guest, por clase y
 /// veredicto, y cuántos por su header o su cuerpo. Pineado EXACTO en los dos
 /// sentidos: que bajen los atribuidos es una regresión, y que suban (o
 /// aparezca una clase) es un cambio que se firma en un commit explícito. Sin
 /// esto, "el guest vio todo lo que el eje registró" pasaría con 0 de 0.
+///
+/// Los forks terminados comparten un pin; cada fork en construcción tiene el
+/// suyo en `under_construction`, para que un número de uno no compense el de
+/// otro.
 fn baseline_path() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("witness-blocks-baseline.json")
 }
@@ -278,21 +286,213 @@ fn verdict_key(kind: &str, verdict: GuestVerdict) -> String {
     format!("{kind} ⇒ {}", verdict.as_str())
 }
 
-/// Contrasta lo medido contra el baseline pineado. Sin baseline legible es un
-/// error: el trinquete no se inventa.
-///
-/// # Errors
-/// El baseline falta o no parsea, o algún conteo difiere.
-pub fn check_ratchet(
-    verdicts: &BTreeMap<(&'static str, GuestVerdict), u64>,
-    header_rejected: u64,
-) -> Result<(), String> {
-    let path = baseline_path();
-    let raw = std::fs::read_to_string(&path)
-        .map_err(|e| format!("no pude leer el baseline {}: {e}", path.display()))?;
-    let baseline: serde_json::Value = serde_json::from_str(&raw)
-        .map_err(|e| format!("el baseline {} no parsea: {e}", path.display()))?;
-    let pinned: BTreeMap<String, u64> = baseline
+/// Lo que el eje midió sobre los rechazos, todo por red del caso.
+#[derive(Debug, Default, Clone)]
+pub struct Judgement {
+    /// Los rechazos a mitad de ejecución que el guest vio, por clase y
+    /// veredicto. Incluye los de casos que después fallan.
+    pub seen: BTreeMap<(String, &'static str, GuestVerdict), u64>,
+    /// Los que el eje registró: solo los de casos que pasan.
+    pub registered: ForkCounts,
+    /// Los rechazados por su header o su cuerpo.
+    pub header: ForkCounts,
+    /// Los que el driver acepta y el guest rechaza solo porque a su fork le faltan
+    /// reglas.
+    pub fork_refused: ForkCounts,
+}
+
+/// Los conteos de un grupo de forks, en la forma del baseline.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+struct Pin {
+    mid_execution: BTreeMap<String, u64>,
+    header: u64,
+}
+
+impl Judgement {
+    fn seen_in(&self, fork: &str) -> u64 {
+        self.seen
+            .iter()
+            .filter(|((f, _, _), _)| f == fork)
+            .map(|(_, count)| *count)
+            .sum()
+    }
+
+    /// Lo medido en los forks que `keep` elige.
+    fn pin_of(&self, keep: impl Fn(&str) -> bool) -> Pin {
+        let mut pin = Pin::default();
+        for ((fork, kind, verdict), count) in &self.seen {
+            if keep(fork) {
+                crate::ratchet::bump(&mut pin.mid_execution, &verdict_key(kind, *verdict), *count);
+            }
+        }
+        pin.header = self
+            .header
+            .iter()
+            .filter(|(fork, _)| keep(fork))
+            .map(|(_, count)| *count)
+            .sum();
+        pin
+    }
+
+    /// El juicio completo contra el baseline commiteado.
+    ///
+    /// # Errors
+    /// El baseline falta, no parsea o le falta un campo, o algún conteo difiere.
+    pub fn check_ratchet(&self) -> Result<(), String> {
+        self.check(&crate::ratchet::read_baseline(&baseline_path())?)
+    }
+
+    fn check(&self, baseline: &serde_json::Value) -> Result<(), String> {
+        let mut diffs = Vec::new();
+        self.check_finished(baseline, &mut diffs)?;
+        for fork in UNDER_CONSTRUCTION {
+            self.check_under_construction(fork, baseline, &mut diffs)?;
+        }
+        if let Some(pinned) = baseline
+            .get("under_construction")
+            .and_then(serde_json::Value::as_object)
+        {
+            for fork in pinned.keys().filter(|f| !is_under_construction(f)) {
+                diffs.push(format!(
+                    "`under_construction.{fork}`: {fork} es un fork terminado, no admite un pin propio"
+                ));
+            }
+        }
+        if diffs.is_empty() {
+            return Ok(());
+        }
+        Err(format!(
+            "el juicio del guest se movió contra su baseline ({}): {}. Si es un cambio \
+             deliberado, se firma moviendo el baseline en un commit explícito.",
+            baseline_path().display(),
+            diffs.join("; ")
+        ))
+    }
+
+    /// Un fork terminado no tiene casos que fallen, así que el guest tiene que
+    /// haber visto exactamente los rechazos que el eje registró, red por red: si
+    /// el camino se apagara en silencio, nada más lo diría.
+    fn check_finished(
+        &self,
+        baseline: &serde_json::Value,
+        diffs: &mut Vec<String>,
+    ) -> Result<(), String> {
+        let forks: BTreeSet<&str> = self
+            .seen
+            .keys()
+            .map(|(fork, _, _)| fork.as_str())
+            .chain(self.registered.keys().map(String::as_str))
+            .filter(|fork| !is_under_construction(fork))
+            .collect();
+        for fork in forks {
+            let (seen, registered) = (
+                self.seen_in(fork),
+                self.registered.get(fork).copied().unwrap_or_default(),
+            );
+            if seen != registered {
+                diffs.push(format!(
+                    "{fork}: el guest vio {seen} rechazos a mitad de ejecución y el eje \
+                     registró {registered}"
+                ));
+            }
+        }
+        for (fork, count) in &self.fork_refused {
+            if !is_under_construction(fork) && *count > 0 {
+                diffs.push(format!(
+                    "{fork}: el guest rechazó {count} bloques por fork incompleto"
+                ));
+            }
+        }
+        ratchet_diff(
+            "Paris..BPO2",
+            &read_pin(baseline)?,
+            &self.pin_of(|fork| !is_under_construction(fork)),
+            diffs,
+        );
+        Ok(())
+    }
+
+    /// En un fork en construcción el eje no registra los rechazos de los casos
+    /// que fallan y el guest sí los ve, así que los dos números difieren. Cada
+    /// uno se compara contra su propio pin.
+    fn check_under_construction(
+        &self,
+        fork: &str,
+        baseline: &serde_json::Value,
+        diffs: &mut Vec<String>,
+    ) -> Result<(), String> {
+        let pinned = baseline
+            .get("under_construction")
+            .and_then(|v| v.get(fork))
+            .ok_or_else(|| format!("el baseline no trae `under_construction.{fork}`"))?;
+        ratchet_diff(fork, &read_pin(pinned)?, &self.pin_of(|f| f == fork), diffs);
+        for (field, counts) in [
+            ("registered_mid_execution", &self.registered),
+            ("fork_refused", &self.fork_refused),
+        ] {
+            let want = read_count(pinned, field)?;
+            let got = counts.get(fork).copied().unwrap_or_default();
+            if want != got {
+                diffs.push(format!("{fork}: `{field}`: baseline {want}, medido {got}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Rechazos a mitad de ejecución que el guest no atribuyó a la regla del
+    /// driver, en cualquier fork.
+    #[must_use]
+    pub fn unattributed(&self) -> u64 {
+        self.seen
+            .iter()
+            .filter(|((_, _, verdict), _)| *verdict != GuestVerdict::Attributed)
+            .map(|(_, count)| *count)
+            .sum()
+    }
+
+    pub fn print(&self) {
+        for (title, building) in [("Paris..BPO2", false), ("en construcción", true)] {
+            let keep = |fork: &str| is_under_construction(fork) == building;
+            let pin = self.pin_of(keep);
+            let sum = |counts: &ForkCounts| -> u64 {
+                counts
+                    .iter()
+                    .filter(|(fork, _)| keep(fork))
+                    .map(|(_, count)| *count)
+                    .sum()
+            };
+            let seen: u64 = pin.mid_execution.values().sum();
+            let registered = sum(&self.registered);
+            eprintln!(
+                "{title}: el guest vio {seen} bloques rechazados a mitad de ejecución (el eje \
+                 registró {registered}) y rechazó {} por su header o su cuerpo",
+                pin.header
+            );
+            for (key, count) in &pin.mid_execution {
+                eprintln!("  {count:>7}  {key}");
+            }
+            if building {
+                eprintln!(
+                    "[KNOWN] fork en construcción: {} rechazos son de casos que fallan y el eje \
+                     no registra; el guest rechaza además {} bloques que el driver acepta, solo \
+                     porque nadie verifica su `blockAccessListHash` (EIP-7928)",
+                    seen.saturating_sub(registered),
+                    sum(&self.fork_refused)
+                );
+            }
+        }
+    }
+}
+
+fn read_count(value: &serde_json::Value, field: &str) -> Result<u64, String> {
+    value
+        .get(field)
+        .and_then(serde_json::Value::as_u64)
+        .ok_or_else(|| format!("el baseline no trae el conteo `{field}`"))
+}
+
+fn read_pin(value: &serde_json::Value) -> Result<Pin, String> {
+    let mid_execution = value
         .get("guest_mid_execution")
         .and_then(serde_json::Value::as_object)
         .ok_or("el baseline no trae `guest_mid_execution`")?
@@ -304,52 +504,34 @@ pub fn check_ratchet(
                 .ok_or_else(|| format!("`{key}` no es un conteo"))
         })
         .collect::<Result<_, String>>()?;
-    let pinned_header = baseline
-        .get("guest_header_rejected")
-        .and_then(serde_json::Value::as_u64)
-        .ok_or("el baseline no trae `guest_header_rejected`")?;
-    let measured: BTreeMap<String, u64> = verdicts
-        .iter()
-        .map(|((kind, verdict), count)| (verdict_key(kind, *verdict), *count))
-        .collect();
-    ratchet_diff(&pinned, &measured, pinned_header, header_rejected)
+    Ok(Pin {
+        mid_execution,
+        header: read_count(value, "guest_header_rejected")?,
+    })
 }
 
 /// Las diferencias entre lo pineado y lo medido, en los dos sentidos.
-fn ratchet_diff(
-    pinned: &BTreeMap<String, u64>,
-    measured: &BTreeMap<String, u64>,
-    pinned_header: u64,
-    header_rejected: u64,
-) -> Result<(), String> {
-    let mut diffs = Vec::new();
+fn ratchet_diff(group: &str, pinned: &Pin, measured: &Pin, diffs: &mut Vec<String>) {
     for key in pinned
+        .mid_execution
         .keys()
-        .chain(measured.keys())
-        .collect::<std::collections::BTreeSet<_>>()
+        .chain(measured.mid_execution.keys())
+        .collect::<BTreeSet<_>>()
     {
         let (want, got) = (
-            pinned.get(key).copied().unwrap_or(0),
-            measured.get(key).copied().unwrap_or(0),
+            pinned.mid_execution.get(key).copied().unwrap_or(0),
+            measured.mid_execution.get(key).copied().unwrap_or(0),
         );
         if want != got {
-            diffs.push(format!("`{key}`: baseline {want}, medido {got}"));
+            diffs.push(format!("{group}: `{key}`: baseline {want}, medido {got}"));
         }
     }
-    if pinned_header != header_rejected {
+    if pinned.header != measured.header {
         diffs.push(format!(
-            "rechazos por header o cuerpo: baseline {pinned_header}, medido {header_rejected}"
+            "{group}: rechazos por header o cuerpo: baseline {}, medido {}",
+            pinned.header, measured.header
         ));
     }
-    if diffs.is_empty() {
-        return Ok(());
-    }
-    Err(format!(
-        "el juicio del guest se movió contra su baseline ({}): {}. Si es un cambio \
-         deliberado, se firma moviendo el baseline en un commit explícito.",
-        baseline_path().display(),
-        diffs.join("; ")
-    ))
 }
 
 #[cfg(test)]
@@ -578,46 +760,149 @@ mod tests {
         }
     }
 
+    const REQUESTS: &str = "requests";
+
+    fn judgement(osaka: u64, amsterdam: u64) -> Judgement {
+        let forks = |o: u64, a: u64| {
+            ForkCounts::from([("Osaka".to_owned(), o), ("Amsterdam".to_owned(), a)])
+        };
+        Judgement {
+            seen: BTreeMap::from([
+                (
+                    ("Osaka".to_owned(), REQUESTS, GuestVerdict::Attributed),
+                    osaka,
+                ),
+                (
+                    ("Amsterdam".to_owned(), REQUESTS, GuestVerdict::Attributed),
+                    amsterdam,
+                ),
+            ]),
+            registered: forks(osaka, 1),
+            header: forks(5, 6),
+            fork_refused: ForkCounts::from([("Amsterdam".to_owned(), 9)]),
+        }
+    }
+
+    fn pinned() -> serde_json::Value {
+        serde_json::json!({
+            "guest_mid_execution": {"requests ⇒ atribuido": 2},
+            "guest_header_rejected": 5,
+            "under_construction": {"Amsterdam": {
+                "guest_mid_execution": {"requests ⇒ atribuido": 4},
+                "guest_header_rejected": 6,
+                "registered_mid_execution": 1,
+                "fork_refused": 9,
+            }},
+        })
+    }
+
     /// El trinquete exige igualdad en los dos sentidos: un atribuido de menos
-    /// rompe, uno de más también, y 0 contra 0 en una clase pineada no pasa.
+    /// rompe, uno de más también, y una clase o un veredicto nuevos también. En
+    /// un fork en construcción, que el guest vea más que el eje es lo pineado.
     #[test]
     fn the_ratchet_pins_every_count_both_ways() {
-        let pinned = BTreeMap::from([("requests ⇒ atribuido".to_owned(), 2)]);
-        let same = pinned.clone();
-        assert!(ratchet_diff(&pinned, &same, 5, 5).is_ok());
-        let fewer = BTreeMap::from([("requests ⇒ atribuido".to_owned(), 1)]);
-        assert!(ratchet_diff(&pinned, &fewer, 5, 5).is_err());
-        let more = BTreeMap::from([("requests ⇒ atribuido".to_owned(), 3)]);
-        assert!(ratchet_diff(&pinned, &more, 5, 5).is_err());
-        assert!(ratchet_diff(&pinned, &BTreeMap::new(), 5, 5).is_err());
-        let new_class = BTreeMap::from([
-            ("requests ⇒ atribuido".to_owned(), 2),
-            ("requests ⇒ no atribuido (witness)".to_owned(), 1),
-        ]);
-        assert!(ratchet_diff(&pinned, &new_class, 5, 5).is_err());
-        assert!(ratchet_diff(&pinned, &same, 5, 4).is_err());
+        assert_eq!(judgement(2, 4).check(&pinned()), Ok(()));
+        for (osaka, amsterdam) in [(1, 4), (3, 4), (0, 4), (2, 3), (2, 5), (2, 0)] {
+            assert!(
+                judgement(osaka, amsterdam).check(&pinned()).is_err(),
+                "{osaka} {amsterdam}"
+            );
+        }
+        for fork in ["Osaka", "Amsterdam"] {
+            let mut new_verdict = judgement(2, 4);
+            new_verdict
+                .seen
+                .insert((fork.to_owned(), REQUESTS, GuestVerdict::Unattributed), 1);
+            assert!(new_verdict.check(&pinned()).is_err(), "{fork}");
+            assert_eq!(new_verdict.unattributed(), 1);
+            type Field = fn(&mut Judgement) -> &mut ForkCounts;
+            let fields: [Field; 3] = [
+                |j| &mut j.header,
+                |j| &mut j.registered,
+                |j| &mut j.fork_refused,
+            ];
+            for change in fields {
+                let mut moved = judgement(2, 4);
+                crate::ratchet::bump(change(&mut moved), fork, 1);
+                assert!(moved.check(&pinned()).is_err(), "{fork}");
+            }
+        }
+    }
+
+    /// Un rechazo de más en Amsterdam no tapa uno de menos en Osaka.
+    #[test]
+    fn a_fork_under_construction_does_not_compensate_a_finished_one() {
+        assert!(judgement(1, 5).check(&pinned()).is_err());
+        assert!(judgement(3, 3).check(&pinned()).is_err());
+    }
+
+    /// Dos redes terminadas no se compensan entre sí: la igualdad entre lo que
+    /// el guest vio y lo que el eje registró es red por red.
+    #[test]
+    fn seen_and_registered_agree_network_by_network() {
+        let mut crossed = judgement(2, 4);
+        crossed.registered.insert("Osaka".to_owned(), 1);
+        crossed.registered.insert("Prague".to_owned(), 1);
+        let Err(e) = crossed.check(&pinned()) else {
+            panic!("dos redes se compensaron");
+        };
+        assert!(e.contains("Osaka") && e.contains("Prague"), "{e}");
+    }
+
+    /// Un campo ausente no es un cero, y un fork terminado no tiene pin propio.
+    #[test]
+    fn a_missing_field_or_a_finished_fork_with_its_own_pin_is_an_error() {
+        let good = judgement(2, 4);
+        for field in [
+            "guest_mid_execution",
+            "guest_header_rejected",
+            "under_construction",
+        ] {
+            let mut without = pinned();
+            if let Some(object) = without.as_object_mut() {
+                object.remove(field);
+            }
+            assert!(good.check(&without).is_err(), "{field}");
+        }
+        for field in [
+            "guest_mid_execution",
+            "guest_header_rejected",
+            "registered_mid_execution",
+            "fork_refused",
+        ] {
+            let mut without = pinned();
+            if let Some(object) = without["under_construction"]["Amsterdam"].as_object_mut() {
+                object.remove(field);
+            }
+            assert!(good.check(&without).is_err(), "Amsterdam.{field}");
+        }
+        let mut exempt = pinned();
+        exempt["under_construction"]["Osaka"] = serde_json::json!({});
+        assert!(good.check(&exempt).is_err());
     }
 
     /// El baseline commiteado parsea y no pinea un solo veredicto que no sea
     /// atribuido.
     #[test]
     fn the_committed_baseline_only_pins_attributed_verdicts() {
-        let Ok(raw) = std::fs::read_to_string(baseline_path()) else {
-            panic!("el baseline no se puede leer");
+        let value = match crate::ratchet::read_baseline(&baseline_path()) {
+            Ok(value) => value,
+            Err(e) => panic!("{e}"),
         };
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else {
-            panic!("el baseline no parsea");
-        };
-        let Some(pinned) = value
-            .get("guest_mid_execution")
-            .and_then(serde_json::Value::as_object)
-        else {
-            panic!("el baseline no trae guest_mid_execution");
-        };
-        assert!(!pinned.is_empty());
-        for (key, count) in pinned {
-            assert!(key.ends_with("⇒ atribuido"), "{key}");
-            assert!(count.as_u64().is_some_and(|n| n > 0), "{key}");
+        let mut pins = vec![read_pin(&value)];
+        for fork in UNDER_CONSTRUCTION {
+            pins.push(read_pin(&value["under_construction"][fork]));
+        }
+        for pin in pins {
+            let pin = match pin {
+                Ok(pin) => pin,
+                Err(e) => panic!("{e}"),
+            };
+            assert!(!pin.mid_execution.is_empty());
+            for (key, count) in &pin.mid_execution {
+                assert!(key.ends_with("⇒ atribuido"), "{key}");
+                assert!(*count > 0, "{key}");
+            }
         }
     }
 }

@@ -135,6 +135,9 @@ fn checked_range_mut(data: &mut [u8], offset: u64, len: usize) -> Result<&mut [u
     data.get_mut(start..end).ok_or(Halt::OutOfOffset)
 }
 
+#[cfg(kani)]
+mod proofs;
+
 #[cfg(test)]
 mod tests {
     use super::*;

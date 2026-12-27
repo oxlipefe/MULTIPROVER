@@ -49,9 +49,11 @@ repo-b-guest = { path = "crates/guest" }
 alloy-primitives = { version = "1.6", default-features = false, features = ["rlp"] }
 alloy-rlp = { version = "0.3", default-features = false, features = ["derive"] }
 
-# EVM oráculo del diferencial (cuarentena en cmd/conformance; de zeth: pin exacto)
+# EVM oráculo del diferencial (cuarentena en cmd/conformance). Pin exacto: el
+# juez no cambia sin que alguien lo decida y corra el diferencial completo. Es
+# la última release publicada de revm, por delante del pin de zeth (=38.0.0).
 # `tracer` habilita su inspector EIP-3155 — el otro lado del primer-paso-divergente.
-revm = { version = "=38.0.0", default-features = false, features = ["std", "tracer"] }
+revm = { version = "=43.0.3", default-features = false, features = ["std", "tracer"] }
 
 # Harness de conformance (std, SOLO cmd/): trie para el post-state root de los
 # EF tests (la misma familia alloy que usan reth/zeth) + parsing de fixtures.

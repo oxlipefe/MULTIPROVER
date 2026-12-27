@@ -14,8 +14,28 @@
 #     De cada uno: `Cargo.toml`, `Cargo.lock`, `build.rs`,
 #     `rust-toolchain.toml` y todo `src/`. Los `tests/` y `benches/` no
 #     entran al binario y quedan afuera.
-#   - El `Cargo.toml` raíz: los crates del motor heredan de él versiones,
-#     features y lints (`workspace = true`).
+#   - El `Cargo.toml` raíz, salvo lo que el guest no hereda: los crates del
+#     motor heredan de él versiones, features y lints (`workspace = true`),
+#     pero `[workspace.dependencies]` también declara dependencias solo de
+#     host (el oráculo del diferencial, el harness). Hashear la raíz entera
+#     hacía que subir una de ésas pusiera rojo el chequeo sin que el ELF
+#     pudiera cambiar, y un chequeo que se pone rojo por lo que no mide
+#     enseña a re-registrar sin mirar.
+#     La regla, mecánica y fail-closed (`--raiz-heredada`):
+#       * Se excluye SOLO una entrada de `[workspace.dependencies]` de una
+#         línea (`x = "v"` o `x = { ... }`) que ningún manifiesto de los
+#         crates de abajo hereda, junto con el bloque de comentarios pegado
+#         encima de ella. Heredar es `x.workspace = true` o
+#         `x = { workspace = true, ... }` en CUALQUIER tabla del manifiesto
+#         (`dependencies`, `dev-`, `build-`, `target.*`): los `dev-` no entran
+#         al ELF, pero ante la duda se hashea.
+#       * Una entrada multilínea o con una forma que no se reconoce se hashea
+#         aunque nadie la herede.
+#       * Si un manifiesto menciona `workspace` de una forma que el script no
+#         reconoce (p. ej. la tabla `[dependencies.x]`), no se excluye nada:
+#         la raíz entra entera.
+#       * Todo lo demás de la raíz (`[workspace]`, `[workspace.package]`,
+#         lints, `[profile.*]`, `[patch.*]`) entra entero.
 #   - La entrada de `ere-dockerized` del `Cargo.lock` raíz: fija la imagen con
 #     la que `zkvm compile` compila. El resto de ese lock es del host y un
 #     cambio ahí no toca el ELF.
@@ -29,6 +49,8 @@
 #   bash scripts/guest-sources-digest.sh --check    sale 1 si los pines están desactualizados
 #   bash scripts/guest-sources-digest.sh --write    registra el digest actual (al re-pinear)
 #   bash scripts/guest-sources-digest.sh --list     las fuentes, una por línea
+#   bash scripts/guest-sources-digest.sh --raiz-heredada <raíz> <manifiestos...>
+#                                                   el texto de la raíz que entra al digest
 set -euo pipefail
 
 ROOT=$(cd -- "$(dirname -- "$0")/.." && pwd)
@@ -60,11 +82,80 @@ fuentes() {
   echo "Cargo.toml"
 }
 
+# Los nombres que algún manifiesto hereda de la raíz, uno por línea; `?` si
+# alguno menciona `workspace` de una forma que no se reconoce.
+heredadas() {
+  awk '
+    { l = $0; sub(/^[ \t]+/, "", l) }
+    l == "" || l ~ /^#/ { next }
+    l ~ /^\[/ { sec = l; next }
+    l ~ /^[A-Za-z0-9_-]+[ \t]*\.[ \t]*workspace[ \t]*=[ \t]*true[ \t]*(#.*)?$/ {
+      n = l; sub(/[ \t]*\..*/, "", n); print n; next
+    }
+    l ~ /^[A-Za-z0-9_-]+[ \t]*=[ \t]*\{.*workspace[ \t]*=[ \t]*true[ \t]*[,}]/ {
+      n = l; sub(/[ \t]*=.*/, "", n); print n; next
+    }
+    l ~ /workspace/ {
+      if (sec == "[lints]" && l ~ /^workspace[ \t]*=[ \t]*true[ \t]*(#.*)?$/) next
+      print "?"
+    }
+  ' "$@"
+}
+
+# La raíz ($1) tal como entra al digest, contra los manifiestos del resto de
+# los argumentos. La regla está en la cabecera.
+raiz_heredada() {
+  local raiz=$1
+  shift
+  local h
+  h=$(heredadas "$@" | tr '\n' ' ')
+  awk -v heredadas="$h" '
+    function saldo(s,   i, c, q, n) {
+      n = 0; q = 0
+      for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (c == "\"") q = !q
+        else if (!q && c == "#") break
+        else if (!q && (c == "[" || c == "{")) n++
+        else if (!q && (c == "]" || c == "}")) n--
+      }
+      return n
+    }
+    function vaciar() { printf "%s", buf; buf = "" }
+    BEGIN {
+      k = split(heredadas, hs, " ")
+      for (i = 1; i <= k; i++) { if (hs[i] == "?") todo = 1; her[hs[i]] = 1 }
+    }
+    todo { print; next }
+    prof != 0 { print; prof += saldo($0); next }
+    /^[ \t]*\[/ { vaciar(); sec = $0; gsub(/[ \t]/, "", sec); print; prof = saldo($0); next }
+    sec != "[workspace.dependencies]" { print; next }
+    /^[ \t]*#/ { buf = buf $0 "\n"; next }
+    /^[A-Za-z0-9_-]+[ \t]*=[ \t]*("[^"]*"|\{[^{}]*\})[ \t]*(#.*)?$/ && saldo($0) == 0 {
+      n = $0; sub(/[ \t]*=.*/, "", n)
+      if (!(n in her)) { buf = ""; next }
+    }
+    { vaciar(); print; prof = saldo($0) }
+    END { vaciar() }
+  ' "$raiz"
+}
+
+manifiestos() {
+  local c
+  for c in $CRATES; do echo "crates/$c/Cargo.toml"; done
+}
+
 digest() {
   local f
   {
     while IFS= read -r f; do
       [[ -f "$f" ]] || continue
+      if [[ "$f" == "Cargo.toml" ]]; then
+        # shellcheck disable=SC2046 # rutas sin espacios, una por crate
+        printf '%s  %s\n' "$(raiz_heredada Cargo.toml $(manifiestos) | sha256_de)" \
+          "Cargo.toml (lo que heredan los crates del guest)"
+        continue
+      fi
       printf '%s  %s\n' "$(sha256_de < "$f")" "$f"
     done < <(fuentes)
     # La imagen del compilador, como texto: nombre, versión y fuente pineada.
@@ -78,6 +169,12 @@ pineado_en() { awk '$1 == "commit" { print $2; exit }' "$PINES" 2>/dev/null; }
 modo="${1:-}"
 case "$modo" in
   --list) fuentes; exit 0 ;;
+  --raiz-heredada)
+    shift
+    [[ $# -ge 1 ]] || { echo "uso: guest-sources-digest.sh --raiz-heredada <raíz> <manifiestos...>" >&2; exit 2; }
+    for f in "$@"; do [[ -f "$f" ]] || { echo "error: no existe $f" >&2; exit 2; }; done
+    raiz_heredada "$@"
+    exit 0 ;;
   --write)
     actual=$(digest)
     {

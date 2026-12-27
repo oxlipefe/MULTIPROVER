@@ -15,6 +15,8 @@ mod diff;
 mod eest;
 mod fixture;
 mod fuzz;
+#[cfg(test)]
+mod guest_digest_tests;
 mod import;
 mod level3;
 mod level3_known;
@@ -782,7 +784,10 @@ fn run_gen_tx_signature() -> ExitCode {
 #[cfg(feature = "diff-revm")]
 fn run_diff(target: &str) -> ExitCode {
     let dir = resolve_fixture_path(target);
-    eprintln!("== Repo B — diferencial bit-idéntico vs revm =38.0.0 ==");
+    eprintln!(
+        "== Repo B — diferencial bit-idéntico vs revm ={} ==",
+        fuzz::ledger::REVM_PINNED_VERSION
+    );
     eprintln!("set: {}", dir.display());
     eprintln!();
 
@@ -889,7 +894,10 @@ fn run_fuzz() -> ExitCode {
         return run_fleet_campaign(&args, generator);
     }
 
-    eprintln!("== Repo B — fuzzing diferencial vs revm =38.0.0 ==");
+    eprintln!(
+        "== Repo B — fuzzing diferencial vs revm ={} ==",
+        fuzz::ledger::REVM_PINNED_VERSION
+    );
     // El anotador de causa raíz es **opt-in y está fuera del camino del
     // veredicto**: sin `--llm`, la campaña produce exactamente el mismo
     // veredicto, los mismos clusters y el mismo exit code. Va como test.

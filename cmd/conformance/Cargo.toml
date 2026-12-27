@@ -32,7 +32,8 @@ k256 = { version = "0.13.4", default-features = false, features = ["ecdsa"] }
 # feature es su `tracer`, que normaliza la traza EIP-3155 del bridge.
 repo-b-interpreter = { workspace = true }
 # Oráculo del diferencial. Opcional tras feature para no forzar el build pesado
-# en Fase 0; se activa en Fase 2 (`--features diff-revm`). de zeth: pin =38.0.0.
+# en Fase 0; se activa en Fase 2 (`--features diff-revm`). El pin exacto vive
+# en la raíz y lo fija un test contra el lockfile (`fuzz::ledger`).
 revm = { workspace = true, optional = true }
 # Oráculo de la firma de una tx (set `tx-signature` del diferencial): el
 # decoder del envelope EIP-2718 y `recover_signer` (EIP-2) de alloy, el mismo

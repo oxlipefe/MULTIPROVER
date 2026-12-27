@@ -44,7 +44,7 @@ pub type PostState = BTreeMap<Address, FixtureAccount>;
 pub struct DeliberateDivergence {
     /// La regla de consenso en disputa.
     pub rule: &'static str,
-    /// Qué hace revm =38.0.0 y por qué eso no nos hace falsos a nosotros.
+    /// Qué hace el revm pineado y por qué eso no nos hace falsos a nosotros.
     pub revm_behaviour: &'static str,
     /// Quién es el juez cuando el oráculo no lo es.
     pub judged_by: &'static str,
@@ -68,7 +68,7 @@ pub struct OracleBlindSpot {
 pub const DELIBERATE_DIVERGENCES: &[DeliberateDivergence] = &[
     DeliberateDivergence {
         rule: "EIP-7610: CREATE colisiona contra una cuenta con storage no vacío",
-        revm_behaviour: "revm =38.0.0 no la implementa (decide la colisión con dos \
+        revm_behaviour: "revm (38.0.0 y 43.0.3) no la implementa (decide la colisión con dos \
                          condiciones, nonce y código; `grep 7610` da cero en todos \
                          sus crates), así que crea encima de una cuenta fantasma",
         judged_by: "EEST: el root MPT recomputado (`--eest`, +50 casos medidos)",
@@ -77,7 +77,7 @@ pub const DELIBERATE_DIVERGENCES: &[DeliberateDivergence] = &[
         rule: "invariantes de ENCODING de los tipos 3 y 4: tope de blobs por tx \
                (EIP-4844), `to == None` en una tx de blob y `to == None` en una \
                tx set-code (EIP-7702)",
-        revm_behaviour: "revm =38.0.0 no las chequea en runtime porque su sistema \
+        revm_behaviour: "revm (38.0.0 y 43.0.3) no las chequea en runtime porque su sistema \
                          de tipos las hace irrepresentables: la tx ni siquiera es \
                          RLP-codificable. Acá la tx llega de un fixture JSON, así \
                          que la invariante hay que sostenerla explícita — *\"revm \

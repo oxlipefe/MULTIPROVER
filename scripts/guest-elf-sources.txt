@@ -1,4 +1,4 @@
 # Digest de las fuentes del guest con las que se compilaron los ELF pineados.
 # Lo escribe y lo compara scripts/guest-sources-digest.sh; se mueve solo al re-pinear.
-digest ba12d72d3355b06bcdfcca4134da17aaeca01186756242a0ae25c667f49eb4e7
-commit c0adb79
+digest c9a073e2e0bf680bad57aa5e785ec026bcf03e03c54045c45249471e1ec3f92c
+commit 9fef4ae

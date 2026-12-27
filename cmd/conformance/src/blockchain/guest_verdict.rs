@@ -16,7 +16,7 @@ use repo_b_guest::journal::Mode;
 
 use super::driver::{FailKind, Failure, RunBlock};
 use super::fixture::{BlockHeader, BlockchainTest, TestBlock};
-use crate::ratchet::{ForkCounts, UNDER_CONSTRUCTION, is_under_construction};
+use crate::ratchet::{ForkCounts, UNDER_CONSTRUCTION, is_under_construction, under_construction};
 
 /// Qué hizo el guest con un bloque que el driver rechazó durante la ejecución.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -341,7 +341,7 @@ impl Judgement {
     fn check(&self, baseline: &serde_json::Value) -> Result<(), String> {
         let mut diffs = Vec::new();
         self.check_finished(baseline, &mut diffs)?;
-        for fork in UNDER_CONSTRUCTION {
+        for fork in under_construction() {
             self.check_under_construction(fork, baseline, &mut diffs)?;
         }
         if let Some(pinned) = baseline
@@ -393,7 +393,7 @@ impl Judgement {
             }
         }
         ratchet_diff(
-            "Paris..BPO2",
+            "forks terminados",
             &read_pin(baseline)?,
             &self.pin_of(|fork| !is_under_construction(fork)),
             diffs,
@@ -437,7 +437,10 @@ impl Judgement {
     }
 
     pub fn print(&self) {
-        for (title, building) in [("Paris..BPO2", false), ("en construcción", true)] {
+        for (title, building) in [("forks terminados", false), ("en construcción", true)] {
+            if building && UNDER_CONSTRUCTION.is_empty() {
+                continue;
+            }
             let keep = |fork: &str| is_under_construction(fork) == building;
             let pin = self.pin_of(keep);
             let sum = |counts: &ForkCounts| -> u64 {
@@ -520,6 +523,7 @@ fn ratchet_diff(group: &str, pinned: &Pin, measured: &Pin, diffs: &mut Vec<Strin
 
 #[cfg(test)]
 mod tests {
+    use crate::ratchet::FUTURE;
     use repo_b_evm::error::{ConsensusError, InternalError, VmError};
 
     use super::*;
@@ -747,9 +751,8 @@ mod tests {
     const REQUESTS: &str = "requests";
 
     fn judgement(osaka: u64, amsterdam: u64) -> Judgement {
-        let forks = |o: u64, a: u64| {
-            ForkCounts::from([("Osaka".to_owned(), o), ("Amsterdam".to_owned(), a)])
-        };
+        let forks =
+            |o: u64, a: u64| ForkCounts::from([("Osaka".to_owned(), o), (FUTURE.to_owned(), a)]);
         Judgement {
             seen: BTreeMap::from([
                 (
@@ -757,7 +760,7 @@ mod tests {
                     osaka,
                 ),
                 (
-                    ("Amsterdam".to_owned(), REQUESTS, GuestVerdict::Attributed),
+                    (FUTURE.to_owned(), REQUESTS, GuestVerdict::Attributed),
                     amsterdam,
                 ),
             ]),
@@ -770,7 +773,7 @@ mod tests {
         serde_json::json!({
             "guest_mid_execution": {"requests ⇒ atribuido": 2},
             "guest_header_rejected": 5,
-            "under_construction": {"Amsterdam": {
+            "under_construction": {FUTURE: {
                 "guest_mid_execution": {"requests ⇒ atribuido": 4},
                 "guest_header_rejected": 6,
                 "registered_mid_execution": 1,
@@ -790,7 +793,7 @@ mod tests {
                 "{osaka} {amsterdam}"
             );
         }
-        for fork in ["Osaka", "Amsterdam"] {
+        for fork in ["Osaka", FUTURE] {
             let mut new_verdict = judgement(2, 4);
             new_verdict
                 .seen
@@ -848,10 +851,10 @@ mod tests {
             "registered_mid_execution",
         ] {
             let mut without = pinned();
-            if let Some(object) = without["under_construction"]["Amsterdam"].as_object_mut() {
+            if let Some(object) = without["under_construction"][FUTURE].as_object_mut() {
                 object.remove(field);
             }
-            assert!(good.check(&without).is_err(), "Amsterdam.{field}");
+            assert!(good.check(&without).is_err(), "futuro.{field}");
         }
         let mut exempt = pinned();
         exempt["under_construction"]["Osaka"] = serde_json::json!({});

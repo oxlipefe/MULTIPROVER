@@ -1,20 +1,13 @@
 {
-  "_comment": "Trinquete del eje blockchain_test, por red y EXACTO en los dos sentidos: menos es regresión, más se firma moviendo este archivo en un commit explícito. Release tests@v21.0.3, 82 608 casos en scope. Paris..Osaka y las seis transiciones pasan enteras (56 191) y no admiten un pin de fallas. Amsterdam es un fork en construcción: pasan 14 713 de 26 417. El motor no computa la lista de accesos del bloque (EIP-7928): 13 211 bloques de casos que pasan se aceptan sin verificar su `blockAccessListHash` (`bal_unverified_by_fork`), y 49 bloques cuyo único defecto declarado es esa lista se aceptan siendo inválidos. `bal_unverified_by_fork` sube con los casos que pasan: cuenta un hueco que ya estaba, tapado por fallas anteriores. Otros 2 bloques inválidos se aceptan porque faltan las system calls de los contratos de builders (EIP-8282). Otros 108 inválidos se rechazan por una razón que el fixture no nombra (`wrong_rejection_reason`): 106 por el receiptsRoot al que le faltan los logs de EIP-7708. Cuando esos logs existan, lo que siga sin verificarse va a aparecer como aceptado. El guest rechaza todo bloque de Amsterdam. El fork de cada bloque sale del timestamp de su header, y el schedule de blobs de BPO1/BPO2 se contrasta con el `blobSchedule` de cada fixture.",
-  "accepted_invalid_block_access_list_by_fork": {
-    "Amsterdam": 49
-  },
-  "accepted_invalid_block_by_fork": {
-    "Amsterdam": 2
-  },
-  "bal_unverified_by_fork": {
-    "Amsterdam": 13211
-  },
-  "failing_by_fork": {
-    "Amsterdam": 11704
-  },
+  "_comment": "Trinquete del eje blockchain_test, por red y EXACTO en los dos sentidos: menos es regresión, más se firma moviendo este archivo en un commit explícito. Release tests@v21.0.3, 82 801 casos en scope: Paris..Amsterdam y las siete transiciones que cruza mainnet desde el Merge. Pasan todos y ninguna red admite un pin de fallas. Todo bloque de Amsterdam aceptado tiene el `blockAccessListHash` de la lista que construyó el motor (`bal_unverified_by_fork` vacío). El fork de cada bloque sale del timestamp de su header, y el schedule de blobs de BPO1, BPO2 y Amsterdam se contrasta con el `blobSchedule` de cada fixture.",
+  "accepted_invalid_block_access_list_by_fork": {},
+  "accepted_invalid_block_by_fork": {},
+  "bal_unverified_by_fork": {},
+  "failing_by_fork": {},
   "passing_by_fork": {
-    "Amsterdam": 14713,
+    "Amsterdam": 26417,
     "BPO1ToBPO2AtTime15k": 24,
+    "BPO2ToAmsterdamAtTime15k": 193,
     "Cancun": 12875,
     "CancunToPragueAtTime15k": 87,
     "Osaka": 17463,

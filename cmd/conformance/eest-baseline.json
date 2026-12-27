@@ -1,11 +1,9 @@
 {
-  "_comment": "Trinquete del eje state_test, por fork y EXACTO en los dos sentidos: menos es regresión, más se firma moviendo este archivo en un commit explícito. Release tests@v21.0.3, 65 045 casos en scope. Paris..Osaka pasa entero (48 138) y no admite un pin de fallas. Amsterdam es un fork en construcción: pasan 11 429 de 16 907. Sus 5 478 fallas, por causa: 5 340 de logs (el state root ya coincide; faltan los de transferencia de ETH de EIP-7708), y 119 de state root y 19 txs rechazadas por los topes de código e initcode (EIP-7954) y el SELFDESTRUCT que no quema saldo (EIP-8246). Ninguna tx inválida se acepta.",
+  "_comment": "Trinquete del eje state_test, por fork y EXACTO en los dos sentidos: menos es regresión, más se firma moviendo este archivo en un commit explícito. Release tests@v21.0.3, 65 045 casos en scope, Paris..Amsterdam. Pasan todos: ningún fork admite un pin de fallas. Ninguna tx inválida se acepta.",
   "accepted_invalid_tx_by_fork": {},
-  "failing_by_fork": {
-    "Amsterdam": 5478
-  },
+  "failing_by_fork": {},
   "passing_by_fork": {
-    "Amsterdam": 11429,
+    "Amsterdam": 16907,
     "Cancun": 11578,
     "Osaka": 14664,
     "Paris": 3889,

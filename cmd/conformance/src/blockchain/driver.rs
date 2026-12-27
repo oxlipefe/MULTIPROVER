@@ -40,9 +40,9 @@ pub enum FailKind {
     /// cliente lo aceptó. Categoría propia porque excusar el rechazo sin la
     /// recíproca es un comparador tuerto.
     AcceptedInvalidBlock,
-    /// **El mismo peligro, con causa conocida**: el fixture nombra la lista
-    /// de accesos del bloque (EIP-7928) entre las razones, y el motor todavía no
-    /// la computa. Clase propia para que ese hueco se cuente solo y no
+    /// **El mismo peligro, con causa conocida**: el único defecto que
+    /// el fixture declara es la lista de accesos del bloque (EIP-7928), que el
+    /// motor todavía no computa. Clase propia para que ese hueco se cuente solo y no
     /// tape un bloque inválido aceptado por otra razón.
     AcceptedInvalidBlockAccessList,
     /// El bloque se rechazó, pero por un `internal error` del motor. **Nunca
@@ -600,10 +600,18 @@ const BLOCK_ACCESS_LIST_EXCEPTIONS: &[&str] = &[
     "BLOCK_ACCESS_LIST_GAS_LIMIT_EXCEEDED",
 ];
 
-/// La clase de un bloque inválido que el driver aceptó: si el fixture nombra la
-/// lista de accesos entre sus razones, es el hueco conocido.
+/// ¿TODAS las razones que el fixture le declara al bloque son de su lista de
+/// accesos? Con una ajena entre las alternativas, el hueco conocido no lo explica.
+fn only_block_access_list(exception: &str) -> bool {
+    exception
+        .split('|')
+        .all(|name| crate::runner::names_any(name, BLOCK_ACCESS_LIST_EXCEPTIONS))
+}
+
+/// La clase de un bloque inválido que el driver aceptó: el hueco conocido solo si
+/// su único defecto declarado es la lista de accesos.
 fn accepted_invalid_kind(exception: &str) -> FailKind {
-    if crate::runner::names_any(exception, BLOCK_ACCESS_LIST_EXCEPTIONS) {
+    if only_block_access_list(exception) {
         FailKind::AcceptedInvalidBlockAccessList
     } else {
         FailKind::AcceptedInvalidBlock
@@ -965,10 +973,7 @@ fn validate_header(
 fn rejection_explained(kind: FailKind, exception: &str) -> Option<bool> {
     // El motor no juzga la lista de accesos: si es lo ÚNICO que el fixture le
     // reprocha al bloque, ningún rechazo nuestro puede ser por esa razón.
-    if exception
-        .split('|')
-        .all(|name| crate::runner::names_any(name, BLOCK_ACCESS_LIST_EXCEPTIONS))
-    {
+    if only_block_access_list(exception) {
         return Some(false);
     }
     match kind {
@@ -1521,7 +1526,9 @@ fn verify_roundtrip(
         repo_b_block::require_verified_block_access_list(&args.header.fields, args.spec).err();
     match (veredicto, guest) {
         (None, Err(repo_b_guest::GuestError::Block(e))) if Some(&e) == sin_verificar.as_ref() => {
-            ROUNDTRIP_BAL_REFUSED.fetch_add(1, Ordering::Relaxed);
+            if let Ok(mut judgement) = super::guest_verdict::JUDGEMENT.lock() {
+                crate::ratchet::bump(&mut judgement.access_list_refused, &args.test.network, 1);
+            }
             Ok(())
         }
         (None, Ok(journal)) if sin_verificar.is_some() => Err(fail(format!(
@@ -1618,9 +1625,6 @@ pub static ROUNDTRIP_CLOSING_NONEMPTY: AtomicU64 = AtomicU64::new(0);
 /// por el mismo camino de bytes. Sin este número, "el guest no aceptó ningún
 /// bloque inválido" podría ser cierto porque no vio ninguno.
 pub static ROUNDTRIP_REJECTED: AtomicU64 = AtomicU64::new(0);
-/// Bloques que el driver acepta y el guest rechaza **solo** porque nadie
-/// verificó su `blockAccessListHash` (EIP-7928).
-pub static ROUNDTRIP_BAL_REFUSED: AtomicU64 = AtomicU64::new(0);
 pub static ROUNDTRIP_BYTES: AtomicU64 = AtomicU64::new(0);
 /// El tamaño del input de CADA bloque. La distribución es el entregable: un
 /// promedio no ve la cola, y su p99 sí.
@@ -2387,14 +2391,14 @@ mod tests {
         }));
     }
 
-    /// Un bloque inválido aceptado va a la clase del hueco conocido solo si el
-    /// fixture nombra la lista de accesos. Cualquier otro sigue siendo el
-    /// peligro sin explicar.
+    /// Un bloque inválido aceptado va a la clase del hueco conocido solo si TODAS
+    /// las razones del fixture son de la lista de accesos. Con una ajena al lado, el
+    /// motor pudo haberlo rechazado por ella y no lo hizo: peligro sin explicar.
     #[test]
     fn only_an_access_list_exception_names_the_known_gap() {
         for exception in [
             "BlockException.INVALID_BLOCK_ACCESS_LIST",
-            "BlockException.INVALID_BAL_HASH|BlockException.INVALID_BLOCK_HASH",
+            "BlockException.INVALID_BAL_HASH",
             "BlockException.INVALID_BLOCK_ACCESS_LIST|BlockException.BLOCK_ACCESS_LIST_GAS_LIMIT_EXCEEDED",
         ] {
             assert_eq!(
@@ -2406,6 +2410,10 @@ mod tests {
         for exception in [
             "BlockException.INVALID_REQUESTS",
             "BlockException.INVALID_BLOCK_HASH",
+            "BlockException.INVALID_BAL_HASH|BlockException.INVALID_BLOCK_HASH",
+            "BlockException.INVALID_BAL_HASH|TransactionException.INTRINSIC_GAS_TOO_LOW",
+            "TransactionException.INTRINSIC_GAS_TOO_LOW|BlockException.INVALID_BLOCK_ACCESS_LIST",
+            "",
             "TransactionException.INTRINSIC_GAS_TOO_LOW",
         ] {
             assert_eq!(

@@ -255,6 +255,46 @@ fn slotnum_pushes_the_block_slot_number() {
     );
 }
 
+/// `SLOTNUM` apila: con 1 024 ítems el que sigue es stack overflow, y con 1 023
+/// entra justo.
+#[test]
+fn slotnum_overflows_a_full_stack() {
+    let run = |depth: usize| {
+        let mut code = [PUSH1, 0x00].repeat(depth);
+        code.push(SLOTNUM);
+        run_program_at(Spec::Amsterdam, &code, &mut MockHost::new())
+    };
+    assert!(run(1023).is_success());
+    assert_eq!(
+        run(1024),
+        InterpreterOutcome::Halt {
+            reason: Halt::StackOverflow,
+            gas_used: GAS
+        }
+    );
+}
+
+/// `SLOTNUM` cuesta 2: con 1 de gas no se ejecuta y consume lo que había; con 2,
+/// sí.
+#[test]
+fn slotnum_with_one_gas_runs_out_of_gas() {
+    let run = |gas: u64| {
+        let context = CallContext::for_code(Bytes::from_static(&[SLOTNUM]));
+        run_frame(
+            Interpreter::new(context, gas, Spec::Amsterdam),
+            &mut MockHost::new(),
+        )
+    };
+    assert_eq!(
+        run(1),
+        InterpreterOutcome::Halt {
+            reason: Halt::OutOfGas,
+            gas_used: 1
+        }
+    );
+    assert!(run(2).is_success());
+}
+
 #[test]
 fn blobbasefee_pushes_the_precomputed_blob_base_fee() {
     assert_env_opcode(

@@ -41,14 +41,14 @@ impl Stack {
         self.data.pop().ok_or(Halt::StackUnderflow)
     }
 
-    /// DUP`n` (n en 1..=16): duplica el n-ésimo elemento desde el tope.
+    /// DUP`n` (n en 1..=16, hasta 235 con DUPN): duplica el n-ésimo elemento desde el tope.
     pub fn dup(&mut self, n: usize) -> Result<(), Halt> {
         let index = self.data.len().checked_sub(n).ok_or(Halt::StackUnderflow)?;
         let value = *self.data.get(index).ok_or(Halt::StackUnderflow)?;
         self.push(value)
     }
 
-    /// SWAP`n` (n en 1..=16): intercambia el tope con el elemento n posiciones
+    /// SWAP`n` (n en 1..=16, hasta 235 con SWAPN): intercambia el tope con el elemento n posiciones
     /// debajo del tope.
     pub fn swap(&mut self, n: usize) -> Result<(), Halt> {
         let top = self.data.len().checked_sub(1).ok_or(Halt::StackUnderflow)?;
@@ -56,6 +56,45 @@ impl Stack {
         // Índices verificados arriba (`other < top < len`): `swap` no paniquea.
         self.data.swap(top, other);
         Ok(())
+    }
+
+    /// EXCHANGE (EIP-8024): intercambia los elementos que están `n` y `m`
+    /// posiciones debajo del tope.
+    pub fn exchange(&mut self, n: usize, m: usize) -> Result<(), Halt> {
+        let top = self.data.len().checked_sub(1).ok_or(Halt::StackUnderflow)?;
+        let a = top.checked_sub(n).ok_or(Halt::StackUnderflow)?;
+        let b = top.checked_sub(m).ok_or(Halt::StackUnderflow)?;
+        // Índices verificados arriba (`a, b <= top < len`): `swap` no paniquea.
+        self.data.swap(a, b);
+        Ok(())
+    }
+
+    /// EIP-8024: la profundidad que codifica el inmediato de DUPN y SWAPN, en
+    /// 17..=235. `0x5B..=0x7F` es inválido: ahí viven JUMPDEST y PUSH1..=PUSH32.
+    pub fn decode_single(immediate: u8) -> Result<usize, Halt> {
+        match immediate {
+            // La suma es módulo 256 por definición del EIP.
+            0..=0x5A | 0x80..=0xFF => Ok(usize::from(immediate.wrapping_add(145))),
+            _ => Err(Halt::InvalidImmediateEncoding),
+        }
+    }
+
+    /// EIP-8024: el par `(n, m)` que codifica el inmediato de EXCHANGE, con
+    /// `1 <= n <= 14` y `n < m <= 30 - n`. `0x52..=0x7F` es inválido.
+    pub fn decode_pair(immediate: u8) -> Result<(usize, usize), Halt> {
+        match immediate {
+            0..=0x51 | 0x80..=0xFF => {
+                let k = immediate ^ 143;
+                let (q, r) = (usize::from(k >> 4), usize::from(k & 0x0F));
+                if q < r {
+                    Ok((q.saturating_add(1), r.saturating_add(1)))
+                } else {
+                    // `q <= 15`: la resta no underflowea.
+                    Ok((r.saturating_add(1), 29usize.saturating_sub(q)))
+                }
+            }
+            _ => Err(Halt::InvalidImmediateEncoding),
+        }
     }
 
     /// Mira el tope sin desapilar (para tests/debugging del harness).

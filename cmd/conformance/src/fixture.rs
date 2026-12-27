@@ -481,6 +481,14 @@ pub(crate) fn parse_authorization(value: &Value) -> Result<Authorization, String
     {
         authority = None;
     }
+    // Lo mismo con un componente en cero: `r` y `s` viven en `[1, n)`.
+    for component in ["r", "s"] {
+        if let Some(raw) = value.get(component)
+            && hex_u256(raw)?.is_zero()
+        {
+            authority = None;
+        }
+    }
     Ok(Authorization {
         chain_id: hex_u256(field(value, "chainId")?)?,
         address: hex_address(field(value, "address")?)?,
@@ -822,5 +830,24 @@ mod tests {
             parsed.authority.is_none(),
             "s > n/2 no recupera, aunque el fixture publique `signer`"
         );
+    }
+
+    /// `r` y `s` viven en `[1, n)`: con cualquiera en cero no hay nada que
+    /// recuperar, aunque el fixture publique `signer`.
+    #[test]
+    fn an_authorization_with_a_zero_r_or_s_does_not_recover() {
+        for (r, s, recovers) in [
+            ("0x01", "0x01", true),
+            ("0x00", "0x01", false),
+            ("0x01", "0x00", false),
+            ("0x00", "0x00", false),
+        ] {
+            let mut value = tuple(s, true);
+            value["r"] = Value::String(r.into());
+            let Ok(parsed) = parse_authorization(&value) else {
+                panic!("la tupla es parseable: el test estaría midiendo otra cosa")
+            };
+            assert_eq!(parsed.authority.is_some(), recovers, "r={r} s={s}");
+        }
     }
 }

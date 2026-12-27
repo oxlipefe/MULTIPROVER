@@ -1,11 +1,31 @@
 {
-  "_comment": "Trinquete del eje blockchain_test. Subirlo es un acto EXPLÍCITO y commiteado. Release tests@v21.0.3. Scope Paris..Osaka más seis transiciones por timestamp: 38 426 (Paris 4 383 + Shanghai 4 628 + Cancun 12 875 + Prague 16 540) + 17 463 (Osaka) + 302 = 56 191; pasan los 56 191. Transiciones 302/302: ParisToShanghaiAtTime15k 40, ShanghaiToCancunAtTime15k 60, CancunToPragueAtTime15k 87, PragueToOsakaAtTime15k 66, OsakaToBPO1AtTime15k 25, BPO1ToBPO2AtTime15k 24. Contra tests@v20.0.2 (55 189) el scope sube +1 002: salen 8 346 ids y entran 9 348, ninguno cambia de red; misma reorganización upstream que el eje state_test (call chains, ECRECOVER, base fee de eip4844_blobs, test_gas_cost) más cobertura nueva. El fork de cada bloque sale del timestamp de su header, y el schedule de blobs de BPO1/BPO2 se contrasta con el `blobSchedule` de cada fixture. CancunToPrague juzga que una system call checked de EIP-7002/7251 contra un predeploy sin código invalida el bloque (SYSTEM_CONTRACT_EMPTY).",
-  "in_scope": 56191,
-  "passing": 56191,
-  "passing_osaka": 17463,
-  "passing_paris_prague": 38426,
-  "passing_transitions": 302,
-  "scope": "Paris..Osaka + ParisToShanghai/ShanghaiToCancun/CancunToPrague/PragueToOsaka/OsakaToBPO1/BPO1ToBPO2 AtTime15k",
+  "_comment": "Trinquete del eje blockchain_test, por red y EXACTO en los dos sentidos: menos es regresión, más se firma moviendo este archivo en un commit explícito. Release tests@v21.0.3, 82 608 casos en scope. Paris..Osaka y las seis transiciones pasan enteras (56 191) y no admiten un pin de fallas. Amsterdam es un fork en construcción: pasan 3 036 de 26 417. El motor no computa la lista de accesos del bloque (EIP-7928): 1 384 bloques de casos que pasan se aceptan sin verificar su `blockAccessListHash` (`bal_unverified_by_fork`), y 106 bloques cuyo único defecto declarado es esa lista se aceptan siendo inválidos. Otros 407 bloques inválidos se aceptan por otras razones, casi todas de gas. El guest rechaza todo bloque de Amsterdam. El fork de cada bloque sale del timestamp de su header, y el schedule de blobs de BPO1/BPO2 se contrasta con el `blobSchedule` de cada fixture.",
+  "accepted_invalid_block_access_list_by_fork": {
+    "Amsterdam": 106
+  },
+  "accepted_invalid_block_by_fork": {
+    "Amsterdam": 407
+  },
+  "bal_unverified_by_fork": {
+    "Amsterdam": 1384
+  },
+  "failing_by_fork": {
+    "Amsterdam": 23381
+  },
+  "passing_by_fork": {
+    "Amsterdam": 3036,
+    "BPO1ToBPO2AtTime15k": 24,
+    "Cancun": 12875,
+    "CancunToPragueAtTime15k": 87,
+    "Osaka": 17463,
+    "OsakaToBPO1AtTime15k": 25,
+    "Paris": 4383,
+    "ParisToShanghaiAtTime15k": 40,
+    "Prague": 16540,
+    "PragueToOsakaAtTime15k": 66,
+    "Shanghai": 4628,
+    "ShanghaiToCancunAtTime15k": 60
+  },
   "sha256": "46bd48fb71a23da084218fe856fe442ab0c8d00c85c1c1aead0d2a965804fd24",
   "tag": "tests@v21.0.3"
 }

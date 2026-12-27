@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use super::driver::{self, CaseOutcome, FailKind};
 use super::fixture;
+use crate::ratchet::{self, ForkCounts, Kind, Measure};
 
 /// El scope acumulado del eje: Paris+Shanghai, después Cancun, después Prague
 /// (EIP-2935 + EIP-7685), Osaka y ahora **Amsterdam**, desde el primer release
@@ -88,9 +89,15 @@ pub struct Report {
     /// la nomenclatura del generador, no consenso. Se registra porque es lo
     /// único capaz de delatar un rechazo producido por la razón equivocada.
     pub rejected: BTreeMap<(String, FailKind), u32>,
+    /// Los de `rejected` que se rechazaron a mitad de ejecución, por red.
+    pub rejected_mid_execution: ForkCounts,
     /// Bloques aceptados, en casos que pasan, cuyo `blockAccessListHash` no
-    /// verificó nadie (EIP-7928).
-    pub bal_unverified: u32,
+    /// verificó nadie (EIP-7928), por red.
+    pub bal_unverified: ForkCounts,
+    /// Bloques inválidos que el driver aceptó, por red. Los que solo tienen mal
+    /// la lista de accesos van aparte: son el hueco conocido.
+    pub accepted_invalid: ForkCounts,
+    pub accepted_invalid_access_list: ForkCounts,
     /// Pasan/fallan por red del caso.
     pub per_fork: crate::eest::ForkTally,
     /// Una línea por caso fallido (ver `eest::write_failures`).
@@ -225,9 +232,17 @@ pub fn run_with(witness: bool) -> Result<Report, String> {
                 CaseOutcome::Pass(passed) => {
                     report.passing = report.passing.saturating_add(1);
                     crate::eest::tally(&mut report.per_fork, &test.network, true);
-                    report.bal_unverified =
-                        report.bal_unverified.saturating_add(passed.bal_unverified);
+                    if passed.bal_unverified > 0 {
+                        ratchet::bump(
+                            &mut report.bal_unverified,
+                            &test.network,
+                            u64::from(passed.bal_unverified),
+                        );
+                    }
                     for block in passed.rejected {
+                        if super::guest_verdict::is_mid_execution(block.reason) {
+                            ratchet::bump(&mut report.rejected_mid_execution, &test.network, 1);
+                        }
                         let entry = report
                             .rejected
                             .entry((block.expectation, block.reason))
@@ -239,6 +254,17 @@ pub fn run_with(witness: bool) -> Result<Report, String> {
                     report.failing = report.failing.saturating_add(1);
                     crate::eest::tally(&mut report.per_fork, &test.network, false);
                     let (kind, detail) = failure.signature();
+                    match kind {
+                        FailKind::AcceptedInvalidBlock => {
+                            ratchet::bump(&mut report.accepted_invalid, &test.network, 1);
+                        }
+                        FailKind::AcceptedInvalidBlockAccessList => ratchet::bump(
+                            &mut report.accepted_invalid_access_list,
+                            &test.network,
+                            1,
+                        ),
+                        _ => {}
+                    }
                     report.failures.push(crate::eest::failure_line(
                         &test.network,
                         kind.as_str(),
@@ -282,11 +308,12 @@ pub fn print_report(report: &Report) {
         report.passing, report.failing, report.out_of_scope
     );
     crate::eest::print_fork_tally(&report.per_fork);
-    if report.bal_unverified > 0 {
+    let unverified: u64 = report.bal_unverified.values().sum();
+    if unverified > 0 {
         eprintln!(
             "[KNOWN] bal_unverified: {} bloques aceptados sin verificar su `blockAccessListHash` \
              (EIP-7928): el motor no computa la lista de accesos, y el guest los rechaza",
-            report.bal_unverified
+            unverified
         );
     }
 
@@ -349,81 +376,36 @@ fn baseline_path() -> PathBuf {
 
 /// El trinquete del eje `blockchain_test`. Baseline PROPIO: mezclarlo con el de
 /// `state_test` dejaría que una mejora de un eje tape una regresión del otro.
-pub fn check_ratchet(report: &Report) -> Result<(), String> {
-    let path = baseline_path();
-    let current = report.passing;
-
-    let baseline = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok());
-    let count = |field: &str| {
-        baseline
-            .as_ref()
-            .and_then(|v| v.get(field))
-            .and_then(serde_json::Value::as_u64)
-            .and_then(|n| u32::try_from(n).ok())
-    };
-
-    let Some(previous) = count("passing") else {
-        let body = serde_json::json!({
-            "_comment": "Trinquete del eje blockchain_test (scope 2.9c-4: Paris..Prague). \
-                         Subirlo es un acto EXPLÍCITO y commiteado.",
-            "tag": PINNED_TAG,
-            "scope": "Paris..Prague",
-            "in_scope": report.in_scope_total(),
-            "passing": current,
-            "bal_unverified": report.bal_unverified,
-        });
-        let rendered = format!(
-            "{}\n",
-            serde_json::to_string_pretty(&body).unwrap_or_default()
-        );
-        std::fs::write(&path, rendered)
-            .map_err(|e| format!("no pude escribir el baseline {}: {e}", path.display()))?;
-        eprintln!();
-        eprintln!(
-            "[baseline] establecido en {current} casos pasando → {}",
-            path.display()
-        );
-        eprintln!("[baseline] COMMITEALO: a partir de acá, retroceder rompe el gate.");
-        return Ok(());
-    };
-
-    eprintln!();
-    if current < previous {
-        return Err(format!(
-            "REGRESIÓN: {current} casos pasando, el baseline es {previous} (−{}). \
-             El trinquete no permite retroceder.",
-            previous - current
-        ));
-    }
-    if current > previous {
-        eprintln!(
-            "[baseline] {current} pasando vs baseline {previous} (+{}). \
-             Subí el baseline en un commit explícito.",
-            current - previous
-        );
-    } else {
-        eprintln!("[baseline] {current} pasando, sin cambio.");
-        check_bal_unverified(count("bal_unverified"), report.bal_unverified)?;
-    }
-    Ok(())
-}
-
-/// Con los mismos casos pasando, los bloques aceptados sin verificar su
-/// `blockAccessListHash` son un número fijo: si se mueve, el hueco cambió de
-/// tamaño sin que el trinquete lo viera. Un baseline sin el campo no lo mide.
+/// Fork por fork, por la misma razón (ver [`ratchet`]).
 ///
 /// # Errors
-/// Si el baseline trae el número y la corrida da otro.
-fn check_bal_unverified(previous: Option<u32>, current: u32) -> Result<(), String> {
-    match previous {
-        Some(previous) if previous != current => Err(format!(
-            "bal_unverified: {current} bloques aceptados sin verificar su lista de accesos, el \
-             baseline declara {previous} con los mismos casos pasando."
-        )),
-        _ => Ok(()),
-    }
+/// El baseline no se puede leer, le falta un campo, o algún conteo difiere.
+pub fn check_ratchet(report: &Report) -> Result<(), String> {
+    let (passing, failing) = crate::eest::split_tally(&report.per_fork, report.files_unparsed);
+    let gap = |field, observed| Measure {
+        field,
+        kind: Kind::Gap,
+        observed,
+    };
+    let measures = [
+        Measure {
+            field: "passing_by_fork",
+            kind: Kind::Passing,
+            observed: &passing,
+        },
+        gap("failing_by_fork", &failing),
+        gap("accepted_invalid_block_by_fork", &report.accepted_invalid),
+        gap(
+            "accepted_invalid_block_access_list_by_fork",
+            &report.accepted_invalid_access_list,
+        ),
+        gap("bal_unverified_by_fork", &report.bal_unverified),
+    ];
+    eprintln!();
+    ratchet::print_known(&measures);
+    ratchet::check(&ratchet::read_baseline(&baseline_path())?, &measures)?;
+    eprintln!("[baseline] cada fork coincide con su pin.");
+    Ok(())
 }
 
 fn short(name: &str) -> &str {
@@ -503,15 +485,5 @@ mod tests {
             spec_for_fork(ALIAS_DE_PARIS) == spec_for_fork("Paris"),
             "`Merge` tiene que resolver al mismo `Spec` que `Paris`"
         );
-    }
-
-    /// El hueco de la lista de accesos no cambia de tamaño en silencio, ni para
-    /// arriba ni para abajo.
-    #[test]
-    fn the_unverified_access_list_count_is_pinned() {
-        assert!(check_bal_unverified(Some(7), 7).is_ok());
-        assert!(check_bal_unverified(Some(7), 8).is_err());
-        assert!(check_bal_unverified(Some(7), 6).is_err());
-        assert!(check_bal_unverified(None, 7).is_ok());
     }
 }

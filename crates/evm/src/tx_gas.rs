@@ -134,6 +134,35 @@ impl AccessListGas {
     }
 }
 
+/// El gas que la tx tiene para ejecutar, repartido en sus dos dimensiones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct EvmGas {
+    pub execution: u64,
+    /// EIP-8037: lo que excede el tope de ejecución. Cero antes de Amsterdam,
+    /// donde no hay una segunda dimensión que financiar.
+    pub reservoir: u64,
+}
+
+impl EvmGas {
+    /// `None` = el intrínseco no entra en el límite o supera el tope de
+    /// ejecución: una tx que la validación ya tuvo que rechazar.
+    pub(crate) fn split(gas_limit: u64, intrinsic: u64, spec: Spec) -> Option<Self> {
+        let available = gas_limit.checked_sub(intrinsic)?;
+        if !spec.is_enabled(Spec::Amsterdam) {
+            return Some(Self {
+                execution: available,
+                reservoir: 0,
+            });
+        }
+        let budget = amsterdam::TX_MAX_GAS_LIMIT.checked_sub(intrinsic)?;
+        let execution = available.min(budget);
+        Some(Self {
+            execution,
+            reservoir: available.checked_sub(execution)?,
+        })
+    }
+}
+
 fn internal(msg: &str) -> VmError {
     VmError::Internal(InternalError::EvmInternal(msg.to_string()))
 }

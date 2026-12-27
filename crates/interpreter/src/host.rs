@@ -17,6 +17,8 @@ use alloc::vec::Vec;
 use repo_b_common::primitives::{Address, B256, Bytes, U256};
 use repo_b_common::receipt::Log;
 
+use crate::call::CreateKind;
+
 /// Envuelve un valor con el flag de acceso frío (EIP-2929): el intérprete
 /// cobra el gas correcto (cold vs warm) sin saber CÓMO se trackea.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,6 +103,15 @@ pub struct SelfDestructResult {
     pub previously_destroyed: bool,
 }
 
+/// El destino de una creación, resuelto antes de separar el gas del hijo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CreateTarget {
+    pub address: Address,
+    /// EIP-161: inexistente o vacía. Decide si la creación paga la cuenta nueva,
+    /// **sin mirar** si después colisiona.
+    pub is_empty: bool,
+}
+
 /// Subset storage del seam `Host`. Vive en `interpreter` (no en `evm`) para
 /// no invertir la dirección de dependencias: usa solo tipos de
 /// `common`.
@@ -158,6 +169,20 @@ pub trait Host {
     /// `+2500` si la delegada está fría). Solo lo llaman los 4 opcodes de
     /// call: EXTCODE\*/BALANCE nunca resuelven la delegación.
     fn load_delegated_account(&mut self, addr: Address) -> Option<StateLoad<Address>>;
+
+    /// EIP-8037: a dónde crearía `creator`, metiendo esa dirección en el accessed
+    /// set. `None` = la creación no llega a ejecutarse (sin fondos para `value`, o
+    /// nonce agotado) y no se cobra ni se separa nada para ella.
+    ///
+    /// Existe porque desde Amsterdam la cuenta nueva se cobra **antes** de aplicar
+    /// el 63/64, y ese cobro depende del estado del destino.
+    fn create_target(
+        &mut self,
+        creator: Address,
+        kind: CreateKind,
+        init_code: &Bytes,
+        value: U256,
+    ) -> Option<CreateTarget>;
 
     /// `SELFDESTRUCT` (0xFF): mueve TODO el balance de `addr` a
     /// `beneficiary` y —solo si `addr` se creó en ESTA tx (EIP-6780)— la marca

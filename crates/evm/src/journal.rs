@@ -27,9 +27,10 @@ use repo_b_common::primitives::{
     Address, B256, Bytes, EMPTY_ROOT_HASH, KECCAK256_EMPTY, U256, keccak256,
 };
 use repo_b_common::receipt::Log;
+use repo_b_interpreter::call::CreateKind;
 use repo_b_interpreter::host::{
-    AccountLoad, BlockEnv as HostBlockEnv, Host, SStoreResult, SelfDestructResult, StateLoad,
-    TxEnv as HostTxEnv,
+    AccountLoad, BlockEnv as HostBlockEnv, CreateTarget, Host, SStoreResult, SelfDestructResult,
+    StateLoad, TxEnv as HostTxEnv,
 };
 
 use crate::error::{InternalError, StateError, VmError};
@@ -98,9 +99,10 @@ enum JournalEntry {
     /// dirección no puede recibir código dos veces sin un revert en el medio.
     ///
     /// **EIP-7702 es la única excepción** —dos autorizaciones sobre la
-    /// misma `authority` escriben código dos veces— y no la rompe: la
-    /// aplicación de autorizaciones corre ANTES del primer checkpoint de la
-    /// tx, así que ningún `revert_to` puede alcanzar esas entradas.
+    /// misma `authority` escriben código dos veces— y no la rompe: el único
+    /// checkpoint que puede alcanzar esas entradas es anterior a la PRIMERA
+    /// autorización (la preparación de una tx de Amsterdam), así que las deshace
+    /// todas y sacar la entrada vuelve al código del `State`.
     CodeDeposited {
         addr: Address,
     },
@@ -504,11 +506,38 @@ impl<'a> Journal<'a> {
     /// `PER_EMPTY_ACCOUNT_COST − PER_AUTH_BASE_COST`? Sí salvo que la cuenta
     /// sea vacía (EIP-161) **y** no exista en el trie.
     pub fn authorization_refunds(&mut self, authority: Address) -> bool {
+        self.has_leaf(authority)
+    }
+
+    /// ¿La cuenta tiene hoja en el trie, con lo que hizo la tx encima? Una cuenta
+    /// que existe VACÍA la tiene.
+    pub(crate) fn has_leaf(&mut self, authority: Address) -> bool {
         let is_empty = self.account_load(authority).is_empty;
         // Forma equivalente a la de revm (`!(is_empty && loaded_as_not_
         // existing_not_touched)`), reescrita para que el corto-circuito evite
         // la lectura al `State` cuando la cuenta ya se sabe no-vacía.
         !is_empty || self.exists_in_state(authority)
+    }
+
+    /// ¿La cuenta estaba delegada (EIP-7702) ANTES de la tx? Mira el `State`, sin
+    /// lo que la tx haya escrito encima. Fail-closed como el resto de lecturas.
+    pub(crate) fn was_delegated_before_tx(&mut self, addr: Address) -> bool {
+        let (_, _, code_hash) = self.account_info(addr);
+        if code_hash == KECCAK256_EMPTY {
+            return false;
+        }
+        match self.state.code(code_hash) {
+            Ok(code) => delegation_target(&code).is_some(),
+            Err(err) => {
+                self.record_error(err);
+                false
+            }
+        }
+    }
+
+    /// ¿Cuenta inexistente o vacía (EIP-161)?
+    pub(crate) fn is_empty_account(&mut self, addr: Address) -> bool {
+        self.account_load(addr).is_empty
     }
 
     // ------------------------------------------- creación y destrucción
@@ -959,6 +988,25 @@ impl Host for Journal<'_> {
             data: self.account_load(addr),
             is_cold,
         }
+    }
+
+    fn create_target(
+        &mut self,
+        creator: Address,
+        kind: CreateKind,
+        init_code: &Bytes,
+        value: U256,
+    ) -> Option<CreateTarget> {
+        let nonce = self.nonce(creator);
+        if self.balance(creator) < value || nonce == u64::MAX {
+            return None;
+        }
+        let address = crate::frames::derive_address(creator, kind, init_code, nonce);
+        self.warm_address(address);
+        Some(CreateTarget {
+            address,
+            is_empty: self.account_load(address).is_empty,
+        })
     }
 
     /// Read-through fail-closed idéntico a `slot()`/`block_hash()`: un error

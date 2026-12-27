@@ -15,14 +15,14 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use repo_b_common::primitives::{Address, Bytes};
-use repo_b_interpreter::CALL_DEPTH_LIMIT;
 use repo_b_interpreter::call::{
     CallInputs, CreateInputs, CreateKind, CreateOutcome, InterpreterAction, SubcallOutcome,
 };
 use repo_b_interpreter::context::CallContext;
-use repo_b_interpreter::gas::{MAX_CODE_SIZE, cost};
+use repo_b_interpreter::gas::{Gas, MAX_CODE_SIZE};
 use repo_b_interpreter::interpreter::Interpreter;
 use repo_b_interpreter::result::{Halt, InterpreterOutcome};
+use repo_b_interpreter::{CALL_DEPTH_LIMIT, StateGas};
 
 use crate::error::{InternalError, VmError};
 use crate::journal::{Checkpoint, Journal};
@@ -111,9 +111,17 @@ impl Frame {
             kind: FrameKind::Call,
         }
     }
+
+    /// El mismo frame, todavía sin correr, con el gas ya medido por la
+    /// preparación de la tx: el raíz arranca con parte gastada.
+    pub(crate) fn metered(mut self, gas: Gas, state_gas: StateGas) -> Self {
+        self.interpreter.set_meter(gas, state_gas);
+        self
+    }
 }
 
-/// Corre el árbol de frames de una tx hasta que el frame raíz termina.
+/// Corre el árbol de frames de una tx hasta que el frame raíz termina. Devuelve
+/// su resultado y su medidor de gas de estado (EIP-8037).
 ///
 /// El commit/revert por frame es la semántica de sub-call de EIP-140/211: lo
 /// que hizo un sub-árbol revertido (storage, logs, refunds, balances, warm
@@ -123,7 +131,7 @@ pub(crate) fn run(
     runner: &mut dyn FrameRunner,
     root: Frame,
     spec: Spec,
-) -> Result<InterpreterOutcome, VmError> {
+) -> Result<(InterpreterOutcome, StateGas), VmError> {
     let mut frames = Vec::new();
     frames.push(root);
 
@@ -150,9 +158,10 @@ pub(crate) fn run(
                         let frame = frames
                             .last_mut()
                             .ok_or_else(|| internal("call sin frame activo (bug del executor)"))?;
-                        frame
-                            .interpreter
-                            .resume(SubcallOutcome::not_executed(inputs.gas_limit));
+                        frame.interpreter.resume(SubcallOutcome::not_executed(
+                            inputs.gas_limit,
+                            inputs.state_gas,
+                        ));
                     }
                     FrameOpening::Resolved(outcome) => {
                         // Un precompile implementado corrió síncronamente: push
@@ -177,12 +186,16 @@ pub(crate) fn run(
                         continue;
                     }
                     // No ejecutado: el gas reenviado vuelve ENTERO.
-                    CreateOpening::NotExecuted => CreateOutcome::not_executed(inputs.gas_limit),
-                    // Colisión: el gas reenviado se pierde COMPLETO.
+                    CreateOpening::NotExecuted => {
+                        CreateOutcome::not_executed(inputs.gas_limit, inputs.state_gas)
+                    }
+                    // Colisión: el gas reenviado se pierde COMPLETO; el reservorio
+                    // de estado vuelve, porque ningún frame llegó a gastarlo.
                     CreateOpening::Collision => CreateOutcome {
                         address: None,
                         output: Bytes::new(),
                         gas_remaining: 0,
+                        state_gas: StateGas::new(inputs.state_gas),
                     },
                 };
                 let frame = frames
@@ -191,7 +204,7 @@ pub(crate) fn run(
                 frame.interpreter.resume_create(rejected);
             }
             InterpreterAction::Return(outcome) => {
-                let finished = frames
+                let mut finished = frames
                     .pop()
                     .ok_or_else(|| internal("return sin frame activo (bug del executor)"))?;
                 match finished.kind {
@@ -201,28 +214,33 @@ pub(crate) fn run(
                         } else {
                             journal.revert_to(finished.checkpoint);
                         }
+                        let state_gas = finished.interpreter.state_gas();
                         let Some(parent) = frames.last_mut() else {
-                            return Ok(outcome);
+                            return Ok((outcome, state_gas));
                         };
-                        parent
-                            .interpreter
-                            .resume(subcall_outcome(&outcome, finished.gas_limit));
+                        parent.interpreter.resume(subcall_outcome(
+                            &outcome,
+                            finished.gas_limit,
+                            state_gas,
+                        ));
                     }
                     FrameKind::Create { address } => {
                         let (outcome, deployed) = finish_create(
                             journal,
                             finished.checkpoint,
+                            &mut finished.interpreter,
                             outcome,
                             address,
-                            finished.gas_limit,
                         );
+                        let state_gas = finished.interpreter.state_gas();
                         let Some(parent) = frames.last_mut() else {
-                            return Ok(outcome);
+                            return Ok((outcome, state_gas));
                         };
                         parent.interpreter.resume_create(create_outcome(
                             &outcome,
                             deployed,
                             finished.gas_limit,
+                            state_gas,
                         ));
                     }
                 }
@@ -236,7 +254,11 @@ pub(crate) fn run(
 /// El gas que vuelve es `gas_limit − gas_used` para los tres casos: en `Halt`
 /// el intérprete ya consumió TODO (`gas_used == limit`), así que sale 0 sin
 /// una rama especial que pueda desincronizarse.
-fn subcall_outcome(outcome: &InterpreterOutcome, gas_limit: u64) -> SubcallOutcome {
+fn subcall_outcome(
+    outcome: &InterpreterOutcome,
+    gas_limit: u64,
+    state_gas: StateGas,
+) -> SubcallOutcome {
     let output = match outcome {
         InterpreterOutcome::Success { output, .. } | InterpreterOutcome::Revert { output, .. } => {
             output.clone()
@@ -247,6 +269,7 @@ fn subcall_outcome(outcome: &InterpreterOutcome, gas_limit: u64) -> SubcallOutco
         success: outcome.is_success(),
         output,
         gas_remaining: gas_limit.saturating_sub(outcome.gas_used()),
+        state_gas,
     }
 }
 
@@ -306,12 +329,7 @@ fn open_frame(
     // no entra por acá: es una cuenta vacía normal y cae al camino de abajo.
     if let Some(id) = crate::precompiles::precompile_for(inputs.code_address, spec) {
         return Ok(FrameOpening::Resolved(resolve_precompile(
-            journal,
-            checkpoint,
-            id,
-            &inputs.input,
-            inputs.gas_limit,
-            spec,
+            journal, checkpoint, id, inputs, spec,
         )));
     }
 
@@ -333,7 +351,12 @@ fn open_frame(
         depth,
     };
     Ok(FrameOpening::Opened(Box::new(Frame {
-        interpreter: Interpreter::new(context, inputs.gas_limit, spec),
+        interpreter: Interpreter::with_meter(
+            context,
+            Gas::new(inputs.gas_limit),
+            StateGas::new(inputs.state_gas),
+            spec,
+        ),
         checkpoint,
         gas_limit: inputs.gas_limit,
         kind: FrameKind::Call,
@@ -353,11 +376,10 @@ fn resolve_precompile(
     journal: &mut Journal<'_>,
     checkpoint: Checkpoint,
     id: u8,
-    input: &Bytes,
-    gas_limit: u64,
+    inputs: &CallInputs,
     spec: Spec,
 ) -> SubcallOutcome {
-    let outcome = resolve_precompile_outcome(id, input, gas_limit, spec);
+    let outcome = resolve_precompile_outcome(id, &inputs.input, inputs.gas_limit, spec);
     if outcome.is_success() {
         journal.commit(checkpoint);
     } else {
@@ -367,7 +389,8 @@ fn resolve_precompile(
     // precompile resuelto sigue la trichotomy Success/Halt (nunca Revert, los
     // cuatro de este slice no la producen), y `subcall_outcome` ya sabe
     // convertir eso a lo que ve el caller.
-    subcall_outcome(&outcome, gas_limit)
+    // Una precompile no crea estado: el reservorio vuelve intacto.
+    subcall_outcome(&outcome, inputs.gas_limit, StateGas::new(inputs.state_gas))
 }
 
 /// Resultado de intentar abrir un frame de creación.
@@ -419,7 +442,14 @@ pub(crate) fn open_create_frame(
         .bump_nonce(inputs.creator)
         .map_err(|_| internal("overflow de nonce del creador (chequeo previo roto)"))?;
 
-    let address = derive_address(inputs, creator_nonce);
+    let address = inputs.address.unwrap_or_else(|| {
+        derive_address(
+            inputs.creator,
+            inputs.kind,
+            &inputs.init_code,
+            creator_nonce,
+        )
+    });
     journal.warm(address);
 
     let checkpoint = journal.checkpoint();
@@ -448,7 +478,12 @@ pub(crate) fn open_create_frame(
         depth,
     };
     Ok(CreateOpening::Opened(Box::new(Frame {
-        interpreter: Interpreter::new(context, inputs.gas_limit, spec),
+        interpreter: Interpreter::with_meter(
+            context,
+            Gas::new(inputs.gas_limit),
+            StateGas::new(inputs.state_gas),
+            spec,
+        ),
         checkpoint,
         gas_limit: inputs.gas_limit,
         kind: FrameKind::Create { address },
@@ -458,12 +493,17 @@ pub(crate) fn open_create_frame(
 /// Derivación de la dirección del contrato nuevo. Se delega en
 /// `alloy_primitives` —que es EXACTAMENTE lo que llama revm— en vez de
 /// re-implementar el RLP de CREATE o la concatenación de EIP-1014.
-fn derive_address(inputs: &CreateInputs, creator_nonce: u64) -> Address {
-    match inputs.kind {
-        CreateKind::Create => inputs.creator.create(creator_nonce),
-        CreateKind::Create2 { salt } => inputs
-            .creator
-            .create2_from_code(salt.to_be_bytes::<32>(), &inputs.init_code),
+pub(crate) fn derive_address(
+    creator: Address,
+    kind: CreateKind,
+    init_code: &Bytes,
+    creator_nonce: u64,
+) -> Address {
+    match kind {
+        CreateKind::Create => creator.create(creator_nonce),
+        CreateKind::Create2 { salt } => {
+            creator.create2_from_code(salt.to_be_bytes::<32>(), init_code)
+        }
     }
 }
 
@@ -471,8 +511,8 @@ fn derive_address(inputs: &CreateInputs, creator_nonce: u64) -> Address {
 /// initcode y hace el commit/revert del checkpoint.
 ///
 /// Orden verificado contra revm (`return_create`): revert/halt → **EIP-170**
-/// → **EIP-3541** → depósito de código (`CODE_DEPOSIT`/byte del gas remanente
-/// del sub-frame; EIP-2 punto 3: sin gas, la creación falla con OOG en vez de
+/// → **EIP-3541** → depósito de código (`Interpreter::charge_code_deposit`, del
+/// gas remanente del sub-frame; EIP-2 punto 3: sin gas, la creación falla con OOG en vez de
 /// dejar un contrato vacío).
 ///
 /// Los tres fallos post-initcode revierten el checkpoint y consumen TODO el
@@ -481,42 +521,25 @@ fn derive_address(inputs: &CreateInputs, creator_nonce: u64) -> Address {
 fn finish_create(
     journal: &mut Journal<'_>,
     checkpoint: Checkpoint,
+    interpreter: &mut Interpreter,
     outcome: InterpreterOutcome,
     address: Address,
-    gas_limit: u64,
 ) -> (InterpreterOutcome, Option<Address>) {
-    let InterpreterOutcome::Success { output, gas_used } = outcome else {
+    let InterpreterOutcome::Success { output, .. } = outcome else {
         journal.revert_to(checkpoint);
         return (outcome, None);
     };
-    let failed = |journal: &mut Journal<'_>, reason: Halt| {
+    let accepted = if output.len() > MAX_CODE_SIZE {
+        Err(Halt::CreateContractSizeLimit)
+    } else if output.first() == Some(&EF_PREFIX) {
+        Err(Halt::CreateContractStartingWithEF)
+    } else {
+        interpreter.charge_code_deposit(output.len())
+    };
+    if let Err(reason) = accepted {
         journal.revert_to(checkpoint);
-        (
-            InterpreterOutcome::Halt {
-                reason,
-                gas_used: gas_limit,
-            },
-            None,
-        )
-    };
-    if output.len() > MAX_CODE_SIZE {
-        return failed(journal, Halt::CreateContractSizeLimit);
+        return (interpreter.halt(reason), None);
     }
-    if output.first() == Some(&EF_PREFIX) {
-        return failed(journal, Halt::CreateContractStartingWithEF);
-    }
-    let Some(deposit) = u64::try_from(output.len())
-        .ok()
-        .and_then(|len| len.checked_mul(cost::CODE_DEPOSIT))
-    else {
-        return failed(journal, Halt::OutOfGas);
-    };
-    let Some(total_used) = gas_used
-        .checked_add(deposit)
-        .filter(|used| *used <= gas_limit)
-    else {
-        return failed(journal, Halt::OutOfGas);
-    };
     journal.commit(checkpoint);
     journal.set_code(address, output);
     (
@@ -525,7 +548,7 @@ fn finish_create(
             // desplegado. El caller ve returndata VACÍA (EIP-211) y una tx de
             // creación reporta el código como su output (revm: `Output::Create`).
             output: journal.code_of(address),
-            gas_used: total_used,
+            gas_used: interpreter.gas_used(),
         },
         Some(address),
     )
@@ -537,6 +560,7 @@ fn create_outcome(
     outcome: &InterpreterOutcome,
     deployed: Option<Address>,
     gas_limit: u64,
+    state_gas: StateGas,
 ) -> CreateOutcome {
     let output = match outcome {
         // EIP-211: en éxito el output es código desplegado, no data.
@@ -547,6 +571,7 @@ fn create_outcome(
         address: deployed,
         output,
         gas_remaining: gas_limit.saturating_sub(outcome.gas_used()),
+        state_gas,
     }
 }
 
@@ -633,6 +658,7 @@ mod tests {
             value: U256::from(transfer_value),
             input: Bytes::new(),
             gas_limit: 10_000,
+            state_gas: 0,
             is_static: false,
         }
     }
@@ -825,6 +851,8 @@ mod tests {
             value: U256::from(value),
             init_code: Bytes::new(),
             gas_limit: 10_000,
+            state_gas: 0,
+            address: None,
             is_static: false,
         }
     }

@@ -8,7 +8,7 @@
 //!
 //! Qué NO hace, y por qué cada omisión es la regla y no un atajo:
 //!
-//! - **No pre-warmea el destino** (`execution-specs`: el mensaje de sistema arranca
+//! - **No pre-warmea el destino, hasta Osaka** (`execution-specs`: el mensaje de sistema arranca
 //!   con `accessed_addresses=set()`). No hay sender que calentar, no aplica
 //!   EIP-3651 al coinbase y no hay access list.
 //! - **No bumpea el nonce de `SYSTEM_ADDRESS`** ni le cobra nada: el nonce lo
@@ -26,17 +26,19 @@ use alloc::vec::Vec;
 
 use repo_b_common::primitives::{Address, Bytes, U256};
 use repo_b_interpreter::context::CallContext;
-use repo_b_interpreter::host::TxEnv as HostTxEnv;
+use repo_b_interpreter::gas::{Gas, cost};
+use repo_b_interpreter::host::{Host, TxEnv as HostTxEnv};
 use repo_b_interpreter::interpreter::Interpreter;
 use repo_b_interpreter::result::InterpreterOutcome;
+use repo_b_interpreter::{StateGas, amsterdam};
 
-use crate::error::VmError;
+use crate::error::{InternalError, VmError};
 use crate::execution::{TxOutcome, halt_reason, host_env};
 use crate::frames::{self, Frame, PlainRunner};
 use crate::journal::Journal;
 use crate::result::ExecutionResult;
 use crate::state::State;
-use crate::types::{BlockEnv, SYSTEM_ADDRESS, SYSTEM_CALL_GAS_LIMIT};
+use crate::types::{BlockEnv, SYSTEM_ADDRESS, SYSTEM_CALL_GAS_LIMIT, Spec};
 
 /// EIP-4788 — el contrato de beacon roots. Vive acá (motor) y no en el harness:
 /// es una constante de consenso, igual que las direcciones de las precompiles.
@@ -139,11 +141,33 @@ fn run_system_call(
         });
     }
 
-    // El accessed set arranca vacío: el destino queda FRÍO. El delegado, en
-    // cambio, entra caliente (`message.accessed_addresses.add(delegated)`).
-    if let Some(delegated) = journal.delegation_of(to) {
-        journal.warm(delegated);
+    let is_amsterdam = env.spec.is_enabled(Spec::Amsterdam);
+    if is_amsterdam {
+        // Desde Amsterdam el mensaje se arma como el de una tx: sus direcciones
+        // arrancan calientes.
+        journal.prewarm_tx(SYSTEM_ADDRESS, Some(to), &Vec::new(), env);
     }
+    // Hasta Osaka el accessed set arranca vacío: el destino queda FRÍO. El
+    // delegado, en cambio, entra caliente
+    // (`message.accessed_addresses.add(delegated)`).
+    let mut gas = Gas::new(SYSTEM_CALL_GAS_LIMIT);
+    if let Some(delegated) = journal.load_delegated_account(to)
+        && is_amsterdam
+    {
+        gas.consume(if delegated.is_cold {
+            amsterdam::COLD_ACCOUNT_ACCESS
+        } else {
+            cost::WARM_ACCOUNT_ACCESS
+        })
+        .map_err(|_| internal("una system call sin gas para resolver su delegación"))?;
+    }
+    // EIP-8037: el estado que escribe el protocolo no compite con su gas de
+    // ejecución.
+    let state_gas = StateGas::new(if is_amsterdam {
+        amsterdam::SYSTEM_CALL_STATE_GAS
+    } else {
+        0
+    });
     let bytecode = journal.code_to_execute(to);
 
     let context = CallContext {
@@ -158,11 +182,11 @@ fn run_system_call(
     // El checkpoint es el mismo contrato que el del frame raíz de una tx:
     // `frames::run` commitea si el frame termina en éxito y revierte si no.
     let checkpoint = journal.checkpoint();
-    let outcome = frames::run(
+    let (outcome, _state_gas) = frames::run(
         journal,
         &mut PlainRunner,
         Frame::call(
-            Interpreter::new(context, SYSTEM_CALL_GAS_LIMIT, env.spec),
+            Interpreter::with_meter(context, gas, state_gas, env.spec),
             SYSTEM_CALL_GAS_LIMIT,
             checkpoint,
         ),
@@ -193,4 +217,8 @@ fn run_system_call(
         result,
         state_changes,
     })
+}
+
+fn internal(msg: &str) -> VmError {
+    VmError::Internal(InternalError::EvmInternal(alloc::string::String::from(msg)))
 }

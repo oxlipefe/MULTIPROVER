@@ -17,6 +17,7 @@ use alloc::boxed::Box;
 use repo_b_common::primitives::{Address, Bytes, U256};
 
 use crate::result::InterpreterOutcome;
+use crate::state_gas::StateGas;
 
 /// Los cuatro sabores de call del set actual (CREATE/CREATE2 va aparte, en
 /// `CreateKind`: su resultado es una dirección, no un bit de status).
@@ -71,6 +72,8 @@ pub struct CallInputs {
     pub input: Bytes,
     /// Gas del sub-frame: `min(pedido, 63/64)` + stipend.
     pub gas_limit: u64,
+    /// EIP-8037: reservorio de gas de estado que viaja con el sub-frame.
+    pub state_gas: u64,
     /// EIP-214: `true` en STATICCALL y heredado de un frame ya estático.
     pub is_static: bool,
 }
@@ -87,17 +90,20 @@ pub struct SubcallOutcome {
     /// Gas que vuelve al caller. Halt ⇒ 0 (el sub-frame consumió todo);
     /// depth excedido o balance insuficiente ⇒ el `gas_limit` completo.
     pub gas_remaining: u64,
+    /// EIP-8037: el medidor de estado con el que terminó el sub-frame.
+    pub state_gas: StateGas,
 }
 
 impl SubcallOutcome {
     /// La call **no se ejecutó** (depth excedido o balance insuficiente):
     /// push 0, sin returndata, y el gas reenviado vuelve ENTERO — no es un
     /// halt (EIP-150 / execution-specs `generic_call`).
-    pub fn not_executed(gas_limit: u64) -> Self {
+    pub fn not_executed(gas_limit: u64, state_gas: u64) -> Self {
         Self {
             success: false,
             output: Bytes::new(),
             gas_remaining: gas_limit,
+            state_gas: StateGas::new(state_gas),
         }
     }
 }
@@ -126,6 +132,12 @@ pub struct CreateInputs {
     /// Initcode: se ejecuta como CÓDIGO del frame nuevo (no como calldata).
     pub init_code: Bytes,
     pub gas_limit: u64,
+    /// EIP-8037: reservorio de gas de estado que viaja con el frame nuevo.
+    pub state_gas: u64,
+    /// La dirección del contrato si ya se derivó para cobrarla (Amsterdam);
+    /// `None` = la deriva quien abre el frame. Evita hashear dos veces el
+    /// initcode de un CREATE2.
+    pub address: Option<Address>,
     /// Heredado. CREATE/CREATE2 en contexto estático haltea ANTES de emitir
     /// esta acción, así que acá siempre es `false` — se propaga igual para que
     /// el frame nuevo no dependa de esa invariante.
@@ -147,6 +159,8 @@ pub struct CreateOutcome {
     /// Gas que vuelve al caller. Halt/colisión ⇒ 0; depth excedido, balance
     /// insuficiente u overflow de nonce ⇒ el `gas_limit` completo.
     pub gas_remaining: u64,
+    /// EIP-8037: el medidor de estado con el que terminó el frame nuevo.
+    pub state_gas: StateGas,
 }
 
 impl CreateOutcome {
@@ -154,11 +168,12 @@ impl CreateOutcome {
     /// nonce en `u64::MAX`): push 0, sin returndata, y el gas reenviado vuelve
     /// ENTERO — igual que una call no ejecutada (revm los clasifica
     /// `is_ok_or_revert`, no como halt).
-    pub fn not_executed(gas_limit: u64) -> Self {
+    pub fn not_executed(gas_limit: u64, state_gas: u64) -> Self {
         Self {
             address: None,
             output: Bytes::new(),
             gas_remaining: gas_limit,
+            state_gas: StateGas::new(state_gas),
         }
     }
 }

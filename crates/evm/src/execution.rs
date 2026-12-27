@@ -21,22 +21,26 @@
 //! - `Halt` ⇒ se revierte; se consume TODO el gas de la tx.
 
 use alloc::boxed::Box;
+use alloc::collections::BTreeSet;
 use alloc::string::ToString;
 
-use repo_b_common::authorization::delegation_target;
+use repo_b_common::authorization::{Authorization, delegation_target};
 use repo_b_common::primitives::{Address, U256};
 use repo_b_common::transaction::{Transaction, TxType};
 use repo_b_interpreter::call::{CreateInputs, CreateKind};
 use repo_b_interpreter::context::CallContext;
-use repo_b_interpreter::host::{BlockEnv as HostBlockEnv, TxEnv as HostTxEnv};
+use repo_b_interpreter::gas::{Gas, cost};
+use repo_b_interpreter::host::{BlockEnv as HostBlockEnv, CreateTarget, Host, TxEnv as HostTxEnv};
 use repo_b_interpreter::interpreter::Interpreter;
 use repo_b_interpreter::result::{Halt, InterpreterOutcome};
+use repo_b_interpreter::{StateGas, amsterdam};
 
 use crate::error::{ConsensusError, HaltReason, InternalError, VmError};
 use crate::frames::{self, CreateOpening, Frame, PlainRunner};
-use crate::journal::Journal;
+use crate::journal::{Checkpoint, Journal};
 use crate::result::{ExecutionResult, StateChanges};
 use crate::state::State;
+use crate::tx_gas::EvmGas;
 use crate::types::{BlockEnv, Spec};
 
 /// Lo que la ejecución de la tx le deja a `OwnVm`. El gas efectivamente
@@ -106,7 +110,30 @@ fn slot_number(env: &BlockEnv) -> Result<u64, VmError> {
     }
 }
 
-/// EIP-7702: aplica la lista de autorizaciones de una tx tipo 4.
+/// El firmante de una autorización aplicable, o `None` si la tupla se saltea
+/// (pasos 1 a 6 de [`apply_authorizations`]). Calienta la dirección del firmante
+/// aunque después la saltee.
+fn valid_authority(
+    journal: &mut Journal<'_>,
+    authorization: &Authorization,
+    env: &BlockEnv,
+) -> Option<Address> {
+    if !authorization.chain_id.is_zero() && authorization.chain_id != U256::from(env.chain_id) {
+        return None;
+    }
+    if authorization.nonce == u64::MAX {
+        return None;
+    }
+    let authority = authorization.authority?;
+    journal.warm(authority);
+    let code = journal.code_of(authority);
+    if !code.is_empty() && delegation_target(&code).is_none() {
+        return None;
+    }
+    (journal.nonce(authority) == authorization.nonce).then_some(authority)
+}
+
+/// EIP-7702 hasta Osaka: aplica la lista de autorizaciones de una tx tipo 4.
 /// Devuelve el **refund** acumulado (`AUTH_EXISTING_ACCOUNT_REFUND` por cada
 /// autorización aplicada sobre una cuenta que ya existía).
 ///
@@ -132,26 +159,10 @@ fn apply_authorizations(
     }
     let mut refunded_accounts: u64 = 0;
     for authorization in &tx.authorization_list {
-        if !authorization.chain_id.is_zero() && authorization.chain_id != U256::from(env.chain_id) {
-            continue;
-        }
-        if authorization.nonce == u64::MAX {
-            continue;
-        }
-        let Some(authority) = authorization.authority else {
+        let Some(authority) = valid_authority(journal, authorization, env) else {
             continue;
         };
-        journal.warm(authority);
-        let code = journal.code_of(authority);
-        if !code.is_empty() && delegation_target(&code).is_none() {
-            continue;
-        }
-        if journal.nonce(authority) != authorization.nonce {
-            continue;
-        }
-        // EIP-2780: desde Amsterdam el intrínseco cobra solo lo que toda tupla
-        // cuesta, así que ya no hay un caso pesimista que devolver.
-        if !env.spec.is_enabled(Spec::Amsterdam) && journal.authorization_refunds(authority) {
+        if journal.authorization_refunds(authority) {
             refunded_accounts = refunded_accounts
                 .checked_add(1)
                 .ok_or_else(|| internal("overflow contando autorizaciones con refund"))?;
@@ -175,7 +186,78 @@ pub(crate) enum RootStart {
     /// `Box` por la misma razón que `CreateOpening::Opened`: el `Frame` lleva
     /// el `Interpreter` entero.
     Frame(Box<Frame>),
-    Resolved(InterpreterOutcome),
+    Resolved(InterpreterOutcome, StateGas),
+}
+
+/// La tx lista para correr.
+pub(crate) struct Prepared {
+    root: RootStart,
+    /// Refund de EIP-7702, acumulado fuera de todo frame. Cero desde Amsterdam.
+    auth_refund: u64,
+    /// El gas con el que arrancó: contra esto se mide lo gastado.
+    gas: EvmGas,
+}
+
+/// EIP-2780: aplica las autorizaciones cobrando lo que cada una le cuesta al
+/// estado que encuentra.
+///
+/// La primera escritura de la tx sobre una cuenta se paga una sola vez: la del
+/// sender ya la cubre la base de la tx, y la del destinatario, el value.
+fn apply_charged_authorizations(
+    journal: &mut Journal<'_>,
+    tx: &Transaction,
+    env: &BlockEnv,
+    gas: &mut Gas,
+    state_gas: &mut StateGas,
+) -> Result<Result<(), Halt>, VmError> {
+    let mut paid_writes = BTreeSet::from([tx.sender]);
+    if let Some(to) = tx.to
+        && !tx.value.is_zero()
+    {
+        paid_writes.insert(to);
+    }
+    let mut delegated_in_tx = BTreeSet::new();
+    for authorization in &tx.authorization_list {
+        let Some(authority) = valid_authority(journal, authorization, env) else {
+            continue;
+        };
+        let charged = charge_authorization(
+            journal,
+            authority,
+            !authorization.address.is_zero() && delegated_in_tx.insert(authority),
+            paid_writes.insert(authority),
+            gas,
+            state_gas,
+        );
+        if let Err(reason) = charged {
+            return Ok(Err(reason));
+        }
+        journal
+            .set_delegation(authority, authorization.address)
+            .map_err(|_| internal("overflow de nonce del authority (chequeo previo roto)"))?;
+    }
+    Ok(Ok(()))
+}
+
+/// Lo que cuesta aplicar UNA autorización válida (EIP-2780).
+fn charge_authorization(
+    journal: &mut Journal<'_>,
+    authority: Address,
+    first_delegation: bool,
+    first_write: bool,
+    gas: &mut Gas,
+    state_gas: &mut StateGas,
+) -> Result<(), Halt> {
+    if !journal.has_leaf(authority) {
+        state_gas.charge(gas, amsterdam::STATE_NEW_ACCOUNT)?;
+    }
+    if first_write {
+        gas.consume(amsterdam::ACCOUNT_WRITE)?;
+    }
+    if first_delegation && !journal.was_delegated_before_tx(authority) {
+        state_gas.charge(gas, amsterdam::STATE_AUTH_BASE)?;
+    }
+    Ok(())
 }
 
 /// El journal de la tx, todavía sin una sola lectura de estado. Va aparte de
@@ -202,10 +284,7 @@ fn open_journal<'a>(request: &TxRequest<'a>) -> Result<Journal<'a>, VmError> {
 ///
 /// ÚNICO constructor: lo comparten `execute_tx` y `trace_tx` — trazar no puede
 /// divergir de ejecutar porque el setup es literalmente el mismo código.
-fn prepare(
-    journal: &mut Journal<'_>,
-    request: &TxRequest<'_>,
-) -> Result<(RootStart, u64), VmError> {
+fn prepare(journal: &mut Journal<'_>, request: &TxRequest<'_>) -> Result<Prepared, VmError> {
     let TxRequest {
         tx,
         env,
@@ -216,9 +295,7 @@ fn prepare(
         floor_gas: _,
         blob_gas_used,
     } = request;
-    let frame_gas = tx
-        .gas_limit
-        .checked_sub(*intrinsic_gas)
+    let gas = EvmGas::split(tx.gas_limit, *intrinsic_gas, env.spec)
         .ok_or_else(|| internal("gas intrínseco mayor que el límite (validación rota)"))?;
 
     let host_block_env = host_env(env)?;
@@ -265,39 +342,189 @@ fn prepare(
             .map_err(|_| internal("overflow de nonce del sender"))?;
     }
 
+    if env.spec.is_enabled(Spec::Amsterdam) {
+        let root = prepare_amsterdam_root(journal, request, gas)?;
+        return Ok(Prepared {
+            root,
+            auth_refund: 0,
+            gas,
+        });
+    }
+
     // EIP-7702: las autorizaciones se aplican DESPUÉS del prepago
     // y del bump del nonce del sender, ANTES de abrir el frame raíz — y fuera
     // de todo checkpoint (un revert de la tx no deshace una delegación).
     let auth_refund = apply_authorizations(journal, tx, env)?;
 
-    let Some(to) = *to else {
-        let inputs = CreateInputs {
-            creator: tx.sender,
-            kind: CreateKind::Create,
-            value: tx.value,
-            init_code: tx.input.clone(),
-            gas_limit: frame_gas,
-            is_static: false,
-        };
-        let root = match frames::open_create_frame(journal, 0, &inputs, request.env.spec)? {
-            CreateOpening::Opened(frame) => RootStart::Frame(frame),
-            // Consume TODO el gas de la tx (revm: `CreateCollision` no es
-            // `is_ok_or_revert`, así que nada vuelve).
-            CreateOpening::Collision => RootStart::Resolved(InterpreterOutcome::Halt {
-                reason: Halt::CreateCollision,
-                gas_used: frame_gas,
-            }),
-            // Inalcanzable: profundidad 0 y el balance/nonce ya validados por
-            // `OwnVm`. Fail-closed igual, nunca "seguir como si nada".
-            CreateOpening::NotExecuted => {
-                return Err(internal(
-                    "la creación top-level no abrió frame (validación de la tx rota)",
-                ));
-            }
-        };
-        return Ok((root, auth_refund));
+    let meter = Meter::new(gas);
+    let root = match *to {
+        None => open_create_root(journal, request, gas, meter, None)?,
+        Some(to) => open_call_root(journal, request, gas, meter, to)?,
     };
+    Ok(Prepared {
+        root,
+        auth_refund,
+        gas,
+    })
+}
 
+/// Las dos dimensiones de gas del frame raíz mientras se prepara.
+struct Meter {
+    gas: Gas,
+    state: StateGas,
+}
+
+impl Meter {
+    fn new(gas: EvmGas) -> Self {
+        Self {
+            gas: Gas::new(gas.execution),
+            state: StateGas::new(gas.reservoir),
+        }
+    }
+}
+
+/// EIP-2780/8037: lo que una tx de Amsterdam paga **después** del intrínseco y
+/// antes de su primer opcode, porque depende del estado que encuentra:
+/// autorizaciones, cuenta nueva y delegación del destinatario.
+///
+/// Si no alcanza, la tx no arranca y se deshace todo lo preparado —**incluidas
+/// las autorizaciones**, que a un fallo del código sí le sobreviven—. Quedan el
+/// prepago y el nonce del sender.
+fn prepare_amsterdam_root(
+    journal: &mut Journal<'_>,
+    request: &TxRequest<'_>,
+    gas: EvmGas,
+) -> Result<RootStart, VmError> {
+    let TxRequest { tx, env, to, .. } = request;
+    let checkpoint = journal.checkpoint();
+    let mut meter = Meter::new(gas);
+
+    if tx.tx_type == TxType::Eip7702 {
+        let applied =
+            apply_charged_authorizations(journal, tx, env, &mut meter.gas, &mut meter.state)?;
+        if let Err(reason) = applied {
+            return abort_root(journal, request, gas, checkpoint, reason);
+        }
+        meter.state.commit();
+    }
+    let target = match to {
+        Some(_) => None,
+        None => Some(
+            journal
+                .create_target(tx.sender, CreateKind::Create, &tx.input, tx.value)
+                .ok_or_else(|| internal("creación top-level sin destino (validación rota)"))?,
+        ),
+    };
+    if let Err(reason) = charge_dispatch(journal, request, target, &mut meter) {
+        return abort_root(journal, request, gas, checkpoint, reason);
+    }
+    match to {
+        None => open_create_root(journal, request, gas, meter, target),
+        Some(to) => open_call_root(journal, request, gas, meter, *to),
+    }
+}
+
+/// Cobra la cuenta que la tx crea y la delegación que el destinatario resuelve.
+fn charge_dispatch(
+    journal: &mut Journal<'_>,
+    request: &TxRequest<'_>,
+    target: Option<CreateTarget>,
+    meter: &mut Meter,
+) -> Result<(), Halt> {
+    let creates_account = match (request.to, target) {
+        (Some(to), _) => !request.tx.value.is_zero() && journal.is_empty_account(to),
+        (None, target) => target.is_some_and(|target| target.is_empty),
+    };
+    if creates_account {
+        meter
+            .state
+            .charge(&mut meter.gas, amsterdam::STATE_NEW_ACCOUNT)?;
+    }
+    if let Some(delegated) = request.to.and_then(|to| journal.load_delegated_account(to)) {
+        meter.gas.consume(if delegated.is_cold {
+            amsterdam::COLD_ACCOUNT_ACCESS
+        } else {
+            cost::WARM_ACCOUNT_ACCESS
+        })?;
+    }
+    Ok(())
+}
+
+/// La preparación falló: la tx termina como si hubiera halteado al entrar.
+fn abort_root(
+    journal: &mut Journal<'_>,
+    request: &TxRequest<'_>,
+    gas: EvmGas,
+    checkpoint: Checkpoint,
+    reason: Halt,
+) -> Result<RootStart, VmError> {
+    journal.revert_to(checkpoint);
+    // En una creación el nonce lo sube la apertura del frame, que no ocurrió.
+    if request.to.is_none() {
+        journal
+            .bump_nonce(request.tx.sender)
+            .map_err(|_| internal("overflow de nonce del sender"))?;
+    }
+    Ok(RootStart::Resolved(
+        InterpreterOutcome::Halt {
+            reason,
+            gas_used: gas.execution,
+        },
+        StateGas::new(gas.reservoir),
+    ))
+}
+
+/// Abre el frame raíz de una tx de creación. El bump del nonce del sender ocurre
+/// adentro, fuera de todo checkpoint: sobrevive incluso a una colisión.
+fn open_create_root(
+    journal: &mut Journal<'_>,
+    request: &TxRequest<'_>,
+    gas: EvmGas,
+    meter: Meter,
+    target: Option<CreateTarget>,
+) -> Result<RootStart, VmError> {
+    let tx = request.tx;
+    let inputs = CreateInputs {
+        creator: tx.sender,
+        kind: CreateKind::Create,
+        value: tx.value,
+        init_code: tx.input.clone(),
+        gas_limit: gas.execution,
+        state_gas: gas.reservoir,
+        address: target.map(|target| target.address),
+        is_static: false,
+    };
+    match frames::open_create_frame(journal, 0, &inputs, request.env.spec)? {
+        CreateOpening::Opened(frame) => Ok(RootStart::Frame(Box::new(
+            frame.metered(meter.gas, meter.state),
+        ))),
+        // Consume TODO el gas de ejecución de la tx (revm: `CreateCollision` no
+        // es `is_ok_or_revert`, así que nada vuelve).
+        CreateOpening::Collision => Ok(RootStart::Resolved(
+            InterpreterOutcome::Halt {
+                reason: Halt::CreateCollision,
+                gas_used: gas.execution,
+            },
+            StateGas::new(gas.reservoir),
+        )),
+        // Inalcanzable: profundidad 0 y el balance/nonce ya validados por
+        // `OwnVm`. Fail-closed igual, nunca "seguir como si nada".
+        CreateOpening::NotExecuted => Err(internal(
+            "la creación top-level no abrió frame (validación de la tx rota)",
+        )),
+    }
+}
+
+/// Abre el frame raíz de una tx con destinatario, o la resuelve si es una
+/// precompile.
+fn open_call_root(
+    journal: &mut Journal<'_>,
+    request: &TxRequest<'_>,
+    gas: EvmGas,
+    mut meter: Meter,
+    to: Address,
+) -> Result<RootStart, VmError> {
+    let tx = request.tx;
     // A partir de acá SÍ se revierte: el value de la tx vuelve si la
     // ejecución falla.
     let checkpoint = journal.checkpoint();
@@ -318,14 +545,30 @@ fn prepare(
     // raíz si hubiera uno real (acá no lo hay: `RootStart::Resolved` salta
     // `frames::run` por completo).
     if let Some(id) = crate::precompiles::precompile_for(to, request.env.spec) {
-        let outcome =
-            frames::resolve_precompile_outcome(id, &tx.input, frame_gas, request.env.spec);
-        if outcome.is_success() {
-            journal.commit(checkpoint);
-        } else {
-            journal.revert_to(checkpoint);
-        }
-        return Ok((RootStart::Resolved(outcome), auth_refund));
+        let available = meter.gas.remaining();
+        let ran = frames::resolve_precompile_outcome(id, &tx.input, available, request.env.spec);
+        let outcome = match ran {
+            InterpreterOutcome::Success { output, gas_used } => {
+                journal.commit(checkpoint);
+                InterpreterOutcome::Success {
+                    output,
+                    // Lo gastado preparando la tx más lo de la precompile.
+                    gas_used: meter.gas.used().saturating_add(gas_used),
+                }
+            }
+            InterpreterOutcome::Halt { reason, .. } => {
+                journal.revert_to(checkpoint);
+                meter.state.roll_back(&mut meter.gas);
+                InterpreterOutcome::Halt {
+                    reason,
+                    gas_used: gas.execution,
+                }
+            }
+            InterpreterOutcome::Revert { .. } => {
+                return Err(internal("una precompile no puede revertir"));
+            }
+        };
+        return Ok(RootStart::Resolved(outcome, meter.state));
     }
 
     // El código del frame raíz sale del JOURNAL, no del `State`: una
@@ -348,14 +591,11 @@ fn prepare(
         is_static: false,
         depth: 0,
     };
-    Ok((
-        RootStart::Frame(Box::new(Frame::call(
-            Interpreter::new(context, frame_gas, request.env.spec),
-            frame_gas,
-            checkpoint,
-        ))),
-        auth_refund,
-    ))
+    Ok(RootStart::Frame(Box::new(Frame::call(
+        Interpreter::with_meter(context, meter.gas, meter.state, request.env.spec),
+        gas.execution,
+        checkpoint,
+    ))))
 }
 
 /// Corre la tx completa (frame raíz + sub-frames) y la liquida.
@@ -371,14 +611,25 @@ pub(crate) fn execute_tx(request: &TxRequest<'_>) -> Result<TxOutcome, VmError> 
 }
 
 fn run_tx(journal: &mut Journal<'_>, request: &TxRequest<'_>) -> Result<TxOutcome, VmError> {
-    let (root, auth_refund) = prepare(journal, request)?;
-    let outcome = match root {
+    let Prepared {
+        root,
+        auth_refund,
+        gas,
+    } = prepare(journal, request)?;
+    let (outcome, state_gas) = match root {
         RootStart::Frame(frame) => {
             frames::run(journal, &mut PlainRunner, *frame, request.env.spec)?
         }
-        RootStart::Resolved(outcome) => outcome,
+        RootStart::Resolved(outcome, state_gas) => (outcome, state_gas),
     };
-    settle(journal, request, outcome, auth_refund)
+    // Lo que queda en cualquiera de las dos bolsas vuelve al sender.
+    let spent = gas
+        .execution
+        .checked_sub(outcome.gas_used())
+        .and_then(|left| left.checked_add(state_gas.left()))
+        .and_then(|left| request.tx.gas_limit.checked_sub(left))
+        .ok_or_else(|| internal("la tx devolvió más gas del que recibió"))?;
+    settle(journal, request, outcome, auth_refund, spent)
 }
 
 /// Traduce el resultado del frame raíz a gas cobrado + diff, y liquida los
@@ -388,12 +639,8 @@ fn settle(
     request: &TxRequest<'_>,
     outcome: InterpreterOutcome,
     auth_refund: u64,
+    spent: u64,
 ) -> Result<TxOutcome, VmError> {
-    let tx = request.tx;
-    let spent = request
-        .intrinsic_gas
-        .checked_add(outcome.gas_used())
-        .ok_or_else(|| internal("overflow sumando gas intrínseco y de ejecución"))?;
     let charge = |spent: u64, refund: u64| {
         spent
             .checked_sub(refund)
@@ -431,10 +678,9 @@ fn settle(
             )
         }
         InterpreterOutcome::Halt { reason, .. } => {
-            // Un Halt consume TODO el gas de la tx (el intérprete ya consumió
-            // todo el del frame; el intrínseco se suma) — menos el refund de
-            // EIP-7702, que también sobrevive al halt.
-            let spent = spent.min(tx.gas_limit);
+            // Un Halt consume TODO el gas de ejecución de la tx —el
+            // reservorio de estado vuelve—, menos el refund de EIP-7702, que
+            // también sobrevive al halt.
             let refund = capped_refund(auth_refund, spent);
             let gas_charged = charge(spent, refund)?;
             (
@@ -607,9 +853,10 @@ pub fn trace_tx(
         sink,
         refund_total: 0,
     };
-    let traced = prepare(&mut journal, &request).and_then(|(root, _auth_refund)| match root {
-        RootStart::Frame(frame) => frames::run(&mut journal, &mut runner, *frame, request.env.spec),
-        RootStart::Resolved(outcome) => Ok(outcome),
+    let traced = prepare(&mut journal, &request).and_then(|prepared| match prepared.root {
+        RootStart::Frame(frame) => frames::run(&mut journal, &mut runner, *frame, request.env.spec)
+            .map(|(outcome, _state_gas)| outcome),
+        RootStart::Resolved(outcome, _state_gas) => Ok(outcome),
     });
     // Mismo fail-closed que `execute_tx`: una traza que leyó ceros en lugar
     // de un `State` roto no es la traza de la tx.

@@ -22,6 +22,7 @@ use repo_b_common::receipt::Receipt;
 use repo_b_common::transaction::{Transaction, TxType};
 use repo_b_common::withdrawal::Withdrawal;
 use repo_b_interpreter::MAX_INITCODE_SIZE;
+use repo_b_interpreter::amsterdam;
 use repo_b_interpreter::gas::cost;
 
 use crate::block::BlockState;
@@ -615,7 +616,13 @@ impl Vm for OwnVm {
         validate_tx_type(tx, env.spec, is_create)?;
         // EIP-7825: techo por TRANSACCIÓN, independiente del gas limit del
         // bloque. El borde es inclusivo; solo `2^24 + 1` en adelante falla.
-        if env.spec.is_enabled(Spec::Osaka) && tx.gas_limit > TX_GAS_LIMIT_CAP {
+        // Desde Amsterdam (EIP-8037) el techo es del gas de EJECUCIÓN: el límite
+        // declarado también paga estado y lo acota otro número.
+        if env.spec.is_enabled(Spec::Amsterdam) {
+            if tx.gas_limit > amsterdam::TX_MAX_TOTAL_GAS_LIMIT {
+                return Err(invalid_tx("gas limit de la tx excede 2^32 - 1 (EIP-8037)"));
+            }
+        } else if env.spec.is_enabled(Spec::Osaka) && tx.gas_limit > TX_GAS_LIMIT_CAP {
             return Err(invalid_tx("gas limit de la tx excede 2^24 (EIP-7825)"));
         }
         // EIP-2681: `nonce == u64::MAX` invalida la tx — bumpearlo desbordaría.
@@ -661,6 +668,13 @@ impl Vm for OwnVm {
                 required: effective_minimum,
                 available: tx.gas_limit,
             }));
+        }
+        // EIP-8037: ni el intrínseco ni el floor pueden superar por sí solos el
+        // techo de gas de ejecución, aunque el límite declarado los cubra.
+        if env.spec.is_enabled(Spec::Amsterdam) && effective_minimum > amsterdam::TX_MAX_GAS_LIMIT {
+            return Err(invalid_tx(
+                "gas intrínseco o floor por encima de 2^24 (EIP-7825)",
+            ));
         }
         let (effective_price, balance_check_price) = gas_prices(tx, env)?;
         // EIP-4844: blob gas — SIEMPRE separado del gas de

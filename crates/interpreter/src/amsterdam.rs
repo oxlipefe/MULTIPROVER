@@ -46,3 +46,30 @@ const ECRECOVER: u64 = 3_000;
 /// se aplique o no. Lo que depende del estado del firmante se cobra al aplicarla.
 pub const EXECUTION_PER_AUTH_BASE_COST: u64 =
     AUTH_TUPLE_BYTES * TX_DATA_TOKEN_FLOOR + ECRECOVER + COLD_ACCOUNT_ACCESS + 2 * WARM_ACCESS;
+
+/// EIP-8037: precio de un byte de estado nuevo.
+pub const COST_PER_STATE_BYTE: u64 = 1_530;
+/// EIP-8037: gas de estado de estrenar un slot (64 bytes).
+pub const STATE_STORAGE_SET: u64 = 64 * COST_PER_STATE_BYTE;
+/// EIP-8037: gas de estado de una cuenta nueva (120 bytes).
+pub const STATE_NEW_ACCOUNT: u64 = 120 * COST_PER_STATE_BYTE;
+/// EIP-8037: gas de estado de un designator de delegación nuevo (23 bytes).
+pub const STATE_AUTH_BASE: u64 = 23 * COST_PER_STATE_BYTE;
+
+/// EIP-8038: sacar un slot del valor con el que arrancó la tx. Devolverlo a ese
+/// valor lo reembolsa entero.
+pub const STORAGE_WRITE: u64 = 10_000;
+/// EIP-3529 con los precios de EIP-8038: lo que devuelve vaciar un slot, la
+/// misma proporción (4800 de 5000) de lo que cuesta escribirlo en frío.
+pub const REFUND_STORAGE_CLEAR: u64 = (STORAGE_WRITE + COLD_STORAGE_ACCESS) * 4_800 / 5_000;
+
+/// EIP-7825: tope del gas de **ejecución** de una tx, intrínseco incluido.
+pub const TX_MAX_GAS_LIMIT: u64 = 1 << 24;
+/// EIP-8037: tope del `gas_limit` declarado, que suma las dos dimensiones.
+pub const TX_MAX_TOTAL_GAS_LIMIT: u64 = u32::MAX as u64;
+
+/// EIP-8037: slots nuevos que una system call puede escribir sin gastar su gas
+/// de ejecución.
+const SYSTEM_MAX_SSTORES_PER_CALL: u64 = 16;
+/// EIP-8037: reservorio de una system call.
+pub const SYSTEM_CALL_STATE_GAS: u64 = STATE_STORAGE_SET * SYSTEM_MAX_SSTORES_PER_CALL;

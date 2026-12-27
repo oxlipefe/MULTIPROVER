@@ -15,6 +15,8 @@ mod diff;
 mod eest;
 mod fixture;
 mod fuzz;
+#[cfg(test)]
+mod guest_digest_tests;
 mod import;
 mod level3;
 mod level3_known;

@@ -2556,31 +2556,29 @@ mod tests {
     /// header, y no apenas termina de ejecutarse.
     #[test]
     fn a_header_the_execution_contradicts_rejects_the_block() {
-        let wrong = B256::repeat_byte(1);
-        type Edit = Box<dyn FnOnce(&mut repo_b_block::Header)>;
-        let cases: [(&str, FailKind, fn(B256) -> Edit); 5] = [
-            ("INVALID_STATE_ROOT", FailKind::StateRoot, |w| {
-                Box::new(move |h| h.state_root = w)
+        type Edit = fn(&mut repo_b_block::Header);
+        const WRONG: B256 = B256::repeat_byte(1);
+        let cases: [(&str, FailKind, Edit); 5] = [
+            ("INVALID_STATE_ROOT", FailKind::StateRoot, |h| {
+                h.state_root = WRONG
             }),
-            ("INVALID_GAS_USED", FailKind::GasUsed, |_| {
-                Box::new(|h| h.gas_used = 1)
+            ("INVALID_GAS_USED", FailKind::GasUsed, |h| h.gas_used = 1),
+            ("INVALID_RECEIPTS_ROOT", FailKind::ReceiptTrie, |h| {
+                h.receipts_root = WRONG
             }),
-            ("INVALID_RECEIPTS_ROOT", FailKind::ReceiptTrie, |w| {
-                Box::new(move |h| h.receipts_root = w)
-            }),
-            ("INVALID_LOG_BLOOM", FailKind::Bloom, |_| {
-                Box::new(|h| h.logs_bloom.0[0] = 1)
+            ("INVALID_LOG_BLOOM", FailKind::Bloom, |h| {
+                h.logs_bloom.0[0] = 1
             }),
             (
                 "INVALID_TRANSACTIONS_ROOT",
                 FailKind::TransactionsTrie,
-                |w| Box::new(move |h| h.transactions_root = w),
+                |h| h.transactions_root = WRONG,
             ),
         ];
         for (name, kind, edit) in cases {
             let named = format!("BlockException.{name}");
             assert_eq!(
-                rejected_reasons(&empty_block_case(Some(&named), edit(wrong))),
+                rejected_reasons(&empty_block_case(Some(&named), edit)),
                 Ok(vec![kind]),
                 "{name}"
             );
@@ -2589,14 +2587,14 @@ mod tests {
             assert_eq!(
                 rejected_reasons(&empty_block_case(
                     Some("BlockException.INVALID_REQUESTS"),
-                    edit(wrong)
+                    edit
                 )),
                 Err(FailKind::WrongRejectionReason),
                 "{name}"
             );
             // Y en un bloque válido sigue siendo la falla del motor.
             assert_eq!(
-                rejected_reasons(&empty_block_case(None, edit(wrong))),
+                rejected_reasons(&empty_block_case(None, edit)),
                 Err(kind),
                 "{name}"
             );

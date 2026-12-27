@@ -173,8 +173,8 @@ pub struct Journal<'a> {
     /// SELFDESTRUCT destruir la cuenta de verdad. Journaled: el revert de un
     /// frame de creación borra la marca.
     created: BTreeSet<Address>,
-    /// Cuentas efectivamente destruidas (EIP-6780). `state_changes()` emite un
-    /// `AccountUpdate { destroyed: true }` y el consumidor las borra enteras.
+    /// Cuentas efectivamente destruidas (EIP-6780). Qué queda de cada una
+    /// lo decide `destroyed_update`.
     destroyed: BTreeSet<Address>,
 }
 
@@ -218,6 +218,12 @@ impl<'a> Journal<'a> {
     pub fn with_spec(mut self, spec: Spec) -> Self {
         self.spec = Some(spec);
         self
+    }
+
+    /// Un journal sin fork no está en Amsterdam.
+    fn is_amsterdam(&self) -> bool {
+        self.spec
+            .is_some_and(|spec| spec.is_enabled(Spec::Amsterdam))
     }
 
     /// Pre-warming de la tx (EIP-2929 §tx + EIP-3651 + EIP-2930). Se corre
@@ -419,10 +425,7 @@ impl<'a> Journal<'a> {
             .ok_or(TransferError::BalanceOverflow)?;
         self.set_balance(from, from_balance, from_next);
         self.set_balance(to, to_balance, to_next);
-        if self
-            .spec
-            .is_some_and(|spec| spec.is_enabled(Spec::Amsterdam))
-        {
+        if self.is_amsterdam() {
             self.push_log(transfer_log(from, to, amount));
         }
         Ok(())
@@ -656,20 +659,36 @@ impl<'a> Journal<'a> {
                 .or_insert_with(|| empty_update(addr))
                 .storage = storage;
         }
-        // EIP-6780: la cuenta destruida se borra ENTERA. El update es
-        // exclusivo (el consumidor ni mira el resto de los campos), así que se
-        // sobrescribe lo que hubieran puesto los overlays.
         for addr in &self.destroyed {
-            updates.insert(
-                *addr,
-                AccountUpdate {
-                    address: *addr,
-                    destroyed: true,
-                    ..AccountUpdate::default()
-                },
-            );
+            match self.destroyed_update(*addr)? {
+                Some(update) => updates.insert(*addr, update),
+                None => updates.remove(addr),
+            };
         }
         Ok(updates.into_values().collect())
+    }
+
+    /// El diff de una cuenta destruida en esta tx, que reemplaza a lo que hubieran
+    /// puesto los overlays.
+    ///
+    /// Hasta Osaka la cuenta se borra ENTERA. Desde Amsterdam (EIP-8246) pierde
+    /// código, nonce y storage pero **conserva el saldo**, y solo se borra si es
+    /// cero (EIP-161). Emitir nada más que el saldo alcanza: solo se destruye lo
+    /// creado en la tx, y una creación exige que la cuenta no tuviera ninguna de
+    /// las otras tres cosas en el `State`.
+    fn destroyed_update(&self, addr: Address) -> Result<Option<AccountUpdate>, StateError> {
+        let (state_balance, _, _) = self.state_account_info(addr)?;
+        let balance = self.balances.get(&addr).copied().unwrap_or(state_balance);
+        if !self.is_amsterdam() || balance.is_zero() {
+            return Ok(Some(AccountUpdate {
+                destroyed: true,
+                ..empty_update(addr)
+            }));
+        }
+        Ok((balance != state_balance).then(|| AccountUpdate {
+            balance: Some(balance),
+            ..empty_update(addr)
+        }))
     }
 
     /// El diff de storage de la tx: SOLO los slots cuyo valor final difiere
@@ -1053,6 +1072,7 @@ impl Host for Journal<'_> {
     /// 2. si `beneficiary != addr`, moverle TODO el balance de `addr`.
     /// 3. si `addr` se creó en esta tx: marcarla destruida y dejar su balance
     ///    en 0 (con `beneficiary == addr` eso equivale a **quemar** el saldo).
+    ///    Desde Amsterdam (EIP-8246) nada se quema: ese saldo se queda.
     /// 4. si NO se creó en esta tx: la cuenta **sobrevive** con su código y su
     ///    storage; solo se movió el balance. Ese es el cambio de 6780.
     fn selfdestruct(
@@ -1092,7 +1112,7 @@ impl Host for Journal<'_> {
             }
         };
         if destroys {
-            if addr == beneficiary && self.debit(addr, balance).is_err() {
+            if addr == beneficiary && !self.is_amsterdam() && self.debit(addr, balance).is_err() {
                 self.record_error(StateError::Database(alloc::string::String::from(
                     "SELFDESTRUCT no pudo quemar el balance propio (invariante rota)",
                 )));

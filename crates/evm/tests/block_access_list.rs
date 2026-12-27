@@ -30,6 +30,8 @@ const RICH: u64 = 1_000_000_000_000;
 const INTRINSIC: u64 = 15_000;
 /// El primer acceso a una cuenta.
 const COLD_ACCOUNT: u64 = 3_000;
+/// Escribir una cuenta que todavía no se había escrito.
+const ACCOUNT_WRITE: u64 = 9_000;
 
 fn base_state() -> MemState {
     MemState::new()
@@ -86,7 +88,7 @@ impl Block<'_> {
             vm.system_call_in_block(*address, Bytes::new())?;
         }
         for tx in &self.txs {
-            vm.transact_in_block(tx, SENDER)?;
+            vm.transact_in_block(tx, tx.sender)?;
         }
         vm.settle_withdrawals_in_block()?;
         for address in self.closing {
@@ -327,6 +329,29 @@ fn a_slot_read_in_one_tx_and_changed_in_another_is_only_a_change() {
         assert_eq!(contract.storage_changes, [slot_changes(0, &[(index, 9)])]);
         assert!(contract.storage_reads.is_empty(), "{contract:?}");
     }
+}
+
+/// Un slot que vuelve en otra tx al valor con el que arrancó el bloque cambió dos
+/// veces: el neto es por índice y no por bloque.
+#[test]
+fn a_slot_restored_by_a_later_tx_lists_both_changes() {
+    // SSTORE(0, CALLDATALOAD(0)).
+    let state = base_state().with_contract(CONTRACT, &[0x5f, 0x35, 0x5f, 0x55], 0);
+    let write = |nonce, value: u64| {
+        let word = U256::from(value).to_be_bytes::<32>();
+        tx(nonce, Some(CONTRACT), 0, &word, 2_000_000)
+    };
+    let list = Block {
+        txs: vec![write(0, 5), write(1, 0)],
+        ..Block::default()
+    }
+    .run(&state);
+    let contract = expect_entry(&list, CONTRACT);
+    assert_eq!(
+        contract.storage_changes,
+        [slot_changes(0, &[(1, 5), (2, 0)])]
+    );
+    assert!(contract.storage_reads.is_empty());
 }
 
 #[test]
@@ -600,6 +625,163 @@ fn an_account_credited_and_then_created_lists_each_change_once() {
     assert_eq!(run(2), balances(&[(1, 7), (2, 9)]));
 }
 
+// ------------------------------------------ cuentas con un papel especial
+
+/// El beneficiario se mira con el acceso pagado; lo que se cobra después si no existe
+/// —escribirlo y crearlo— depende de lo que se vio, y quedarse sin gas ahí
+/// no lo borra de la lista.
+#[test]
+fn a_selfdestruct_that_cannot_pay_the_transfer_still_read_its_beneficiary() {
+    let run = |beneficiary, gas| {
+        let state = base_state().with_contract(CONTRACT, &on_account(beneficiary, 0, 0xff), 1);
+        Block {
+            txs: vec![tx(0, Some(CONTRACT), 0, &[], INTRINSIC + gas)],
+            ..Block::default()
+        }
+        .run(&state)
+    };
+    let access = 3 + 8_000;
+    let write = access + ACCOUNT_WRITE;
+    for (beneficiary, short, enough) in [
+        (COLD, vec![], access),
+        (FRESH, vec![access, write - 1, write], 1_000_000),
+    ] {
+        assert_eq!(entry(&run(beneficiary, access - 1), beneficiary), None);
+        for gas in short {
+            let list = run(beneficiary, gas);
+            assert_eq!(
+                *expect_entry(&list, beneficiary),
+                untouched(beneficiary),
+                "{gas}"
+            );
+            assert_eq!(*expect_entry(&list, CONTRACT), untouched(CONTRACT), "{gas}");
+        }
+        let list = run(beneficiary, enough);
+        assert_eq!(
+            expect_entry(&list, beneficiary).balance_changes,
+            balances(&[(1, 1)])
+        );
+        assert_eq!(
+            expect_entry(&list, CONTRACT).balance_changes,
+            balances(&[(1, 0)])
+        );
+    }
+}
+
+/// Una precompile es una cuenta como cualquier otra: entra si se la llama, desde una
+/// tx o desde un contrato, y no por estar caliente desde el principio.
+#[test]
+fn a_precompile_is_listed_when_it_is_called() {
+    let precompile = |byte: u8| Address::with_last_byte(byte);
+    let (code, _) = call_code(0xf1, precompile(2), Some(0));
+    let state = base_state().with_contract(CONTRACT, &code, 0);
+    let list = Block {
+        txs: vec![
+            tx(0, Some(precompile(4)), 0, &[1, 2, 3], 2_000_000),
+            call(1, CONTRACT),
+            tx(2, Some(precompile(4)), 6, &[], 2_000_000),
+        ],
+        ..Block::default()
+    }
+    .run(&state);
+    assert_eq!(
+        *expect_entry(&list, precompile(4)),
+        AccountChanges {
+            balance_changes: balances(&[(3, 6)]),
+            ..untouched(precompile(4))
+        }
+    );
+    assert_eq!(
+        *expect_entry(&list, precompile(2)),
+        untouched(precompile(2))
+    );
+    for byte in [1, 3, 5] {
+        assert_eq!(entry(&list, precompile(byte)), None);
+    }
+}
+
+/// Una tx que paga `tip` por gas y cuesta el intrínseco.
+fn tipping(sender_nonce: u64, tip: u64) -> Transaction {
+    Transaction {
+        gas_price: Some(u128::from(BASE_FEE + tip)),
+        ..tx(sender_nonce, Some(COLD), 0, &[], INTRINSIC)
+    }
+}
+
+/// El coinbase entra siempre, y con cambio de balance solo en las txs que le pagan.
+#[test]
+fn the_coinbase_lists_the_tips_it_received() {
+    let list = Block {
+        txs: vec![tipping(0, 0), tipping(1, 2), tipping(2, 0), tipping(3, 1)],
+        ..Block::default()
+    }
+    .run(&base_state());
+    assert_eq!(
+        *expect_entry(&list, COINBASE),
+        AccountChanges {
+            balance_changes: balances(&[(2, 2 * INTRINSIC), (4, 3 * INTRINSIC)]),
+            ..untouched(COINBASE)
+        }
+    );
+}
+
+/// El remitente que es también el coinbase: una sola entrada, con el saldo neto.
+#[test]
+fn a_sender_that_is_the_coinbase_lists_its_net_balance() {
+    let state = base_state().with_eoa(COINBASE, RICH, 0);
+    let transaction = Transaction {
+        sender: COINBASE,
+        ..tipping(0, 2)
+    };
+    let list = Block {
+        txs: vec![transaction],
+        ..Block::default()
+    }
+    .run(&state);
+    assert_eq!(list.0.iter().filter(|a| a.address == COINBASE).count(), 1);
+    assert_eq!(
+        *expect_entry(&list, COINBASE),
+        AccountChanges {
+            // El tip vuelve; se pierde el base fee.
+            balance_changes: balances(&[(1, RICH - INTRINSIC * BASE_FEE)]),
+            nonce_changes: vec![NonceChange {
+                index: 1,
+                new_nonce: 1
+            }],
+            ..untouched(COINBASE)
+        }
+    );
+}
+
+/// La dirección de sistema no entra por originar las system calls, y sí cuando una
+/// tx la toca.
+#[test]
+fn the_system_address_is_listed_only_when_a_tx_touches_it() {
+    let state = base_state()
+        .with_contract(CONTRACT, &on_account(SYSTEM_ADDRESS, 0, 0x31), 0)
+        .with_contract(SYSTEM_A, &[0x00], 0);
+    let run = |txs| {
+        Block {
+            opening: &[SYSTEM_A],
+            txs,
+            closing: &[SYSTEM_A],
+            ..Block::default()
+        }
+        .run(&state)
+    };
+    assert_eq!(entry(&run(vec![]), SYSTEM_ADDRESS), None);
+    let read = run(vec![call(0, CONTRACT)]);
+    assert_eq!(
+        *expect_entry(&read, SYSTEM_ADDRESS),
+        untouched(SYSTEM_ADDRESS)
+    );
+    let paid = run(vec![tx(0, Some(SYSTEM_ADDRESS), 4, &[], 2_000_000)]);
+    assert_eq!(
+        expect_entry(&paid, SYSTEM_ADDRESS).balance_changes,
+        balances(&[(1, 4)])
+    );
+}
+
 // ------------------------------------------------------------- EIP-7702
 
 fn authorizing(authorizations: &[Authorization], gas_limit: u64) -> Transaction {
@@ -635,6 +817,8 @@ fn an_authority_is_listed_once_its_signature_was_recovered() {
                 authorization(1, 4, Some(authority(2))),
                 // Otra cadena, y una firma que no recupera: no se miró a nadie.
                 authorization(9, 0, Some(authority(3))),
+                // Ni con un nonce que ya no se puede subir.
+                authorization(1, u64::MAX, Some(authority(4))),
                 authorization(1, 0, None),
             ],
             5_000_000,
@@ -653,6 +837,7 @@ fn an_authority_is_listed_once_its_signature_was_recovered() {
     assert_eq!(applied.nonce_changes.len(), 1);
     assert_eq!(*expect_entry(&list, authority(2)), untouched(authority(2)));
     assert_eq!(entry(&list, authority(3)), None);
+    assert_eq!(entry(&list, authority(4)), None);
     // Delegar en COLD no es leerla.
     assert_eq!(entry(&list, COLD), None);
 }

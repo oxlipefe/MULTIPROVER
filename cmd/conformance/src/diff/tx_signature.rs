@@ -159,6 +159,22 @@ pub fn run_file(raw: &str, label: &str) -> (u32, u32) {
     (ran, diverged)
 }
 
+/// Los casos del set para la spec ejecutable: el envelope crudo y el remitente
+/// que deriva cada lado (`null` = lo rechaza).
+pub fn export(raw: &str, set: &str) -> Result<Vec<Value>, String> {
+    let line = |case: &Case| {
+        serde_json::json!({
+            "set": set,
+            "id": case.name,
+            "chainId": case.block_chain_id,
+            "txbytes": Bytes::from(case.tx_bytes.clone()),
+            "ours": { "sender": ours(case).ok() },
+            "revm": { "sender": oracle(case).ok() },
+        })
+    };
+    Ok(parse(raw)?.iter().map(line).collect())
+}
+
 // ---------------------------------------------------------------------------
 // El generador.
 // ---------------------------------------------------------------------------

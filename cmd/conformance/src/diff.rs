@@ -32,13 +32,15 @@ use revm::{Context, ExecuteEvm, MainBuilder, MainContext};
 
 use crate::fixture::{FixtureAccount, PostCase, StateTest, parse_file, spec_for_fork};
 use crate::oracle::{
-    LogRecord, Status, Summary, VERDICT_OURS_INTERNAL, VERDICT_TX_VALIDITY, compare, normalize,
+    LogRecord, PostState, Status, Summary, VERDICT_OURS_INTERNAL, VERDICT_TX_VALIDITY, compare,
+    normalize,
 };
 use crate::runner::{MemoryState, apply_updates};
 use crate::trace_diff::first_divergence;
 
 #[cfg(test)]
 mod deep_stack_tests;
+pub mod spec_export;
 pub mod trace_source;
 pub mod tx_signature;
 
@@ -230,6 +232,16 @@ fn run_one(test: &StateTest, case: &PostCase, report: &mut Report) {
 // ------------------------------------------------------------------ lado propio
 
 fn ours_summary(test: &StateTest, case: &PostCase, spec: Spec) -> Result<Summary, OursFailure> {
+    let (result, post) = ours_execution(test, case, spec)?;
+    Ok(summarize(&result, normalize(post)))
+}
+
+/// Nuestra ejecución: el resultado y el post-state **sin normalizar**.
+fn ours_execution(
+    test: &StateTest,
+    case: &PostCase,
+    spec: Spec,
+) -> Result<(ExecutionResult, PostState), OursFailure> {
     let tx = test.transaction_for(case).map_err(OursFailure::Internal)?;
     let env = test.block_env(spec);
     let state = MemoryState::from_pre(&test.pre).with_block_hashes(test.env.block_hashes.clone());
@@ -241,12 +253,16 @@ fn ours_summary(test: &StateTest, case: &PostCase, spec: Spec) -> Result<Summary
             VmError::Internal(_) => OursFailure::Internal(format!("{e}")),
         })?;
     let post = apply_updates(&test.pre, &outcome.state_changes).map_err(OursFailure::Internal)?;
+    Ok((outcome.result, post))
+}
 
+/// `ExecutionResult` (nuestro) → la proyección comparable.
+fn summarize(result: &ExecutionResult, post: PostState) -> Summary {
     // Los logs solo existen en `Success`: en Revert y en Halt el frame se
     // descarta con ellos adentro, y el tipo lo refleja (no llevan el campo).
     // La lista vacía de esas dos ramas no es un default de conveniencia — es
     // la única lista representable.
-    let (status, gas_used, gas_refunded, output, logs) = match &outcome.result {
+    let (status, gas_used, gas_refunded, output, logs) = match result {
         ExecutionResult::Success {
             gas_used,
             gas_refunded,
@@ -284,14 +300,14 @@ fn ours_summary(test: &StateTest, case: &PostCase, spec: Spec) -> Result<Summary
             Vec::new(),
         ),
     };
-    Ok(Summary {
+    Summary {
         status,
         gas_used,
         gas_refunded,
         output,
         logs,
-        post: normalize(post),
-    })
+        post,
+    }
 }
 
 /// Nuestro `Log` → la terna comparable.

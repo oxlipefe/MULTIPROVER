@@ -19,7 +19,7 @@
 
 use alloc::collections::BTreeMap;
 
-use repo_b_common::primitives::{B256, Bytes};
+use repo_b_common::primitives::{B256, Bytes, KECCAK256_EMPTY, keccak256};
 use repo_b_interpreter::Bytecode;
 
 /// Lo que se conserva como mucho de una tx a la siguiente. Holgado para un
@@ -77,6 +77,37 @@ impl CodeCache {
         if self.retained_bytes > MAX_RETAINED_BYTES {
             *self = Self::default();
         }
+    }
+}
+
+/// El código que una cuenta estrenó dentro de la tx, con lo que se deriva de él.
+/// El hash se calcula la primera vez que alguien lo pide y queda guardado: cada
+/// call a la cuenta lo mira, y hashear cuesta por byte lo que la call no cobra.
+#[derive(Debug, Clone)]
+pub(crate) struct DepositedCode {
+    bytecode: Bytecode,
+    hash: Option<B256>,
+}
+
+impl DepositedCode {
+    pub(crate) fn new(code: Bytes) -> Self {
+        Self {
+            bytecode: Bytecode::analyze(code),
+            hash: None,
+        }
+    }
+
+    pub(crate) fn bytecode(&self) -> &Bytecode {
+        &self.bytecode
+    }
+
+    pub(crate) fn hash(&mut self) -> B256 {
+        if self.bytecode.is_empty() {
+            return KECCAK256_EMPTY;
+        }
+        *self
+            .hash
+            .get_or_insert_with(|| keccak256(self.bytecode.code()))
     }
 }
 
@@ -192,6 +223,16 @@ mod tests {
         cache.trim();
         assert!(cache.analyzed.is_empty());
         assert_eq!(cache.retained_bytes, 0);
+    }
+
+    #[test]
+    fn the_hash_of_a_deposited_code_is_kept() {
+        let mut deposited = DepositedCode::new(bytes(&WITH_JUMPDEST));
+        assert_eq!(deposited.hash, None);
+        assert_eq!(deposited.hash(), keccak256(WITH_JUMPDEST));
+        assert_eq!(deposited.hash, Some(keccak256(WITH_JUMPDEST)));
+        assert_eq!(deposited.hash(), keccak256(WITH_JUMPDEST));
+        assert_eq!(DepositedCode::new(Bytes::new()).hash(), KECCAK256_EMPTY);
     }
 
     /// Muchos códigos de un byte también llegan al tope.

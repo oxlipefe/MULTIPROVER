@@ -23,7 +23,7 @@ use repo_b_interpreter::gas::Gas;
 use repo_b_interpreter::interpreter::Interpreter;
 use repo_b_interpreter::result::{Halt, InterpreterOutcome};
 use repo_b_interpreter::schedule::code_size_limit;
-use repo_b_interpreter::{CALL_DEPTH_LIMIT, StateGas};
+use repo_b_interpreter::{Bytecode, CALL_DEPTH_LIMIT, StateGas};
 
 use crate::error::{InternalError, VmError};
 use crate::journal::{Checkpoint, Journal};
@@ -474,7 +474,10 @@ pub(crate) fn open_create_frame(
         value: inputs.value,
         // El initcode corre como CÓDIGO del frame nuevo; su calldata es vacía.
         calldata: Bytes::new(),
-        bytecode: inputs.init_code.clone(),
+        // No pasa por la caché: solo tiene hash si es un CREATE2, y rehacer el
+        // análisis ya lo paga la creación (su costo base más el precio por
+        // palabra de EIP-3860).
+        bytecode: Bytecode::analyze(inputs.init_code.clone()),
         is_static: inputs.is_static,
         depth,
     };

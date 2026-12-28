@@ -33,6 +33,7 @@ use repo_b_interpreter::result::InterpreterOutcome;
 use repo_b_interpreter::schedule::AccessCosts;
 use repo_b_interpreter::{StateGas, amsterdam};
 
+use crate::code_cache::CodeCache;
 use crate::error::{InternalError, VmError};
 use crate::execution::{TxOutcome, halt_reason, host_env};
 use crate::frames::{self, Frame, PlainRunner};
@@ -105,8 +106,9 @@ pub(crate) fn execute_system_call(
     state: &dyn State,
     to: Address,
     data: Bytes,
+    code_cache: &mut CodeCache,
 ) -> Result<TxOutcome, VmError> {
-    let mut journal = Journal::new(state, env.spec).with_frame_context(
+    let journal = Journal::new(state, env.spec).with_frame_context(
         host_env(env)?,
         HostTxEnv {
             // `ORIGIN` dentro de un system call ES `SYSTEM_ADDRESS`: el
@@ -117,7 +119,9 @@ pub(crate) fn execute_system_call(
             blob_hashes: Vec::new(),
         },
     );
+    let mut journal = journal.with_code_cache(core::mem::take(code_cache));
     let result = run_system_call(&mut journal, env, to, data);
+    *code_cache = journal.take_code_cache();
     journal.state_error_wins(result)
 }
 

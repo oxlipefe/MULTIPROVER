@@ -27,6 +27,7 @@ use repo_b_common::primitives::{
     Address, B256, Bytes, EMPTY_ROOT_HASH, KECCAK256_EMPTY, U256, keccak256,
 };
 use repo_b_common::receipt::Log;
+use repo_b_interpreter::Bytecode;
 use repo_b_interpreter::call::CreateKind;
 use repo_b_interpreter::host::{
     AccountLoad, BlockEnv as HostBlockEnv, CreateTarget, Host, SStoreResult, SelfDestructResult,
@@ -34,6 +35,7 @@ use repo_b_interpreter::host::{
 };
 
 use crate::access_recorder::Accesses;
+use crate::code_cache::CodeCache;
 use crate::error::{InternalError, StateError, VmError};
 use crate::result::StateChanges;
 use crate::state::State;
@@ -131,6 +133,13 @@ pub struct Checkpoint {
     entries: usize,
 }
 
+/// De dónde salió el código de una cuenta. El del `State` viene con el hash bajo
+/// el que se pidió; el de un contrato creado en esta tx todavía no tiene uno.
+enum LoadedCode {
+    Overlay(Bytecode),
+    State { code_hash: B256, code: Bytes },
+}
+
 /// Overlay journaled sobre `State`. Implementa el seam `Host` del intérprete.
 pub struct Journal<'a> {
     state: &'a dyn State,
@@ -168,7 +177,14 @@ pub struct Journal<'a> {
     /// Overlay de código depositado por CREATE/CREATE2. Es la
     /// ÚNICA vía por la que una cuenta estrena código dentro de una tx, así
     /// que EXTCODESIZE/EXTCODECOPY/EXTCODEHASH lo consultan ANTES del `State`.
-    code: BTreeMap<Address, Bytes>,
+    ///
+    /// Guarda el código ya analizado: así el revert que saca la entrada se lleva
+    /// también sus destinos de salto, y volver a crear en la misma dirección
+    /// estrena los suyos.
+    code: BTreeMap<Address, Bytecode>,
+    /// Los códigos del `State` ya analizados. Los trae y se los lleva el dueño
+    /// del bloque; un journal suelto arranca con la suya vacía.
+    code_cache: CodeCache,
     /// Direcciones creadas en ESTA tx (EIP-6780): es lo único que le permite a
     /// SELFDESTRUCT destruir la cuenta de verdad. Journaled: el revert de un
     /// frame de creación borra la marca.
@@ -197,6 +213,7 @@ impl<'a> Journal<'a> {
             balances: BTreeMap::new(),
             nonces: BTreeMap::new(),
             code: BTreeMap::new(),
+            code_cache: CodeCache::default(),
             created: BTreeSet::new(),
             destroyed: BTreeSet::new(),
         }
@@ -210,6 +227,18 @@ impl<'a> Journal<'a> {
         self.host_env = env;
         self.host_tx = tx;
         self
+    }
+
+    /// Arranca con los códigos que ya analizaron las txs anteriores del bloque.
+    #[must_use]
+    pub(crate) fn with_code_cache(mut self, code_cache: CodeCache) -> Self {
+        self.code_cache = code_cache;
+        self
+    }
+
+    /// Devuelve los códigos analizados, para la tx que sigue.
+    pub(crate) fn take_code_cache(&mut self) -> CodeCache {
+        core::mem::take(&mut self.code_cache)
     }
 
     fn is_amsterdam(&self) -> bool {
@@ -436,22 +465,39 @@ impl<'a> Journal<'a> {
         self.nonces.insert(addr, nonce);
     }
 
-    /// Bytecode de una cuenta, para abrir un sub-frame. Fail-closed: un error
-    /// del `State` se registra y el caller lo convierte en `VmError`.
+    /// Los bytes del código de una cuenta. Fail-closed: un error del `State` se
+    /// registra y el caller lo convierte en `VmError`.
     ///
     /// El overlay de código gana sobre el `State`: un contrato creado en esta
     /// misma tx todavía no existe para el `State`.
     pub fn code_of(&mut self, addr: Address) -> Bytes {
-        if let Some(code) = self.code.get(&addr) {
-            return code.clone();
+        match self.load_code(addr) {
+            LoadedCode::Overlay(bytecode) => bytecode.bytes().clone(),
+            LoadedCode::State { code, .. } => code,
+        }
+    }
+
+    fn load_code(&mut self, addr: Address) -> LoadedCode {
+        if let Some(bytecode) = self.code.get(&addr) {
+            return LoadedCode::Overlay(bytecode.clone());
         }
         let code_hash = self.account_info(addr).2;
-        match self.state.code(code_hash) {
+        let code = match self.state.code(code_hash) {
             Ok(bytes) => bytes,
             Err(err) => {
                 self.record_error(err);
                 Bytes::new()
             }
+        };
+        LoadedCode::State { code_hash, code }
+    }
+
+    /// El código de una cuenta con sus destinos de salto. Lee del `State` lo
+    /// mismo que [`Self::code_of`]; solo el análisis puede venir hecho.
+    fn bytecode_of(&mut self, addr: Address) -> Bytecode {
+        match self.load_code(addr) {
+            LoadedCode::Overlay(bytecode) => bytecode,
+            LoadedCode::State { code_hash, code } => self.code_cache.analyzed(code_hash, code),
         }
     }
 
@@ -472,10 +518,10 @@ impl<'a> Journal<'a> {
     /// y se ejecutan literalmente, lo que haltea de inmediato (`0xEF` no es un
     /// opcode válido — EIP-3541/EIP-3540). Verificado contra revm
     /// (`load_account_delegated` y `create_init_frame` resuelven un nivel).
-    pub fn code_to_execute(&mut self, addr: Address) -> Bytes {
+    pub fn code_to_execute(&mut self, addr: Address) -> Bytecode {
         match self.delegation_of(addr) {
-            Some(target) => self.code_of(target),
-            None => self.code_of(addr),
+            Some(target) => self.bytecode_of(target),
+            None => self.bytecode_of(addr),
         }
     }
 
@@ -554,7 +600,7 @@ impl<'a> Journal<'a> {
     /// Deposita el código de un contrato recién creado (journaled).
     pub fn set_code(&mut self, addr: Address, code: Bytes) {
         self.entries.push(JournalEntry::CodeDeposited { addr });
-        self.code.insert(addr, code);
+        self.code.insert(addr, Bytecode::analyze(code));
     }
 
     /// Marca la dirección como creada en ESTA tx (EIP-6780). Journaled: si el
@@ -641,7 +687,7 @@ impl<'a> Journal<'a> {
             updates
                 .entry(*addr)
                 .or_insert_with(|| empty_update(*addr))
-                .code = Some(code.clone());
+                .code = Some(code.bytes().clone());
         }
         for (addr, storage) in self.storage_changes() {
             updates
@@ -824,7 +870,7 @@ impl<'a> Journal<'a> {
             if code.is_empty() {
                 return KECCAK256_EMPTY;
             }
-            return keccak256(code);
+            return keccak256(code.code());
         }
         self.account_info(addr).2
     }

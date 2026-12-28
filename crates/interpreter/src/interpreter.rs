@@ -86,7 +86,6 @@ pub struct Interpreter {
     spec: Spec,
     /// Los precios de `spec`, resueltos una vez por frame.
     costs: &'static AccessCosts,
-    bytecode: Bytecode,
     stack: Stack,
     memory: Memory,
     gas: Gas,
@@ -118,12 +117,10 @@ impl Interpreter {
     /// Como [`Self::new`], con las dos dimensiones de gas ya abiertas: el frame
     /// raíz de una tx de Amsterdam arranca con parte del gas gastada.
     pub fn with_meter(context: CallContext, gas: Gas, state_gas: StateGas, spec: Spec) -> Self {
-        let bytecode = Bytecode::analyze(context.bytecode.clone());
         Self {
             context,
             spec,
             costs: AccessCosts::for_spec(spec),
-            bytecode,
             stack: Stack::new(),
             memory: Memory::new(),
             gas,
@@ -189,7 +186,7 @@ impl Interpreter {
             return InterpreterAction::Return(self.halt(reason));
         }
         loop {
-            let Some(&op) = self.bytecode.code().get(self.pc) else {
+            let Some(&op) = self.context.bytecode.code().get(self.pc) else {
                 // STOP implícito al caer del final del código.
                 return InterpreterAction::Return(self.success(Bytes::new()));
             };
@@ -304,7 +301,7 @@ impl Interpreter {
             return InterpreterAction::Return(self.halt(reason));
         }
         loop {
-            let Some(&op) = self.bytecode.code().get(self.pc) else {
+            let Some(&op) = self.context.bytecode.code().get(self.pc) else {
                 return InterpreterAction::Return(self.success(Bytes::new()));
             };
             let pc = self.pc;
@@ -540,7 +537,10 @@ impl Interpreter {
                 if condition.is_zero() {
                     Ok(Control::Advance(1))
                 } else {
-                    Ok(Control::Jump(validate_jump(&self.bytecode, dest_raw)?))
+                    Ok(Control::Jump(validate_jump(
+                        &self.context.bytecode,
+                        dest_raw,
+                    )?))
                 }
             }
             opcode::JUMPDEST => {
@@ -625,7 +625,7 @@ impl Interpreter {
                 Ok(Control::Advance(1))
             }
             opcode::CODESIZE => {
-                let size = len_as_word(self.bytecode.len());
+                let size = len_as_word(self.context.bytecode.len());
                 self.push_context_word(size)
             }
             opcode::CODECOPY => {
@@ -633,7 +633,7 @@ impl Interpreter {
                 let dest = self.stack.pop()?;
                 let src_offset = self.stack.pop()?;
                 let len = self.stack.pop()?;
-                let source = self.context.bytecode.clone();
+                let source = self.context.bytecode.bytes().clone();
                 self.copy_to_memory(dest, src_offset, len, &source)?;
                 Ok(Control::Advance(1))
             }
@@ -770,7 +770,7 @@ impl Interpreter {
     /// derecha si el código termina antes (semántica de la spec).
     fn read_push_immediates(&self, n: usize) -> U256 {
         let mut buf = [0u8; 32];
-        let code = self.bytecode.code();
+        let code = self.context.bytecode.code();
         let start = self.pc.saturating_add(1);
         let end = start.saturating_add(n).min(code.len());
         let available = code.get(start..end).unwrap_or(&[]);
@@ -786,7 +786,8 @@ impl Interpreter {
 
     /// El byte que sigue al opcode; cero si el código termina antes.
     fn read_immediate_byte(&self) -> u8 {
-        self.bytecode
+        self.context
+            .bytecode
             .code()
             .get(self.pc.saturating_add(1))
             .copied()
@@ -795,7 +796,7 @@ impl Interpreter {
 
     fn jump_dest(&mut self) -> Result<usize, Halt> {
         let dest_raw = self.stack.pop()?;
-        validate_jump(&self.bytecode, dest_raw)
+        validate_jump(&self.context.bytecode, dest_raw)
     }
 
     /// Pop de `(offset, len)` para RETURN/REVERT + expansión de memoria.

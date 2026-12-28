@@ -28,7 +28,7 @@ use crate::call::{
 use crate::context::CallContext;
 use crate::gas::{Gas, cost, max_forwardable, refund};
 use crate::host::{AccountLoad, Host, SStoreResult, SelfDestructResult};
-use crate::memory::{Memory, MemoryWindow};
+use crate::memory::{Memory, lend};
 use crate::opcode;
 use crate::result::{Halt, InterpreterOutcome};
 use crate::schedule::{AccessCosts, exceeds_initcode_limit};
@@ -275,11 +275,10 @@ impl Interpreter {
         if len == 0 {
             return Ok(Bytes::new());
         }
-        // Antes de prestarla: si el rango no fuera válido, la memoria se queda.
-        self.memory.slice(offset, len)?;
         let lent = Arc::new(core::mem::take(&mut self.memory));
-        self.lent_memory = Some(Arc::clone(&lent));
-        Ok(MemoryWindow::new(lent, offset, len)?.into_bytes())
+        let input = lend(&lent, offset, len);
+        self.lent_memory = Some(lent);
+        input
     }
 
     /// Recupera la memoria prestada. Sin nadie más mirándola vuelve la misma, sin

@@ -7,7 +7,7 @@
 
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::ops::{Deref, Range};
+use core::ops::Deref;
 
 use repo_b_common::primitives::{Bytes, U256};
 
@@ -130,38 +130,29 @@ impl Memory {
     }
 }
 
-/// Una ventana de solo lectura sobre la memoria de un frame suspendido. La
-/// mantiene viva: nada puede escribir debajo de quien la está leyendo.
-pub(crate) struct MemoryWindow {
-    memory: Arc<Memory>,
-    range: Range<usize>,
+/// La memoria de un frame suspendido, entera y de solo lectura. Mientras alguien
+/// la tenga nada puede escribir debajo.
+struct LentMemory(Arc<Memory>);
+
+impl AsRef<[u8]> for LentMemory {
+    fn as_ref(&self) -> &[u8] {
+        &self.0.data
+    }
 }
 
 /// El buffer compartido que `Bytes` envuelve, que es el que sabe adoptar un
 /// dueño ajeno.
 type SharedBuffer = <Bytes as Deref>::Target;
 
-impl MemoryWindow {
-    pub(crate) fn new(memory: Arc<Memory>, offset: u64, len: u64) -> Result<Self, Halt> {
-        let len = usize::try_from(len).map_err(|_| Halt::OutOfOffset)?;
-        let (start, end) = bounds(offset, len)?;
-        Ok(Self {
-            memory,
-            range: start..end,
-        })
-    }
-
-    /// La ventana como `Bytes`: reserva unos pocos bytes, no `len`.
-    pub(crate) fn into_bytes(self) -> Bytes {
-        SharedBuffer::from_owner(self).into()
-    }
-}
-
-impl AsRef<[u8]> for MemoryWindow {
-    fn as_ref(&self) -> &[u8] {
-        // Quien la abre ya comprobó el rango; si no, se lee vacía, sin panic.
-        self.memory.data.get(self.range.clone()).unwrap_or(&[])
-    }
+/// `[offset, offset+len)` de una memoria prestada, sin copiarla: reserva unos
+/// pocos bytes, no `len`.
+///
+/// La ventana se recorta de un tramo que [`Memory::slice`] ya dio por válido. Un
+/// rango que se sale es un `Err` acá, nunca un input vacío o más corto.
+pub(crate) fn lend(memory: &Arc<Memory>, offset: u64, len: u64) -> Result<Bytes, Halt> {
+    let window = memory.slice(offset, len)?;
+    let whole = SharedBuffer::from_owner(LentMemory(Arc::clone(memory)));
+    Ok(whole.slice_ref(window).into())
 }
 
 fn bounds(offset: u64, len: usize) -> Result<(usize, usize), Halt> {
@@ -186,6 +177,20 @@ mod proofs;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Un rango que se sale de la memoria es un error, no un input vacío.
+    #[test]
+    fn lending_a_range_past_the_end_fails_closed() {
+        let mut memory = Memory::new();
+        assert_eq!(memory.expand(0, 64, &mut Gas::new(1_000)), Ok(()));
+        assert_eq!(memory.store_word(32, U256::MAX), Ok(()));
+        let memory = Arc::new(memory);
+        assert_eq!(lend(&memory, 32, 32), Ok(Bytes::from([0xFF; 32])));
+        assert_eq!(lend(&memory, 0, 64).map(|b| b.len()), Ok(64));
+        for (offset, len) in [(33, 32), (64, 1), (0, 65), (u64::MAX, 2), (0, u64::MAX)] {
+            assert_eq!(lend(&memory, offset, len), Err(Halt::OutOfOffset));
+        }
+    }
 
     #[test]
     fn expanding_one_word_charges_three_gas() {

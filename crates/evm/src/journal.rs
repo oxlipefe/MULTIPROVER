@@ -39,7 +39,7 @@ use crate::code_cache::CodeCache;
 use crate::error::{InternalError, StateError, VmError};
 use crate::result::StateChanges;
 use crate::state::State;
-use crate::types::{BlockEnv, SYSTEM_ADDRESS, Spec};
+use crate::types::{AccountInfo, BlockEnv, SYSTEM_ADDRESS, Spec};
 
 /// EIP-3529: el refund liquidable es a lo sumo `gas_used / REFUND_QUOTIENT`.
 pub const REFUND_QUOTIENT: u64 = 5;
@@ -163,6 +163,12 @@ pub struct Journal<'a> {
     /// journaled**: un revert deshace lo escrito, no el hecho de haber leído. Se
     /// llena desde Amsterdam; antes nadie la pide.
     accessed: BTreeSet<Address>,
+    /// Las cuentas del `State` ya leídas en esta tx, sin overlays. El `State` no
+    /// cambia mientras la tx corre, así que la segunda lectura da lo mismo; pero
+    /// cada una puede ser un recorrido entero del trie, y una llamada a una
+    /// dirección caliente —100 de gas— hace varias. Solo entran lecturas que
+    /// salieron bien, y cada dirección nueva paga su acceso frío.
+    state_accounts: BTreeMap<Address, Option<AccountInfo>>,
     /// Overlay de balances. Read-through al `State` la primera vez;
     /// desde acá salen `BALANCE`/`SELFBALANCE`/`EXTCODEHASH` (EIP-161) y el
     /// diff final. Es el journal —no `own_vm`— quien mueve balance, porque con
@@ -210,6 +216,7 @@ impl<'a> Journal<'a> {
             host_tx: HostTxEnv::default(),
             spec,
             accessed: BTreeSet::new(),
+            state_accounts: BTreeMap::new(),
             balances: BTreeMap::new(),
             nonces: BTreeMap::new(),
             code: BTreeMap::new(),
@@ -548,7 +555,7 @@ impl<'a> Journal<'a> {
     /// Fail-closed: un error del `State` se registra (y aborta la tx después),
     /// nunca se aproxima como "no existe".
     fn exists_in_state(&mut self, addr: Address) -> bool {
-        match self.state.account(addr) {
+        match self.load_state_account(addr) {
             Ok(account) => account.is_some(),
             Err(err) => {
                 self.record_error(err);
@@ -853,8 +860,8 @@ impl<'a> Journal<'a> {
         if self.is_amsterdam() {
             self.accessed.insert(addr);
         }
-        match self.state_account_info(addr) {
-            Ok(info) => info,
+        match self.load_state_account(addr) {
+            Ok(account) => account_fields(account.as_ref()),
             Err(err) => {
                 self.record_error(err);
                 (U256::ZERO, 0, KECCAK256_EMPTY)
@@ -878,10 +885,20 @@ impl<'a> Journal<'a> {
     /// Igual que `account_info` pero propagando el error: lo usa el diff, que
     /// SÍ puede devolver `Result` (y no debe tragarse un `State` roto).
     fn state_account_info(&self, addr: Address) -> Result<(U256, u64, B256), StateError> {
-        Ok(match self.state.account(addr)? {
-            Some(info) => (info.balance, info.nonce, info.code_hash),
-            None => (U256::ZERO, 0, KECCAK256_EMPTY),
-        })
+        if let Some(account) = self.state_accounts.get(&addr) {
+            return Ok(account_fields(account.as_ref()));
+        }
+        Ok(account_fields(self.state.account(addr)?.as_ref()))
+    }
+
+    /// La cuenta del `State`, leída una sola vez por tx. Un error no se guarda.
+    fn load_state_account(&mut self, addr: Address) -> Result<Option<AccountInfo>, StateError> {
+        if let Some(account) = self.state_accounts.get(&addr) {
+            return Ok(account.clone());
+        }
+        let account = self.state.account(addr)?;
+        self.state_accounts.insert(addr, account.clone());
+        Ok(account)
     }
 
     /// Balance/code_hash/vacuidad de una cuenta:
@@ -1184,6 +1201,13 @@ impl Host for Journal<'_> {
             is_cold,
         }
     }
+}
+
+/// `(balance, nonce, code_hash)`; una cuenta que no existe se lee vacía.
+fn account_fields(account: Option<&AccountInfo>) -> (U256, u64, B256) {
+    account.map_or((U256::ZERO, 0, KECCAK256_EMPTY), |info| {
+        (info.balance, info.nonce, info.code_hash)
+    })
 }
 
 /// EIP-7708: el log de un movimiento de ETH. Lo emite la dirección de sistema,

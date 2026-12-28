@@ -163,11 +163,8 @@ mod tests {
         assert_eq!(cache.analyses, 1);
         assert!(reused.is_valid_jumpdest(1));
         // Se queda con el buffer nuevo, que es el que el `State` sirve ahora.
-        assert!(is_same_buffer(reused.bytes(), &copy));
-        assert!(is_same_buffer(
-            cache.analyzed(HASH, copy.clone()).bytes(),
-            &copy
-        ));
+        let stored = cache.analyzed.get(&HASH).map(Bytecode::bytes);
+        assert!(stored.is_some_and(|stored| is_same_buffer(stored, &copy)));
     }
 
     /// Una lectura fallida se contesta con código vacío: no puede pisar ni

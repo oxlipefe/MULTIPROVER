@@ -116,6 +116,10 @@ pub(crate) fn decode(raw: &[u8], depth: usize, reached: Reached) -> Result<Node<
 }
 
 /// El campo que sigue, entero y con su cabecera.
+///
+/// Va siempre integrado en el bucle que lo usa: se llama diecisiete veces por branch, y
+/// como llamada aparte leer un slot profundo cuesta un 40 % más.
+#[inline(always)]
 fn next_item<'a>(payload: &mut &'a [u8]) -> Result<&'a [u8], StateError> {
     let start = *payload;
     // Lo que traen casi todos los campos de un branch.
@@ -155,6 +159,9 @@ fn branch<'a>(
         if *child == [EMPTY_STRING_CODE] {
             *child = &[];
         } else if is_child_reference(child) {
+            if is_list(child) {
+                check_embedded(child)?;
+            }
             present = present.saturating_add(1);
         } else if child.len() > HASH_BYTES.saturating_add(1) {
             return Err(unreadable(Error::Custom("RLP node too large")));
@@ -204,6 +211,9 @@ fn short_node<'a>(path: &[u8], second: &'a [u8], left: usize) -> Result<Node<'a>
             if !is_child_reference(second) {
                 return malformed("el hijo de una extensión no es una referencia");
             }
+            if is_list(second) {
+                check_embedded(second)?;
+            }
             Ok(Node::Extension { key, child: second })
         }
         _ => malformed("un camino con un marcador desconocido"),
@@ -222,6 +232,28 @@ pub(crate) fn require_branch<'a>(
         Node::Branch(children) => Ok(*children),
         _ => malformed("el hijo de una extensión no es un branch"),
     }
+}
+
+/// El RLP de un hijo embebido, a cualquier hondura: es parte de los bytes de su padre,
+/// y si está roto no se puede leer ninguno de los dos. Que sea un nodo se mira recién
+/// al llegar a él.
+///
+/// Mide menos que un hash, y cada nivel gasta al menos un byte: eso acota la
+/// recursión.
+fn check_embedded(child: Reference<'_>) -> Result<(), StateError> {
+    let mut rest = child;
+    let mut payload = Header::decode_bytes(&mut rest, true).map_err(unreadable)?;
+    while !payload.is_empty() {
+        let item = next_item(&mut payload)?;
+        if is_list(item) {
+            check_embedded(item)?;
+        }
+    }
+    Ok(())
+}
+
+fn is_list(item: &[u8]) -> bool {
+    matches!(item, [EMPTY_LIST_CODE..=u8::MAX, ..])
 }
 
 /// ¿Es un hash, o una lista más corta que un hash?
@@ -294,6 +326,17 @@ mod tests {
         let mut bytes = vec![marker];
         bytes.resize(1 + nibbles / 2, 0);
         string(&bytes)
+    }
+
+    /// El camino de una extensión con estos nibbles.
+    fn compact(nibbles: &[u8]) -> Vec<u8> {
+        let (first, rest) = match nibbles.split_first() {
+            Some((first, rest)) if nibbles.len() % 2 == 1 => (0x10 + first, rest),
+            _ => (0, nibbles),
+        };
+        let mut bytes = vec![first];
+        bytes.extend(rest.chunks(2).map(|pair| pair[0] * 16 + pair[1]));
+        bytes
     }
 
     fn leaf(nibbles: usize) -> Vec<u8> {
@@ -413,6 +456,30 @@ mod tests {
         refused(&raw, 0, "sobran bytes");
     }
 
+    /// Una fila de campos RLP de menos de 56 bytes, a mano y sin la dependencia que usa
+    /// el decoder: la forma larga nunca es la que toca.
+    fn is_sound_rlp(items: &[u8]) -> bool {
+        let (first, rest) = match items {
+            [] => return true,
+            [first, rest @ ..] => (*first, rest),
+        };
+        let (length, is_list) = match first {
+            0..=0x7f => (0, false),
+            0x80..=0xb7 => (first - 0x80, false),
+            0xc0..=0xf7 => (first - 0xc0, true),
+            _ => return false,
+        };
+        let Some((inner, rest)) = rest.split_at_checked(usize::from(length)) else {
+            return false;
+        };
+        let is_inner_sound = if is_list {
+            is_sound_rlp(inner)
+        } else {
+            first != 0x81 || inner[0] >= 0x80
+        };
+        is_inner_sound && is_sound_rlp(rest)
+    }
+
     /// El mismo nodo según `alloy-trie`, con las reglas que a su decoder le faltan
     /// escritas aparte: el oráculo del decoder de este módulo.
     fn by_alloy(raw: &[u8], depth: usize) -> Option<TrieNode> {
@@ -434,7 +501,7 @@ mod tests {
         // Una lista de 33 bytes mide lo mismo que la referencia a un hash y no lo es.
         let is_reference = |child: &RlpNode| match child.len() {
             33 => child[0] == 0xa0,
-            len => len < HASH_BYTES && child[0] >= EMPTY_LIST_CODE,
+            len => len < HASH_BYTES && child[0] >= EMPTY_LIST_CODE && is_sound_rlp(child),
         };
         let is_sound = match &node {
             TrieNode::EmptyRoot => depth == 0,
@@ -636,6 +703,108 @@ mod tests {
         assert!(root_after(&leaf(63)).is_ok());
         for wrong in [leaf(64), leaf(62), extension(63, &HASH_CHILD)] {
             assert!(root_after(&wrong).is_err());
+        }
+    }
+
+    /// Partir una extensión no cambia qué tiene que colgar de ella: si una clave cae
+    /// adentro, abajo hay un branch, se parta donde se parta y venga lo de afuera
+    /// antes o después. Si ninguna cae adentro, el hijo no se mira ni se pide.
+    #[test]
+    fn a_split_extension_still_leads_to_a_branch() {
+        let key = |nibbles: &[u8]| {
+            let mut all = [0u8; KEY_NIBBLES];
+            all[..nibbles.len()].copy_from_slice(nibbles);
+            Nibbles::from_nibbles(all)
+        };
+        let insert = || Some(VALUE.to_vec());
+        for segment in [&[5u8][..], &[5, 5], &[5, 5, 5]] {
+            let compact = compact(segment);
+            let end = segment.len();
+            // Una hoja que está donde le toca, y una extensión también.
+            let under = [
+                leaf(KEY_NIBBLES - end),
+                extension(2, &HASH_CHILD),
+                branch(&[
+                    &HASH_CHILD,
+                    &hash_reference(&leaf(KEY_NIBBLES - end - 1)),
+                    &HASH_CHILD,
+                ]),
+            ];
+            for (at, child) in under.iter().enumerate() {
+                let is_branch = at == 2;
+                let root = list(&[&string(&compact), &hash_reference(child)]);
+                let nodes = |all: &[&[u8]]| -> BTreeMap<B256, Bytes> {
+                    all.iter()
+                        .map(|node| (keccak256(node), Bytes::copy_from_slice(node)))
+                        .collect()
+                };
+                let deep = leaf(KEY_NIBBLES - end - 1);
+                let all = nodes(&[&root, child, &deep]);
+                for split_at in 0..end {
+                    for aside in [4u8, 6] {
+                        let mut outside = segment[..split_at].to_vec();
+                        outside.push(aside);
+                        let outside = (key(&outside), insert());
+                        // Sin nada adentro, el hijo puede hasta faltar.
+                        let alone = [outside.clone()];
+                        assert!(update_root(&nodes(&[&root]), keccak256(&root), &alone).is_ok());
+
+                        let mut inside = segment.to_vec();
+                        inside.push(1);
+                        for value in [insert(), None] {
+                            let updates = [outside.clone(), (key(&inside), value)];
+                            match update_root(&all, keccak256(&root), &updates) {
+                                Ok(_) => assert!(is_branch, "{segment:?} partida en {split_at}"),
+                                Err(StateError::Database(message)) => {
+                                    assert!(!is_branch, "{message}");
+                                    assert!(message.contains("no es un branch"), "{message}");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Un hijo embebido es parte de los bytes de su padre: si su RLP está roto, a
+    /// cualquier hondura, el padre no se puede leer. Que sea un nodo, en cambio, solo
+    /// se sabe al llegar a él.
+    #[test]
+    fn a_broken_embedded_child_breaks_its_parent() {
+        let broken: [&[u8]; 8] = [
+            // Un byte que se codifica a sí mismo, con cabecera.
+            &[0xc2, 0x81, 0x05],
+            // Un campo más largo que su lista, de cadena y de lista.
+            &[0xc2, 0x83, 0x05],
+            &[0xc2, 0xc5, 0x05],
+            // El largo en forma larga para lo que entra en la corta, o con ceros.
+            &[0xc3, 0xb8, 0x01, 0x05],
+            &[0xc3, 0xf8, 0x01, 0x05],
+            &[0xc4, 0xb9, 0x00, 0x01, 0x05],
+            // La misma lista rota, un nivel y dos más abajo.
+            &[0xc3, 0xc2, 0x81, 0x05],
+            &[0xc5, 0x05, 0xc3, 0xc2, 0x81, 0x05],
+        ];
+        for child in broken {
+            let raw = branch(&[&HASH_CHILD, &HASH_CHILD, child]);
+            assert!(decode(&raw, 0, Reached::ByHash).is_err(), "{child:02x?}");
+            let raw = extension(40, child);
+            assert!(decode(&raw, 0, Reached::ByHash).is_err(), "{child:02x?}");
+        }
+        let deepest = (0..30).fold(vec![0xc0], |inner, _| list(&[&inner]));
+        assert_eq!(deepest.len(), 31);
+        let sound: [&[u8]; 4] = [
+            &[0xc0],
+            &[0xc3, 0x01, 0x02, 0x03],
+            &[0xc4, 0xc2, 0x81, 0x80, 0x05],
+            &deepest,
+        ];
+        for child in sound {
+            let raw = branch(&[&HASH_CHILD, &HASH_CHILD, child]);
+            assert!(decode(&raw, 0, Reached::ByHash).is_ok(), "{child:02x?}");
+            let raw = extension(40, child);
+            assert!(decode(&raw, 0, Reached::ByHash).is_ok(), "{child:02x?}");
         }
     }
 }

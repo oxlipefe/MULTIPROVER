@@ -52,6 +52,9 @@ enum Old<'a> {
     Empty,
     /// Una referencia del trie original, sin resolver.
     Ref(Reference<'a>),
+    /// Lo que colgaba de una extensión que se partió justo encima: si se lo resuelve,
+    /// tiene que ser un branch, igual que con la extensión entera.
+    BelowExtension(Reference<'a>),
     Leaf {
         key: Nibbles,
         value: &'a [u8],
@@ -167,7 +170,8 @@ impl<'a> Sparse<'a> {
         let old = match old {
             // **Sin actualizaciones, el subárbol no cambia y NO se resuelve.** Es la
             // propiedad que hace que un witness de los caminos tocados alcance.
-            Old::Ref(r) if ups.is_empty() => return Ok(New::Untouched(r)),
+            Old::Ref(r) | Old::BelowExtension(r) if ups.is_empty() => return Ok(New::Untouched(r)),
+            Old::BelowExtension(r) => return self.build_below_extension(depth, r, ups),
             Old::Ref(r) => match self.resolve_at(r, depth)? {
                 Node::EmptyRoot => Old::Empty,
                 Node::Leaf { key, value } => Old::Leaf { key, value },
@@ -177,7 +181,7 @@ impl<'a> Sparse<'a> {
             other => other,
         };
         match old {
-            Old::Empty | Old::Ref(_) => match ups {
+            Old::Empty | Old::Ref(_) | Old::BelowExtension(_) => match ups {
                 [] => Ok(New::Empty),
                 [(path, value)] => Ok(value.as_ref().map_or(New::Empty, |value| New::Leaf {
                     key: path.slice(depth..),
@@ -233,8 +237,7 @@ impl<'a> Sparse<'a> {
                 return Ok(New::Extension { key, child });
             }
             // Todo cae adentro del hijo: solo se recursa y se vuelve a armar.
-            let children = node::require_branch(&self.resolve_at(child, end)?)?;
-            let new = self.build_branch(end, children, inside)?;
+            let new = self.build_below_extension(end, child, inside)?;
             return self.prepend(&key, end, new);
         }
 
@@ -242,12 +245,24 @@ impl<'a> Sparse<'a> {
         // alcanza con acortarle la clave o, si medía un nibble, poner al hijo directo.
         let shorter = |key: Nibbles| {
             if key.is_empty() {
-                Old::Ref(child)
+                Old::BelowExtension(child)
             } else {
                 Old::Extension { key, child }
             }
         };
         self.split(depth, key, shorter, ups)
+    }
+
+    /// El hijo de una extensión, que está a profundidad `depth` y al que alguna
+    /// actualización le toca.
+    fn build_below_extension(
+        &mut self,
+        depth: usize,
+        child: Reference<'a>,
+        ups: &[&'a Update],
+    ) -> Result<New<'a>, StateError> {
+        let children = node::require_branch(&self.resolve_at(child, depth)?)?;
+        self.build_branch(depth, children, ups)
     }
 
     /// Un branch donde estaba un nodo con camino propio: `below` dice qué queda de él

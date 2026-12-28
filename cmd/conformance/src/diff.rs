@@ -777,6 +777,30 @@ mod tests {
         }
     }
 
+    /// Un fallo de revm no es un rechazo: exportado como tal, coincidiría con el
+    /// nuestro sin que revm haya juzgado la tx.
+    #[test]
+    fn only_an_invalid_transaction_counts_as_a_revm_rejection() {
+        use revm::context::result::{InvalidHeader, InvalidTransaction};
+        type Error = EVMError<&'static str>;
+        assert!(matches!(
+            revm_failure(&Error::Transaction(
+                InvalidTransaction::CreateInitCodeSizeLimit
+            )),
+            EngineFailure::Rejected(_)
+        ));
+        for error in [
+            Error::Header(InvalidHeader::PrevrandaoNotSet),
+            Error::Database("caída"),
+            Error::Custom("precompile fatal".to_owned()),
+        ] {
+            assert!(
+                matches!(revm_failure(&error), EngineFailure::Internal(_)),
+                "{error:?}"
+            );
+        }
+    }
+
     /// **Punto ciego 4 — la razón del rechazo de una tx inválida.**
     ///
     /// Demostración de comportamiento, no de prosa: una tx con nonce
@@ -809,30 +833,6 @@ mod tests {
                 .any(|spot| spot.what.contains("tx INVÁLIDA")),
             "la ceguera al motivo del rechazo está demostrada pero no inventariada"
         );
-    }
-
-    /// Un fallo de revm no es un rechazo: exportado como tal, coincidiría con el
-    /// nuestro sin que revm haya juzgado la tx.
-    #[test]
-    fn only_an_invalid_transaction_counts_as_a_revm_rejection() {
-        use revm::context::result::{InvalidHeader, InvalidTransaction};
-        type Error = EVMError<&'static str>;
-        assert!(matches!(
-            revm_failure(&Error::Transaction(
-                InvalidTransaction::CreateInitCodeSizeLimit
-            )),
-            EngineFailure::Rejected(_)
-        ));
-        for error in [
-            Error::Header(InvalidHeader::PrevrandaoNotSet),
-            Error::Database("caída"),
-            Error::Custom("precompile fatal".to_owned()),
-        ] {
-            assert!(
-                matches!(revm_failure(&error), EngineFailure::Internal(_)),
-                "{error:?}"
-            );
-        }
     }
 
     fn empty_summary() -> Summary {

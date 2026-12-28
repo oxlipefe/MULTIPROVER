@@ -104,8 +104,10 @@ const BPO2: BlobParams = BlobParams {
 };
 
 /// Amsterdam no trae schedule propio: el `blobSchedule.Amsterdam` de los
-/// fixtures oficiales repite los números de BPO2. Fila escrita y no heredada
-/// por orden, para que el fork que la cambie lo haga a la vista.
+/// fixtures oficiales repite los números de BPO2, y el chainspec de mainnet no
+/// agrega una entrada para el fork, así que sigue rigiendo la de BPO2. Fila
+/// escrita y no heredada por orden, para que el fork que la cambie lo haga a la
+/// vista.
 const AMSTERDAM: BlobParams = BPO2;
 
 /// La ÚNICA puerta a los parámetros de blob. Pre-Cancun no hay blobs y ninguna

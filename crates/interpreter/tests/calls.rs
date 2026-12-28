@@ -19,7 +19,9 @@ use repo_b_interpreter::opcode::{
     CALL, CALLCODE, DELEGATECALL, MLOAD, MSTORE, POP, PUSH1, RETURN, RETURNDATACOPY,
     RETURNDATASIZE, SSTORE, STATICCALL,
 };
-use repo_b_interpreter::{CallContext, Halt, Host, Interpreter, InterpreterOutcome, StateGas};
+use repo_b_interpreter::{
+    Bytecode, CallContext, Halt, Host, Interpreter, InterpreterOutcome, StateGas,
+};
 
 mod support;
 use support::run_frame;
@@ -89,7 +91,7 @@ fn caller_context(code: &[u8]) -> CallContext {
         caller: CALLER,
         value: U256::from(0x7Bu64),
         calldata: Bytes::new(),
-        bytecode: Bytes::copy_from_slice(code),
+        bytecode: Bytecode::analyze(Bytes::copy_from_slice(code)),
         is_static: false,
         depth: 0,
     }

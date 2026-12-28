@@ -22,6 +22,7 @@
 //!   presupuesto del bloque (`Vm::system_call_in_block`, que es quien decide
 //!   eso, tampoco lo suma).
 
+use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
 use repo_b_common::primitives::{Address, Bytes, U256};
@@ -160,6 +161,7 @@ fn run_system_call(
             block_gas: BlockGas::default(),
             // Mirar si hay código ya es leer la cuenta.
             accesses: journal.accesses(),
+            code_writes: BTreeMap::new(),
         });
     }
 
@@ -238,6 +240,7 @@ fn run_system_call(
         state_changes,
         block_gas: BlockGas::default(),
         accesses: journal.accesses(),
+        code_writes: journal.take_code_writes(),
     })
 }
 

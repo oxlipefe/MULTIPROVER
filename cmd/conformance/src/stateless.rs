@@ -529,13 +529,12 @@ fn baseline_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("eest-stateless-baseline.json")
 }
 
-/// El trinquete del eje: cada conteo, por red y exacto en los dos sentidos, y las
-/// fallas conocidas **caso por caso**.
+/// El trinquete del eje: ningún bloque falla, y cada conteo es exacto por red y en los
+/// dos sentidos.
 ///
 /// # Errors
 /// Los fixtures salieron de otro commit, el baseline no se puede leer, algún
-/// conteo difiere, falla un bloque que no está en la lista o uno que está dejó de
-/// fallar igual.
+/// conteo difiere, o falla un bloque.
 pub fn check_ratchet(report: &Report) -> Result<(), String> {
     report.revision.check_commit_against(&REVISION)?;
     check_against(report, &ratchet::read_baseline(&baseline_path())?)
@@ -565,19 +564,15 @@ fn check_against(report: &Report, baseline: &Value) -> Result<(), String> {
             ),
         ],
     );
-    let known = check_known(report, baseline);
+    let failures = check_failures(report, baseline);
     let reasons = check_reasons(report, baseline);
-    let errors: Vec<String> = [counts.err(), reasons.err(), known.as_ref().err().cloned()]
+    let errors: Vec<String> = [counts.err(), reasons.err(), failures.err()]
         .into_iter()
         .flatten()
         .collect();
     if !errors.is_empty() {
         return Err(errors.join("\n"));
     }
-    eprintln!(
-        "[KNOWN] {} bloques no coinciden y están nombrados en el baseline con su causa.",
-        known.unwrap_or_default()
-    );
     eprintln!("[baseline] cada red coincide con su pin.");
     Ok(())
 }
@@ -644,42 +639,19 @@ fn check_reasons(report: &Report, baseline: &Value) -> Result<(), String> {
     }
 }
 
-/// Las fallas observadas son exactamente las de `known_failures`: una lista de
-/// causas, cada una con la clase de la falla y los bloques que la muestran.
-/// Devuelve cuántas son.
-fn check_known(report: &Report, baseline: &Value) -> Result<usize, String> {
-    let malformed = "`known_failures` del baseline está mal formado: cada entrada lleva `cause`, \
-                     `kind` y `blocks`";
-    let entries = baseline
-        .get("known_failures")
-        .and_then(Value::as_array)
-        .ok_or(malformed)?;
-    let mut known = BTreeSet::new();
-    for entry in entries {
-        let text = |field: &str| entry.get(field).and_then(Value::as_str).ok_or(malformed);
-        text("cause")?;
-        let kind = text("kind")?;
-        let blocks = entry.get("blocks").and_then(Value::as_array);
-        for block in blocks.ok_or(malformed)? {
-            known.insert((kind, block.as_str().ok_or(malformed)?));
-        }
-    }
-    let observed: BTreeSet<_> = report
+/// Ningún bloque falla, y el baseline no puede decir que uno falla: el eje no tiene
+/// dónde anotar una falla conocida, así que una nueva se arregla.
+fn check_failures(report: &Report, baseline: &Value) -> Result<(), String> {
+    let mut diffs: Vec<String> = report
         .failures
         .iter()
-        .map(|f| (f.kind, f.case.as_str()))
+        .map(|f| format!("falla: {} {}", f.kind, f.case))
         .collect();
-    let mut diffs = Vec::new();
-    for (kind, case) in observed.difference(&known) {
-        diffs.push(format!("falla fuera de la lista: {kind} {case}"));
-    }
-    for (kind, case) in known.difference(&observed) {
-        diffs.push(format!(
-            "la lista dice que falla y no falla así: {kind} {case}"
-        ));
+    if baseline.get("known_failures").is_some() {
+        diffs.push("el baseline trae `known_failures`, y este eje no admite ninguna".to_owned());
     }
     if diffs.is_empty() {
-        Ok(known.len())
+        Ok(())
     } else {
         Err(diffs.join("\n"))
     }
@@ -746,44 +718,35 @@ mod tests {
         }
     }
 
-    /// Las fallas conocidas son una lista exacta: ni una nueva, ni una que dejó de
-    /// fallar, ni la misma fallando de otra forma.
+    /// Un bloque que falla rompe el eje, esté o no anotado en el baseline.
     #[test]
-    fn the_known_failures_are_an_exact_list() {
-        let baseline = serde_json::json!({
+    fn no_failure_can_be_known() {
+        let empty = serde_json::json!({});
+        let listing = serde_json::json!({
             "known_failures": [{"cause": "c", "kind": "panic", "blocks": ["a #0"]}]
         });
-        assert_eq!(check_known(&failing("a #0", "panic"), &baseline), Ok(1));
-        for report in [
-            failing("b #0", "panic"),
-            failing("a #0", "accepted-invalid"),
-            Report::default(),
+        assert_eq!(check_failures(&Report::default(), &empty), Ok(()));
+        for (report, baseline) in [
+            (failing("a #0", "panic"), &empty),
+            (failing("a #0", "panic"), &listing),
+            (Report::default(), &listing),
+            (
+                Report::default(),
+                &serde_json::json!({"known_failures": []}),
+            ),
         ] {
-            assert!(check_known(&report, &baseline).is_err());
+            assert!(check_failures(&report, baseline).is_err());
         }
     }
 
-    #[test]
-    fn a_known_failure_without_a_cause_is_refused() {
-        for entries in [
-            Value::Null,
-            serde_json::json!([{"kind": "panic", "blocks": ["a #0"]}]),
-            serde_json::json!([{"cause": "c", "blocks": ["a #0"]}]),
-            serde_json::json!([{"cause": "c", "kind": "panic"}]),
-        ] {
-            let baseline = serde_json::json!({"known_failures": entries});
-            assert!(check_known(&failing("a #0", "panic"), &baseline).is_err());
-        }
-    }
-
-    /// Un conteo que se mueve rompe el eje aunque las fallas coincidan.
+    /// Un conteo que se mueve rompe el eje aunque ningún bloque falle.
     #[test]
     fn every_count_is_pinned() {
         let baseline = match ratchet::read_baseline(&baseline_path()) {
             Ok(value) => value,
             Err(e) => panic!("{e}"),
         };
-        let Err(e) = check_against(&Report::default(), &baseline) else {
+        let Err(e) = check_against(&failing("a #0", "panic"), &baseline) else {
             panic!("un reporte vacío no puede coincidir con el baseline");
         };
         for field in [
@@ -794,7 +757,7 @@ mod tests {
             "rejected_by_short_witness_by_fork",
             "reasons",
             "other_rule",
-            "la lista dice que falla",
+            "falla: panic a #0",
         ] {
             assert!(e.contains(field), "falta `{field}` en: {e}");
         }

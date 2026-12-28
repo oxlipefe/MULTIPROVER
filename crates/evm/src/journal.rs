@@ -115,6 +115,10 @@ enum JournalEntry {
     CodeDeposited {
         addr: Address,
     },
+    /// La tx escribió un código que no había escrito antes.
+    CodeWritten {
+        hash: B256,
+    },
     /// La dirección se marcó como "creada en esta tx" (EIP-6780).
     AccountCreated {
         addr: Address,
@@ -132,10 +136,10 @@ pub struct Checkpoint {
     entries: usize,
 }
 
-/// De dónde salió el código de una cuenta. El del `State` viene con el hash bajo
-/// el que se pidió; el de un contrato creado en esta tx todavía no tiene uno.
+/// De dónde salió un código: lo escribió esta tx, y ya está analizado, o lo sirvió
+/// el `State` bajo el hash con el que se pidió.
 enum LoadedCode {
-    Overlay(Bytecode),
+    Written(Bytecode),
     State { code_hash: B256, code: Bytes },
 }
 
@@ -187,6 +191,14 @@ pub struct Journal<'a> {
     /// también sus destinos de salto, y volver a crear en la misma dirección
     /// estrena los suyos.
     code: BTreeMap<Address, DepositedCode>,
+    /// Todo código que la tx escribió y ningún revert deshizo, por su hash. No es un
+    /// índice de `code`: el código sigue acá aunque la cuenta que lo estrenó lo
+    /// cambie o se destruya, y sirve para CUALQUIER cuenta que lleve ese hash. Un
+    /// witness no lo trae, porque la especificación no lo lee del estado previo.
+    ///
+    /// La clave la calcula el journal sobre esos bytes: encontrarlo acá es la
+    /// verificación.
+    code_writes: BTreeMap<B256, Bytecode>,
     /// Lo que se reusa entre txs: códigos analizados y buffers de frames. Lo trae
     /// y se lo lleva el dueño del bloque; un journal suelto arranca con el suyo
     /// vacío.
@@ -220,6 +232,7 @@ impl<'a> Journal<'a> {
             balances: BTreeMap::new(),
             nonces: BTreeMap::new(),
             code: BTreeMap::new(),
+            code_writes: BTreeMap::new(),
             scratch: Scratch::default(),
             created: BTreeSet::new(),
             destroyed: BTreeSet::new(),
@@ -479,16 +492,25 @@ impl<'a> Journal<'a> {
     /// misma tx todavía no existe para el `State`.
     pub fn code_of(&mut self, addr: Address) -> Bytes {
         match self.load_code(addr) {
-            LoadedCode::Overlay(bytecode) => bytecode.bytes().clone(),
+            LoadedCode::Written(bytecode) => bytecode.bytes().clone(),
             LoadedCode::State { code, .. } => code,
         }
     }
 
     fn load_code(&mut self, addr: Address) -> LoadedCode {
         if let Some(code) = self.code.get(&addr) {
-            return LoadedCode::Overlay(code.bytecode().clone());
+            return LoadedCode::Written(code.bytecode().clone());
         }
         let code_hash = self.account_info(addr).2;
+        self.code_by_hash(code_hash)
+    }
+
+    /// El código de un hash: lo que escribió la tx y, si no fue ella, el `State`,
+    /// que contesta primero con lo que escribió el bloque.
+    fn code_by_hash(&mut self, code_hash: B256) -> LoadedCode {
+        if let Some(written) = self.code_writes.get(&code_hash) {
+            return LoadedCode::Written(written.clone());
+        }
         let code = match self.state.code(code_hash) {
             Ok(bytes) => bytes,
             Err(err) => {
@@ -503,7 +525,7 @@ impl<'a> Journal<'a> {
     /// mismo que [`Self::code_of`]; solo el análisis puede venir hecho.
     fn bytecode_of(&mut self, addr: Address) -> Bytecode {
         match self.load_code(addr) {
-            LoadedCode::Overlay(bytecode) => bytecode,
+            LoadedCode::Written(bytecode) => bytecode,
             LoadedCode::State { code_hash, code } => self.scratch.code.analyzed(code_hash, code),
         }
     }
@@ -588,13 +610,11 @@ impl<'a> Journal<'a> {
         if code_hash == KECCAK256_EMPTY {
             return false;
         }
-        match self.state.code(code_hash) {
-            Ok(code) => delegation_target(&code).is_some(),
-            Err(err) => {
-                self.record_error(err);
-                false
-            }
-        }
+        let code = match self.code_by_hash(code_hash) {
+            LoadedCode::Written(bytecode) => bytecode.bytes().clone(),
+            LoadedCode::State { code, .. } => code,
+        };
+        delegation_target(&code).is_some()
     }
 
     /// ¿Cuenta inexistente o vacía (EIP-161)?
@@ -606,8 +626,14 @@ impl<'a> Journal<'a> {
 
     /// Deposita el código de un contrato recién creado (journaled).
     pub fn set_code(&mut self, addr: Address, code: Bytes) {
+        let deposited = DepositedCode::new(code);
+        let hash = deposited.hash();
+        if !deposited.bytecode().is_empty() && !self.code_writes.contains_key(&hash) {
+            self.code_writes.insert(hash, deposited.bytecode().clone());
+            self.entries.push(JournalEntry::CodeWritten { hash });
+        }
         self.entries.push(JournalEntry::CodeDeposited { addr });
-        self.code.insert(addr, DepositedCode::new(code));
+        self.code.insert(addr, deposited);
     }
 
     /// Marca la dirección como creada en ESTA tx (EIP-6780). Journaled: si el
@@ -728,6 +754,15 @@ impl<'a> Journal<'a> {
             wiped.insert(*addr);
         }
         Ok(wiped)
+    }
+
+    /// Los códigos que la tx deja escritos, por hash, para las que siguen en el bloque.
+    /// El diff no alcanza: no lleva el de una cuenta que lo cambió o se destruyó.
+    pub(crate) fn take_code_writes(&mut self) -> BTreeMap<B256, Bytes> {
+        core::mem::take(&mut self.code_writes)
+            .into_iter()
+            .map(|(hash, code)| (hash, code.bytes().clone()))
+            .collect()
     }
 
     /// El diff de una cuenta destruida en esta tx, que reemplaza a lo que hubieran
@@ -887,6 +922,9 @@ impl<'a> Journal<'a> {
             JournalEntry::CodeDeposited { addr } => {
                 self.code.remove(&addr);
             }
+            JournalEntry::CodeWritten { hash } => {
+                self.code_writes.remove(&hash);
+            }
             JournalEntry::AccountCreated { addr } => {
                 self.created.remove(&addr);
             }
@@ -930,7 +968,7 @@ impl<'a> Journal<'a> {
     /// creado en esta tx no existe todavía para el `State`, y su hash real es
     /// lo que EXTCODEHASH/EIP-161 tienen que ver.
     fn code_hash_of(&mut self, addr: Address) -> B256 {
-        if let Some(code) = self.code.get_mut(&addr) {
+        if let Some(code) = self.code.get(&addr) {
             return code.hash();
         }
         self.account_info(addr).2

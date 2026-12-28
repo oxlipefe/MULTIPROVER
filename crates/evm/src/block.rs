@@ -60,10 +60,12 @@ impl BlockAccount {
 pub struct BlockState {
     base: Box<dyn State>,
     overlay: BTreeMap<Address, BlockAccount>,
-    /// Código depositado dentro del bloque, indexado por hash. El seam sirve
-    /// bytecode POR HASH, y el `State` de arranque no conoce el de un contrato
-    /// que se creó dos txs más arriba: sin esto, la segunda tx que llama a ese
-    /// contrato recibe "código desconocido" y la tx entera muere fail-closed.
+    /// Todo código que las txs del bloque escribieron, indexado por el hash que
+    /// calculó el `Journal`. El seam sirve bytecode POR HASH, y el `State` de
+    /// arranque no conoce el de un contrato que se creó dos txs más arriba: sin
+    /// esto, la segunda tx que llama a ese contrato recibe "código desconocido" y
+    /// la tx entera muere fail-closed. Incluye el de cuentas que ya lo cambiaron o
+    /// se destruyeron: otra puede llevar el mismo hash.
     code_by_hash: BTreeMap<B256, Bytes>,
 }
 
@@ -105,7 +107,11 @@ impl BlockState {
     }
 
     /// Acumula el diff de una tx (o de las withdrawals) sobre el overlay.
-    pub fn apply(&mut self, changes: &[AccountUpdate]) {
+    /// `code_writes` son los códigos que escribió, por hash.
+    pub(crate) fn apply(&mut self, changes: &[AccountUpdate], code_writes: &BTreeMap<B256, Bytes>) {
+        for (hash, code) in code_writes {
+            self.code_by_hash.insert(*hash, code.clone());
+        }
         for update in changes {
             if update.destroyed {
                 self.overlay.insert(
@@ -116,9 +122,6 @@ impl BlockState {
                     },
                 );
                 continue;
-            }
-            if let Some(code) = &update.code {
-                self.code_by_hash.insert(keccak256(code), code.clone());
             }
             let entry = self.overlay.entry(update.address).or_default();
             if let Some(balance) = update.balance {

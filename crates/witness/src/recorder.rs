@@ -87,12 +87,6 @@ impl State for RecordingState {
         Ok(value)
     }
 
-    fn storage_root(&self, addr: Address) -> Result<B256, StateError> {
-        let root = self.inner.storage_root(addr)?;
-        self.guard().storage_roots.insert(addr, root);
-        Ok(root)
-    }
-
     fn code(&self, code_hash: B256) -> Result<Bytes, StateError> {
         let code = self.inner.code(code_hash)?;
         self.guard().code.insert(code_hash, code.clone());

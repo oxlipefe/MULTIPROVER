@@ -586,21 +586,74 @@ fn an_account_born_and_destroyed_in_a_tx_lists_only_reads() {
     assert_eq!(*expect_entry(&list, COLD), untouched(COLD));
 }
 
-/// Un destino sin nonce ni código pero con storage es una colisión, y averiguarlo
-/// no es leer ninguno de sus slots.
+/// Crear sobre una dirección con storage lo borra, y la lista no lo dice: solo
+/// aparecen los slots que el initcode tocó. Los que escribió se comparan contra lo
+/// que valían al abrir el índice, no contra el cero con que arrancó la creación.
 #[test]
-fn a_collision_with_leftover_storage_reads_no_slot() {
-    let target = target_of(&DEPLOY_STOP);
-    let state = base_state()
-        .with_contract(CONTRACT, &create2(0, &DEPLOY_STOP), 0)
-        .with_eoa(target, 3, 0)
-        .with_slot(target, 0, 5);
+fn a_creation_over_leftover_storage_lists_only_the_slots_it_touched() {
+    // Slots 0..=5 con un 5: lee el 0, repite el valor del 1, pone el 2 en cero, cambia
+    // el 3, escribe el 4 y lo vuelve a cero, y del 5 ni se entera.
+    let mut init = vec![0x60, 0, 0x54, 0x50];
+    for (slot, value) in [(1, 5), (2, 0), (3, 7), (4, 8), (4, 0)] {
+        init.extend(sstore(slot, value));
+    }
+    let target = target_of(&init);
+    let mut state = base_state()
+        .with_contract(CONTRACT, &create2(0, &init), 0)
+        .with_eoa(target, 3, 0);
+    for slot in 0..=5 {
+        state = state.with_slot(target, slot, 5);
+    }
     let list = Block {
         txs: vec![call(0, CONTRACT)],
         ..Block::default()
     }
     .run(&state);
-    assert_eq!(*expect_entry(&list, target), untouched(target));
+    let created = expect_entry(&list, target);
+    assert_eq!(created.storage_reads, slots(&[0, 1]));
+    let written: Vec<(U256, Vec<StorageChange>)> = created
+        .storage_changes
+        .iter()
+        .map(|slot| (slot.slot, slot.changes.clone()))
+        .collect();
+    let wrote = |slot: u64, value: u64| {
+        let change = StorageChange {
+            index: 1,
+            new_value: U256::from(value),
+        };
+        (U256::from(slot), vec![change])
+    };
+    assert_eq!(written, [wrote(2, 0), wrote(3, 7), wrote(4, 0)]);
+    assert_eq!(created.nonce_changes.len(), 1);
+    assert_eq!(created.balance_changes, []);
+}
+
+/// Si la escritura en cero se deshizo, o la cuenta se destruyó, no hay escritura.
+#[test]
+fn an_undone_write_over_leftover_storage_is_a_read() {
+    let mut reverts = sstore(2, 0).to_vec();
+    reverts.extend([0x5f, 0x5f, 0xfd]);
+    let mut destroyed = sstore(2, 0).to_vec();
+    destroyed.extend([0x30, 0xff]);
+    for init in [reverts, destroyed] {
+        let target = target_of(&init);
+        let state = base_state()
+            .with_contract(CONTRACT, &create2(0, &init), 0)
+            .with_eoa(target, 3, 0)
+            .with_slot(target, 2, 5);
+        let list = Block {
+            txs: vec![call(0, CONTRACT)],
+            ..Block::default()
+        }
+        .run(&state);
+        assert_eq!(
+            *expect_entry(&list, target),
+            AccountChanges {
+                storage_reads: slots(&[2]),
+                ..untouched(target)
+            }
+        );
+    }
 }
 
 /// Una dirección que recibe fondos y después se crea: cada tx lista lo suyo, y el

@@ -900,7 +900,6 @@ fn tally(log: &AccessLog, hits: &mut BTreeMap<&'static str, u32>) {
         log.accounts.values().any(Option::is_none),
     );
     bump("storage", !log.storage.is_empty());
-    bump("storage_root", !log.storage_roots.is_empty());
     bump("code", !log.code.is_empty());
     bump("code_metadata", !log.code_metadata.is_empty());
     bump("block_hash", !log.block_hashes.is_empty());
@@ -947,6 +946,30 @@ mod tests {
             panic!("el input del caso decodifica");
         };
         (decodificado.witness, decodificado.pre_state_root)
+    }
+
+    /// Una creación que borra el storage que había ejecuta desde el witness y llega al
+    /// mismo root que el estado completo.
+    #[test]
+    fn a_creation_over_leftover_storage_proves_its_root_from_the_witness() {
+        let raw = include_str!("../fixtures/diff/create-collision/leftover-storage.json");
+        let tests = match parse_file(raw) {
+            Ok(tests) => tests,
+            Err(e) => panic!("el set no parsea: {e}"),
+        };
+        let mut judged = 0usize;
+        for test in &tests {
+            for case in &test.posts {
+                match witness_outcome(test, case) {
+                    WitnessOutcome::Executed(run) => {
+                        assert_eq!(run.root, Ok(()), "{} [{}]", test.name, case.fork);
+                    }
+                    other => panic!("{} [{}]: {other:?}", test.name, case.fork),
+                }
+                judged += 1;
+            }
+        }
+        assert_eq!(judged, 30);
     }
 
     /// **`Mode::StateTest` contra un juez externo**: el guest, por `run_bytes`,

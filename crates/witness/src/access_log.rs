@@ -23,7 +23,6 @@ use repo_b_evm::types::{AccountInfo, CodeMetadata};
 pub struct AccessLog {
     pub accounts: BTreeMap<Address, Option<AccountInfo>>,
     pub storage: BTreeMap<(Address, U256), U256>,
-    pub storage_roots: BTreeMap<Address, B256>,
     pub code: BTreeMap<B256, Bytes>,
     pub code_metadata: BTreeMap<B256, CodeMetadata>,
     /// **Grabado por par número→hash, y eso todavía no alcanza.** Un
@@ -43,7 +42,6 @@ pub struct AccessLog {
 pub enum AccessItem {
     Account(Address),
     Storage(Address, U256),
-    StorageRoot(Address),
     Code(B256),
     CodeMetadata(B256),
     BlockHash(u64),
@@ -71,12 +69,6 @@ impl AccessLog {
                 .keys()
                 .map(|(addr, key)| AccessItem::Storage(*addr, *key)),
         );
-        items.extend(
-            self.storage_roots
-                .keys()
-                .copied()
-                .map(AccessItem::StorageRoot),
-        );
         items.extend(self.code.keys().copied().map(AccessItem::Code));
         items.extend(
             self.code_metadata
@@ -98,9 +90,6 @@ impl AccessLog {
             }
             AccessItem::Storage(addr, key) => {
                 out.storage.remove(&(*addr, *key));
-            }
-            AccessItem::StorageRoot(addr) => {
-                out.storage_roots.remove(addr);
             }
             AccessItem::Code(hash) => {
                 out.code.remove(hash);

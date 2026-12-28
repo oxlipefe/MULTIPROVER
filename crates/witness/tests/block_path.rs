@@ -12,9 +12,7 @@
 
 use std::collections::BTreeMap;
 
-use repo_b_common::primitives::{
-    Address, B256, Bytes, EMPTY_ROOT_HASH, KECCAK256_EMPTY, U256, keccak256,
-};
+use repo_b_common::primitives::{Address, B256, Bytes, KECCAK256_EMPTY, U256, keccak256};
 use repo_b_common::transaction::{Transaction, TxType};
 use repo_b_evm::OwnVm;
 use repo_b_evm::error::StateError;
@@ -83,15 +81,6 @@ impl State for MemState {
             .get(&(addr, key))
             .copied()
             .unwrap_or(U256::ZERO))
-    }
-
-    fn storage_root(&self, addr: Address) -> Result<B256, StateError> {
-        let has_storage = self.storage.keys().any(|(a, _)| *a == addr);
-        Ok(if has_storage {
-            B256::new([0x5D; 32])
-        } else {
-            EMPTY_ROOT_HASH
-        })
     }
 
     fn code(&self, code_hash: B256) -> Result<Bytes, StateError> {

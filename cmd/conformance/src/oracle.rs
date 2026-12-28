@@ -67,13 +67,6 @@ pub struct OracleBlindSpot {
 /// Las reglas donde divergir de revm es lo correcto.
 pub const DELIBERATE_DIVERGENCES: &[DeliberateDivergence] = &[
     DeliberateDivergence {
-        rule: "EIP-7610: CREATE colisiona contra una cuenta con storage no vacío",
-        revm_behaviour: "revm (38.0.0 y 43.0.3) no la implementa (decide la colisión con dos \
-                         condiciones, nonce y código; `grep 7610` da cero en todos \
-                         sus crates), así que crea encima de una cuenta fantasma",
-        judged_by: "EEST: el root MPT recomputado (`--eest`, +50 casos medidos)",
-    },
-    DeliberateDivergence {
         rule: "invariantes de ENCODING de los tipos 3 y 4: tope de blobs por tx \
                (EIP-4844), `to == None` en una tx de blob y `to == None` en una \
                tx set-code (EIP-7702)",
@@ -83,7 +76,18 @@ pub const DELIBERATE_DIVERGENCES: &[DeliberateDivergence] = &[
                          que la invariante hay que sostenerla explícita — *\"revm \
                          no lo chequea\" no es \"no hay que chequearlo\"*",
         judged_by: "EEST: `expectException` las declara inválidas; medido \
-                    pasando el corpus entero por el oráculo: 5 casos exactos",
+                    pasando el corpus entero por el oráculo: 19 casos exactos",
+    },
+    DeliberateDivergence {
+        rule: "tope del gas TOTAL de una tx desde Amsterdam: un `gas_limit` de 2^32 \
+               o más es inválido (EIP-8037)",
+        revm_behaviour: "revm (43.0.3) no tiene ese tope: con el gas de estado activo \
+                         deja de aplicar el límite por tx de EIP-7825 y no pone \
+                         otro en su lugar, así que la ejecuta",
+        judged_by: "la spec: `validate_transaction` de Amsterdam rechaza por encima de \
+                    `TX_MAX_TOTAL_GAS_LIMIT` = 4 294 967 295. EEST pinea los dos \
+                    lados del borde: con 2^32 declara `GAS_LIMIT_EXCEEDS_MAXIMUM`, \
+                    con 2^32 - 1 la tx se ejecuta",
     },
 ];
 
@@ -149,40 +153,19 @@ pub struct KnownCluster {
 }
 
 /// Los clusters ya explicados. La tabla se **derivó midiendo**: `--fuzz
-/// --seed-scan` pasa los 39 025 casos del corpus semilla de EEST por el oráculo
+/// --seed-scan` pasa los casos del corpus semilla de EEST por el oráculo
 /// SIN mutar y los agrupa con la misma clave que usa la campaña. Nada acá se
 /// escribió a mano antes de verlo.
 ///
-/// El resultado del barrido —**55 divergencias crudas en 6 clusters**— se parte
-/// exacto en las dos divergencias deliberadas: 8 + 16 + 26 = **50** de EIP-7610
-/// y 2 + 1 + 2 = **5** de los invariantes de encoding, que son los mismos dos
-/// números que dan dos mediciones por caminos independientes. Ni una
-/// divergencia se cruza de familia, y los tres invariantes de encoding salen
-/// separados uno del otro con el reparto exacto contado a
-/// mano (2 de tope de blobs, 1 de `to == None` en tipo 4, 2 en tipo 3).
+/// Tres son los invariantes de encoding de los tipos 3 y 4, uno por invariante: 12
+/// casos de tope de blobs, 3 de `to == None` en tipo 4, 4 en tipo 3. El cuarto es el
+/// tope del gas total de Amsterdam: 5 casos, uno por tipo de tx.
+///
+/// **Una entrada se va cuando se va su divergencia.** Ninguna de estas claves nombra
+/// un opcode: una que dijera `gas_used@op:CREATE` etiquetaría de conocido cualquier
+/// bug nuevo de CREATE.
 pub const KNOWN_CLUSTERS: &[KnownCluster] = &[
-    // --- EIP-7610 (50 de las 55). El sitio separa las tres formas en que la
-    // misma regla se manifiesta, y separarlas es correcto: un bug de CREATE y
-    // uno de CREATE2 son bugs distintos, y fundirlos sería el modo de falla
-    // que este triage existe para no tener.
-    KnownCluster {
-        key: "gas_used@op:CREATE",
-        rule: "EIP-7610: CREATE colisiona contra una cuenta con storage no vacío",
-        evidence: "barrido del corpus semilla SIN mutar (`--fuzz --seed-scan`): 8 casos, \
-                   todos de `eip7610_create_collision` y `stCreate2/create2collision*`",
-    },
-    KnownCluster {
-        key: "gas_used@op:CREATE2",
-        rule: "EIP-7610: CREATE colisiona contra una cuenta con storage no vacío",
-        evidence: "barrido del corpus semilla SIN mutar: 16 casos",
-    },
-    KnownCluster {
-        key: "gas_used@sin-pasos:CreateCollision",
-        rule: "EIP-7610: CREATE colisiona contra una cuenta con storage no vacío",
-        evidence: "barrido del corpus semilla SIN mutar: 26 casos — las txs de CREACIÓN, \
-                   donde la colisión se resuelve antes de ejecutar un solo opcode",
-    },
-    // --- Invariantes de encoding de los tipos 3 y 4 (las otras 5). El sitio de
+    // --- Invariantes de encoding de los tipos 3 y 4. El sitio de
     // una divergencia de VALIDEZ no sale de la traza sino del veredicto, con
     // los valores borrados: por eso `EIP-7702` aparece como `EIP-#`. La forma
     // entra a la clave; el valor, no.
@@ -192,7 +175,7 @@ pub const KNOWN_CLUSTERS: &[KnownCluster] = &[
         rule: "invariantes de ENCODING de los tipos 3 y 4: tope de blobs por tx \
                (EIP-4844), `to == None` en una tx de blob y `to == None` en una \
                tx set-code (EIP-7702)",
-        evidence: "barrido del corpus semilla SIN mutar: 2 casos",
+        evidence: "barrido del corpus semilla SIN mutar: 12 casos",
     },
     KnownCluster {
         key: "tx.validity@rechazamos:consensus error: invalid transaction: tx tipo # con \
@@ -200,7 +183,7 @@ pub const KNOWN_CLUSTERS: &[KnownCluster] = &[
         rule: "invariantes de ENCODING de los tipos 3 y 4: tope de blobs por tx \
                (EIP-4844), `to == None` en una tx de blob y `to == None` en una \
                tx set-code (EIP-7702)",
-        evidence: "barrido del corpus semilla SIN mutar: 1 caso",
+        evidence: "barrido del corpus semilla SIN mutar: 3 casos",
     },
     KnownCluster {
         key: "tx.validity@rechazamos:consensus error: invalid transaction: tx de blob con \
@@ -208,7 +191,17 @@ pub const KNOWN_CLUSTERS: &[KnownCluster] = &[
         rule: "invariantes de ENCODING de los tipos 3 y 4: tope de blobs por tx \
                (EIP-4844), `to == None` en una tx de blob y `to == None` en una \
                tx set-code (EIP-7702)",
-        evidence: "barrido del corpus semilla SIN mutar: 2 casos",
+        evidence: "barrido del corpus semilla SIN mutar: 4 casos",
+    },
+    // --- El tope del gas total. La forma del mensaje no alcanza: con los números
+    // borrados, un tope mal puesto —que rechazara una tx válida— tendría la misma.
+    // El sufijo lo agrega `fuzz::site` solo si el CASO pasa el tope de verdad.
+    KnownCluster {
+        key: "tx.validity@rechazamos:consensus error: invalid transaction: gas limit de \
+              la tx excede #^# - # (EIP-#) [Amsterdam, gas_limit >= 2^32]",
+        rule: "tope del gas TOTAL de una tx desde Amsterdam: un `gas_limit` de 2^32 \
+               o más es inválido (EIP-8037)",
+        evidence: "barrido del corpus semilla SIN mutar: 5 casos",
     },
 ];
 
@@ -746,20 +739,19 @@ mod tests {
     }
 
     /// **Clasificar, nunca excusar.** Una divergencia deliberada se etiqueta
-    /// en el inventario, pero `compare` la sigue disparando: acá, la forma que
-    /// tiene EIP-7610 (nosotros abortamos el CREATE, revm crea encima).
+    /// en el inventario, pero `compare` la sigue disparando.
     #[test]
     fn deliberate_divergences_are_labelled_not_suppressed() {
-        let ghost = Address::new([0xEE; 20]);
+        let created = Address::new([0xEE; 20]);
         let ours = Summary {
             status: Status::Halt,
             logs: Vec::new(),
             output: Bytes::new(),
-            post: BTreeMap::from([(ghost, account(0, 0, &[(1, 9)]))]),
+            post: BTreeMap::new(),
             ..summary()
         };
         let revm_side = Summary {
-            post: BTreeMap::from([(ghost, account(0, 1, &[(1, 9)]))]),
+            post: BTreeMap::from([(created, account(0, 1, &[]))]),
             ..ours.clone()
         };
 
@@ -771,7 +763,7 @@ mod tests {
         assert!(
             DELIBERATE_DIVERGENCES
                 .iter()
-                .any(|d| d.rule.contains("EIP-7610")),
+                .any(|d| d.rule.contains("EIP-7702")),
             "la divergencia deliberada vs revm no está inventariada"
         );
     }

@@ -330,6 +330,19 @@ mod tests {
         assert_eq!(j.inesperados, vec![(s("caso-b"), s("y"))]);
     }
 
+    /// **Con la lista vacía ningún fallo está excusado**: es la que rige hoy, así
+    /// que un caso que falla tiene que salir rojo en cualquier backend.
+    #[test]
+    fn with_an_empty_list_any_failure_is_red() {
+        for b in [Backend::Sp1, Backend::OpenVm, Backend::Zisk, Backend::Pico] {
+            let corte = [s("caso-a"), s("caso-b")];
+            let j = juzgar(b, &corte, &[(s("caso-a"), s("x"))], &[]);
+            assert!(!j.verde(), "{b:?}");
+            assert_eq!(j.inesperados, vec![(s("caso-a"), s("x"))], "{b:?}");
+            assert!(juzgar(b, &corte, &[], &[]).verde(), "{b:?}");
+        }
+    }
+
     /// Un KNOWN arreglado obliga a sacarlo de la lista.
     #[test]
     fn a_known_case_that_passes_is_red() {

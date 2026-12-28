@@ -657,8 +657,8 @@ impl<'a> Journal<'a> {
     ///
     /// No se mira si había storage: el `State` no lo contesta sin enumerar slots, y
     /// borrar uno vacío es lo mismo que no borrarlo. Como el borrado se lleva la
-    /// cuenta entera, el segundo update lleva balance y nonce aunque no hayan
-    /// cambiado.
+    /// cuenta entera, el segundo update lleva el balance aunque no haya cambiado; el
+    /// nonce cambió siempre, porque la creación exige que fuera cero y lo sube.
     fn wipe_created(
         &self,
         updates: &mut BTreeMap<Address, AccountUpdate>,
@@ -670,7 +670,6 @@ impl<'a> Journal<'a> {
             };
             let update = updates.entry(*addr).or_insert_with(|| empty_update(*addr));
             update.balance = Some(self.balances.get(addr).copied().unwrap_or(info.balance));
-            update.nonce = Some(self.nonces.get(addr).copied().unwrap_or(info.nonce));
             wiped.insert(*addr);
         }
         Ok(wiped)

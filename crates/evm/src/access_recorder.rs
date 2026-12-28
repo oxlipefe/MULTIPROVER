@@ -97,9 +97,7 @@ impl AccessRecorder {
             }
         }
         for (address, slot) in &accesses.zeroed {
-            if state.account(*address)?.is_some() {
-                self.open_slot(state, *address, *slot)?;
-            }
+            self.open_slot(state, *address, *slot)?;
         }
         Ok(())
     }

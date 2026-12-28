@@ -669,7 +669,9 @@ fn a_nonzero_nonce_collides() {
 
 #[test]
 fn non_empty_code_collides() {
-    let state = MemState::new().with_contract(LEFTOVER, &[0x00], 0);
+    let state = MemState::new()
+        .with_contract(LEFTOVER, &[0x00], 0)
+        .with_nonce(LEFTOVER, 0);
     let mut journal = Journal::new(&state, Spec::Osaka);
 
     assert!(journal.is_create_collision(LEFTOVER));

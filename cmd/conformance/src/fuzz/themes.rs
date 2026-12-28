@@ -120,7 +120,6 @@ pub fn themes_of(test: &StateTest, post: &PostCase) -> BTreeSet<&'static str> {
     let mut pre_delegations = Vec::new();
     let mut has_create = false;
     let mut has_selfdestruct = false;
-    let mut has_ghost = false;
     for (address, account) in &test.pre {
         if let Some(target) = delegation_target(&account.code) {
             pre_delegations.push((*address, target));
@@ -128,8 +127,6 @@ pub fn themes_of(test: &StateTest, post: &PostCase) -> BTreeSet<&'static str> {
         let ops = opcodes_of(&account.code);
         has_create |= ops.contains(&0xF0) || ops.contains(&0xF5);
         has_selfdestruct |= ops.contains(&0xFF);
-        // La cuenta fantasma de EIP-7610: nonce 0, sin código, con storage.
-        has_ghost |= account.nonce == 0 && account.code.is_empty() && !account.storage.is_empty();
     }
     if !pre_delegations.is_empty() {
         themes.insert("pre:designator-7702");
@@ -139,9 +136,6 @@ pub fn themes_of(test: &StateTest, post: &PostCase) -> BTreeSet<&'static str> {
     }
     if has_selfdestruct {
         themes.insert("pre:SELFDESTRUCT");
-    }
-    if has_ghost {
-        themes.insert("pre:cuenta-fantasma-7610");
     }
 
     // --- los cruces, que son el punto del módulo
@@ -186,9 +180,6 @@ pub fn themes_of(test: &StateTest, post: &PostCase) -> BTreeSet<&'static str> {
         .any(|(address, target)| *address == tx.sender && is_precompile_address(*target));
     if sender_delegated_to_precompile {
         themes.insert("x:7702→precompile×sender-delegado");
-    }
-    if has_ghost && has_create {
-        themes.insert("x:7610×CREATE");
     }
     themes
 }

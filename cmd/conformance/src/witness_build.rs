@@ -165,9 +165,12 @@ impl ShapeChanges {
         let mut out = Self::default();
         for update in changes {
             let vieja = pre.get(&update.address);
-            // Borrada, o nueva.
+            // Un borrado seguido de otro update de la misma cuenta la deja en su
+            // lugar: cambia la hoja, no la forma del trie.
             if update.destroyed {
                 out.accounts.insert(update.address);
+            } else {
+                out.accounts.remove(&update.address);
             }
             for (key, value) in &update.storage {
                 let antes = vieja.and_then(|a| a.storage.get(key)).copied();
@@ -207,7 +210,6 @@ pub fn build_with(
     // prueba de exclusión.
     let mut touched: BTreeSet<Address> = log.accounts.keys().copied().collect();
     touched.extend(log.storage.keys().map(|(addr, _)| *addr));
-    touched.extend(log.storage_roots.keys().copied());
 
     let mut targets: Vec<Nibbles> = touched
         .iter()

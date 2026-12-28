@@ -26,8 +26,8 @@
 //! ## Clasificar, nunca excusar
 //!
 //! El barrido no exige "cero divergencias": exige **cero divergencias NUEVAS**.
-//! Una divergencia deliberada del inventario (hoy: EIP-7610, que el corpus
-//! dirigido trae a propósito) se cuenta, se muestra y se etiqueta: excusar en vez
+//! Una divergencia deliberada del inventario (hoy: una tx set-code sin destino, que el
+//! corpus dirigido trae a propósito) se cuenta, se muestra y se etiqueta: excusar en vez
 //! de clasificar ya dejó pasar 2 545 casos con la razón equivocada.
 //!
 //! Que el corpus traiga **las dos clases desde el día uno** —338 casos que
@@ -81,14 +81,14 @@ pub const HISTORICAL_DIFF_SETS: &[&str] = &[
 /// listas es un error, no un descubrimiento.
 pub const NON_ENGINE_DIFF_SETS: &[&str] = &["tx-signature"];
 
-/// El piso de corridas del corpus de regresión: **361** del diferencial + **12**
+/// El piso de corridas del corpus de regresión: **417** del diferencial + **12**
 /// del corpus dirigido, los dos medidos.
 ///
 /// Es un piso y no una igualdad porque el trinquete solo crece. Que sea un piso
 /// **medido** es lo que le da sentido: sin él, "el corpus de regresión está
 /// sembrado" sería una afirmación que nadie puede falsificar, y un corpus vacío
 /// pasaría el barrido en 0 s con toda tranquilidad.
-pub const MIN_REGRESSION_CASES: usize = 373;
+pub const MIN_REGRESSION_CASES: usize = 429;
 
 /// Un caso del corpus de regresión, con **de dónde salió**. El origen no es
 /// adorno: cuando un caso vuelve a divergir, lo primero que hace falta saber es

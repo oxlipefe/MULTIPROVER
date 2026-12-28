@@ -355,12 +355,6 @@ impl State for WitnessState {
             .map_err(|e| StateError::Database(format!("slot ilegible en el witness: {e}")))
     }
 
-    fn storage_root(&self, addr: Address) -> Result<B256, StateError> {
-        Ok(self
-            .trie_account(addr)?
-            .map_or(EMPTY_ROOT_HASH, |acc| acc.storage_root))
-    }
-
     fn code(&self, code_hash: B256) -> Result<Bytes, StateError> {
         if code_hash == KECCAK256_EMPTY {
             return Ok(Bytes::new());

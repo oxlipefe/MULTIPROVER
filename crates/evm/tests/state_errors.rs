@@ -99,11 +99,6 @@ impl State for FaultyState {
         self.inner.storage(addr, key)
     }
 
-    fn storage_root(&self, addr: Address) -> Result<B256, StateError> {
-        self.read()?;
-        self.inner.storage_root(addr)
-    }
-
     fn code(&self, code_hash: B256) -> Result<Bytes, StateError> {
         self.read()?;
         self.inner.code(code_hash)

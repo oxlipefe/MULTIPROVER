@@ -14,12 +14,14 @@
 
 mod support;
 
-use repo_b_common::primitives::{Address, U256};
+use repo_b_common::account::AccountUpdate;
+use repo_b_common::primitives::{Address, Bytes, U256};
+use repo_b_common::transaction::{Transaction, TxType};
 use repo_b_common::withdrawal::{GWEI_TO_WEI, Withdrawal};
 use repo_b_evm::types::Spec;
 use repo_b_evm::vm::Vm;
 use repo_b_evm::{OwnVm, StateChanges};
-use support::{MemState, env};
+use support::{BASE_FEE, MemState, SENDER, env};
 
 const BENEFICIARY: Address = Address::new([0xD1; 20]);
 const AMOUNT_GWEI: u64 = 32;
@@ -112,4 +114,68 @@ fn settling_the_withdrawals_twice_is_fail_closed() {
 #[test]
 fn settling_without_an_open_block_is_fail_closed() {
     assert!(OwnVm::new().settle_withdrawals_in_block().is_err());
+}
+
+/// Crear sobre una dirección con storage lo borra para el resto del bloque: la tx
+/// siguiente lee cero donde antes había un valor, y el diff del bloque lleva el
+/// borrado y después la cuenta nueva.
+#[test]
+fn a_creation_over_leftover_storage_erases_it_for_the_rest_of_the_block() {
+    let created = SENDER.create(0);
+    // Despliega `PUSH0 SLOAD PUSH1 1 ADD PUSH1 1 SSTORE`: guarda en el slot 1 lo que
+    // lee del 0, más uno.
+    let runtime = [0x5f, 0x54, 0x60, 1, 0x01, 0x60, 1, 0x55];
+    let mut init = vec![0x67];
+    init.extend(runtime);
+    init.extend([0x5f, 0x52, 0x60, 8, 0x60, 24, 0xf3]);
+    let tx = |nonce, to, input: &[u8]| Transaction {
+        tx_type: TxType::Legacy,
+        sender: SENDER,
+        nonce,
+        to,
+        value: U256::ZERO,
+        input: Bytes::copy_from_slice(input),
+        gas_limit: 2_000_000,
+        gas_price: Some(u128::from(BASE_FEE)),
+        max_fee_per_gas: None,
+        max_priority_fee_per_gas: None,
+        access_list: Vec::new(),
+        max_fee_per_blob_gas: None,
+        blob_versioned_hashes: Vec::new(),
+        authorization_list: Vec::new(),
+    };
+    let state = MemState::new()
+        .with_eoa(SENDER, 1_000_000_000_000, 0)
+        .with_eoa(created, 5, 0)
+        .with_slot(created, 0, 41)
+        .with_slot(created, 9, 9);
+    let mut vm = OwnVm::new();
+    vm.begin_block(&env(Spec::Prague), &state)
+        .unwrap_or_else(|e| panic!("begin_block falló: {e}"));
+    for tx in [tx(0, None, &init), tx(1, Some(created), &[])] {
+        let receipt = vm
+            .transact_in_block(&tx, SENDER)
+            .unwrap_or_else(|e| panic!("la tx tenía que correr: {e}"));
+        assert!(receipt.result.is_success(), "{:?}", receipt.result);
+    }
+    let changes: Vec<AccountUpdate> = vm
+        .finish_block()
+        .unwrap_or_else(|e| panic!("finish_block falló: {e}"))
+        .into_iter()
+        .filter(|update| update.address == created)
+        .collect();
+    let erased = AccountUpdate {
+        address: created,
+        destroyed: true,
+        ..AccountUpdate::default()
+    };
+    let kept = AccountUpdate {
+        address: created,
+        balance: Some(U256::from(5)),
+        nonce: Some(1),
+        code: Some(Bytes::copy_from_slice(&runtime)),
+        storage: [(U256::from(1), U256::from(1))].into(),
+        destroyed: false,
+    };
+    assert_eq!(changes, [erased, kept]);
 }

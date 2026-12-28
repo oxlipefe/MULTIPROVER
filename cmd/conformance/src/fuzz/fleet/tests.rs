@@ -422,7 +422,7 @@ fn an_out_of_range_clock_ceiling_is_refused() {
 /// la flota estaría produciendo hallazgos que nadie puede investigar.
 ///
 /// El caso que se usa no es artificial: el corpus dirigido trae una divergencia
-/// **deliberada** del inventario (EIP-7610, la cuenta fantasma), que es lo único
+/// **deliberada** del inventario (una tx set-code sin destino), que es lo único
 /// que hoy diverge sobre un motor sano — y alcanza, porque lo que se prueba acá
 /// es el camino del hallazgo, no el hallazgo.
 #[cfg(feature = "diff-revm")]

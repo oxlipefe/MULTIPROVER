@@ -5,7 +5,7 @@
 //! para contar y no alcanza para deduplicar: dos bugs sin relación que muevan
 //! el gas caen en el mismo balde, y **el mismo** bug produce conjuntos
 //! distintos según cuánto arrastre cada caso. Medido: una sola causa
-//! (EIP-7610) generó 12 conjuntos distintos en una campaña.
+//! (una colisión de CREATE) generó 12 conjuntos distintos en una campaña.
 //!
 //! ## El sitio es el ÚLTIMO paso COMÚN, no el primero divergente
 //!

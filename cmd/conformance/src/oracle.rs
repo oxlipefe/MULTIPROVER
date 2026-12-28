@@ -76,7 +76,7 @@ pub const DELIBERATE_DIVERGENCES: &[DeliberateDivergence] = &[
                          que la invariante hay que sostenerla explícita — *\"revm \
                          no lo chequea\" no es \"no hay que chequearlo\"*",
         judged_by: "EEST: `expectException` las declara inválidas; medido \
-                    pasando el corpus entero por el oráculo: 5 casos exactos",
+                    pasando el corpus entero por el oráculo: 19 casos exactos",
     },
     DeliberateDivergence {
         rule: "tope del gas TOTAL de una tx desde Amsterdam: un `gas_limit` de 2^32 \
@@ -157,8 +157,8 @@ pub struct KnownCluster {
 /// SIN mutar y los agrupa con la misma clave que usa la campaña. Nada acá se
 /// escribió a mano antes de verlo.
 ///
-/// Tres son los invariantes de encoding de los tipos 3 y 4, uno por invariante: 2
-/// casos de tope de blobs, 1 de `to == None` en tipo 4, 2 en tipo 3. El cuarto es el
+/// Tres son los invariantes de encoding de los tipos 3 y 4, uno por invariante: 12
+/// casos de tope de blobs, 3 de `to == None` en tipo 4, 4 en tipo 3. El cuarto es el
 /// tope del gas total de Amsterdam: 5 casos, uno por tipo de tx.
 ///
 /// **Una entrada se va cuando se va su divergencia.** Ninguna de estas claves nombra
@@ -175,7 +175,7 @@ pub const KNOWN_CLUSTERS: &[KnownCluster] = &[
         rule: "invariantes de ENCODING de los tipos 3 y 4: tope de blobs por tx \
                (EIP-4844), `to == None` en una tx de blob y `to == None` en una \
                tx set-code (EIP-7702)",
-        evidence: "barrido del corpus semilla SIN mutar: 2 casos",
+        evidence: "barrido del corpus semilla SIN mutar: 12 casos",
     },
     KnownCluster {
         key: "tx.validity@rechazamos:consensus error: invalid transaction: tx tipo # con \
@@ -183,7 +183,7 @@ pub const KNOWN_CLUSTERS: &[KnownCluster] = &[
         rule: "invariantes de ENCODING de los tipos 3 y 4: tope de blobs por tx \
                (EIP-4844), `to == None` en una tx de blob y `to == None` en una \
                tx set-code (EIP-7702)",
-        evidence: "barrido del corpus semilla SIN mutar: 1 caso",
+        evidence: "barrido del corpus semilla SIN mutar: 3 casos",
     },
     KnownCluster {
         key: "tx.validity@rechazamos:consensus error: invalid transaction: tx de blob con \
@@ -191,7 +191,7 @@ pub const KNOWN_CLUSTERS: &[KnownCluster] = &[
         rule: "invariantes de ENCODING de los tipos 3 y 4: tope de blobs por tx \
                (EIP-4844), `to == None` en una tx de blob y `to == None` en una \
                tx set-code (EIP-7702)",
-        evidence: "barrido del corpus semilla SIN mutar: 2 casos",
+        evidence: "barrido del corpus semilla SIN mutar: 4 casos",
     },
     // --- El tope del gas total. La forma del mensaje no alcanza: con los números
     // borrados, un tope mal puesto —que rechazara una tx válida— tendría la misma.

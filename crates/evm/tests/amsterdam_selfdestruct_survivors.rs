@@ -93,7 +93,9 @@ fn call_factory() -> Transaction {
 }
 
 /// Lo que queda de una cuenta tras aplicar, EN ORDEN, los updates del bloque.
-/// `None` es una cuenta que no existe.
+/// `None` es una cuenta sin updates o destruida por el último. Una que queda viva
+/// y vacía sale como `Some` a propósito: el motor tiene que borrarla (EIP-161), y
+/// filtrarla acá taparía que no lo hizo.
 #[derive(Debug, PartialEq, Eq)]
 struct Account {
     balance: U256,
@@ -126,8 +128,7 @@ fn final_account(changes: &StateChanges, address: Address) -> Option<Account> {
         }
         entry.live_slots += update.storage.values().filter(|v| !v.is_zero()).count();
     }
-    // Una cuenta vacía no existe (EIP-161).
-    account.filter(|a| !(a.balance.is_zero() && a.nonce == 0 && a.code_len == 0))
+    account
 }
 
 fn balance(changes: &StateChanges, address: Address) -> u64 {

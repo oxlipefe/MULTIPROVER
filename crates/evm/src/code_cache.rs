@@ -81,19 +81,24 @@ impl CodeCache {
 }
 
 /// El código que una cuenta estrenó dentro de la tx, con lo que se deriva de él.
-/// El hash se calcula la primera vez que alguien lo pide y queda guardado: cada
-/// call a la cuenta lo mira, y hashear cuesta por byte lo que la call no cobra.
+/// El hash se calcula una sola vez, al depositarlo: cada call a la cuenta lo mira, y
+/// hashear cuesta por byte lo que la call no cobra. El depósito sí lo cobra.
 #[derive(Debug, Clone)]
 pub(crate) struct DepositedCode {
     bytecode: Bytecode,
-    hash: Option<B256>,
+    hash: B256,
 }
 
 impl DepositedCode {
     pub(crate) fn new(code: Bytes) -> Self {
+        let hash = if code.is_empty() {
+            KECCAK256_EMPTY
+        } else {
+            keccak256(&code)
+        };
         Self {
             bytecode: Bytecode::analyze(code),
-            hash: None,
+            hash,
         }
     }
 
@@ -101,13 +106,8 @@ impl DepositedCode {
         &self.bytecode
     }
 
-    pub(crate) fn hash(&mut self) -> B256 {
-        if self.bytecode.is_empty() {
-            return KECCAK256_EMPTY;
-        }
-        *self
-            .hash
-            .get_or_insert_with(|| keccak256(self.bytecode.code()))
+    pub(crate) fn hash(&self) -> B256 {
+        self.hash
     }
 }
 
@@ -226,11 +226,8 @@ mod tests {
     }
 
     #[test]
-    fn the_hash_of_a_deposited_code_is_kept() {
-        let mut deposited = DepositedCode::new(bytes(&WITH_JUMPDEST));
-        assert_eq!(deposited.hash, None);
-        assert_eq!(deposited.hash(), keccak256(WITH_JUMPDEST));
-        assert_eq!(deposited.hash, Some(keccak256(WITH_JUMPDEST)));
+    fn the_hash_of_a_deposited_code_is_that_of_its_bytes() {
+        let deposited = DepositedCode::new(bytes(&WITH_JUMPDEST));
         assert_eq!(deposited.hash(), keccak256(WITH_JUMPDEST));
         assert_eq!(DepositedCode::new(Bytes::new()).hash(), KECCAK256_EMPTY);
     }

@@ -21,11 +21,11 @@
 //! - `Halt` ⇒ se revierte; se consume TODO el gas de la tx.
 
 use alloc::boxed::Box;
-use alloc::collections::BTreeSet;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::ToString;
 
 use repo_b_common::authorization::{Authorization, delegation_target};
-use repo_b_common::primitives::{Address, U256};
+use repo_b_common::primitives::{Address, B256, Bytes, U256};
 use repo_b_common::transaction::{Transaction, TxType};
 use repo_b_interpreter::call::{CreateInputs, CreateKind};
 use repo_b_interpreter::context::CallContext;
@@ -57,6 +57,8 @@ pub(crate) struct TxOutcome {
     pub block_gas: BlockGas,
     /// EIP-7928: lo que tocó. Vacío antes de Amsterdam.
     pub accesses: Accesses,
+    /// Los códigos que dejó escritos, por hash.
+    pub code_writes: BTreeMap<B256, Bytes>,
 }
 
 /// Inputs de la ejecución de una tx. Agrupados en un struct para que
@@ -743,6 +745,7 @@ fn settle(
         state_changes,
         block_gas,
         accesses: journal.accesses(),
+        code_writes: journal.take_code_writes(),
     })
 }
 

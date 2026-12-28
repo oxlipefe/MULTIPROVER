@@ -316,6 +316,7 @@ fn open_frame(
     // límite se chequea contra la profundidad del frame NUEVO (verificado
     // contra revm `make_call_frame` y execution-specs `generic_call`).
     if depth > CALL_DEPTH_LIMIT {
+        read_delegate_code(journal, inputs, spec);
         return Ok(FrameOpening::NotExecuted);
     }
     let checkpoint = journal.checkpoint();
@@ -325,6 +326,7 @@ fn open_frame(
             .is_err()
     {
         journal.revert_to(checkpoint);
+        read_delegate_code(journal, inputs, spec);
         return Ok(FrameOpening::NotExecuted);
     }
 
@@ -366,6 +368,21 @@ fn open_frame(
         gas_limit: inputs.gas_limit,
         kind: FrameKind::Call,
     })))
+}
+
+/// Lee el código del delegado de una call que no llega a abrir su frame.
+///
+/// Desde Amsterdam leerlo es parte de la validez stateless: la especificación lo
+/// pide al estado antes de mirar la profundidad y el balance, así que un witness que
+/// no lo trae no alcanza para el bloque. Si falta, el journal registra el error. El
+/// código de la cuenta llamada ya se leyó al resolver la delegación.
+fn read_delegate_code(journal: &mut Journal<'_>, inputs: &CallInputs, spec: Spec) {
+    if !spec.is_enabled(Spec::Amsterdam) {
+        return;
+    }
+    if let Some(delegate) = journal.delegation_of(inputs.code_address) {
+        journal.code_of(delegate);
+    }
 }
 
 /// Corre un precompile implementado SÍNCRONAMENTE (sin `Interpreter`) y
@@ -682,6 +699,26 @@ mod tests {
             Ok(FrameOpening::Opened(_)) => true,
             Ok(_) => false,
             Err(err) => panic!("open_frame falló: {err}"),
+        }
+    }
+
+    /// Pasada la profundidad, el código del delegado se lee igual: el orden de la
+    /// especificación. Tampoco lo alcanza un fixture, por la misma razón.
+    #[test]
+    fn a_call_beyond_the_depth_limit_still_reads_the_code_of_the_delegate() {
+        const DELEGATE: Address = Address::new([0xDE; 20]);
+        for (spec, read) in [(Spec::Osaka, false), (Spec::Amsterdam, true)] {
+            let state = BalancesOnly::default();
+            let mut journal = Journal::new(&state, spec);
+            assert!(journal.set_delegation(TARGET, DELEGATE).is_ok());
+            let opening = open_frame(
+                &mut journal,
+                CALL_DEPTH_LIMIT + 1,
+                &inputs(CallKind::Call, 0),
+                spec,
+            );
+            assert!(matches!(opening, Ok(FrameOpening::NotExecuted)));
+            assert_eq!(journal.accesses().accounts.contains(&DELEGATE), read);
         }
     }
 

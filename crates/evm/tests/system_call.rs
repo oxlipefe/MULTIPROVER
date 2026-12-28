@@ -446,6 +446,20 @@ fn a_chain_of_designators_resolves_one_level_and_halts() {
     );
 }
 
+/// Antes de Prague el designador no delega: `0xEF` se ejecuta y haltea, y el delegado
+/// —acá, ilegible— no se consulta.
+#[test]
+fn before_prague_a_system_call_runs_the_designator_as_code() {
+    let delegate = Address::repeat_byte(0xde);
+    let state = delegated_to(delegate).failing_account_on(delegate);
+    let call = |spec| OwnVm::new().execute_system_call(TARGET, Bytes::new(), &env(spec), &state);
+    assert!(matches!(
+        call(Spec::Cancun),
+        Ok(outcome) if matches!(outcome.result, ExecutionResult::Halt { .. })
+    ));
+    assert!(call(Spec::Prague).is_err());
+}
+
 /// La temperatura: el delegado queda CALIENTE y el destino FRÍO. El código del
 /// delegado hace `BALANCE(delegado)` y `BALANCE(destino)`; con los costos de
 /// EIP-2929 (100 caliente, 2600 frío), `PUSH20` 3 y `POP` 2 el gas es

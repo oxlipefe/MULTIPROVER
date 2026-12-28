@@ -532,6 +532,32 @@ fn code_to_execute_resolves_exactly_one_hop() {
     );
 }
 
+/// Antes de Prague esos 23 bytes son código: se ejecutan tal cual, y al delegado ni
+/// se lo calienta ni se lo lee. Leerlo no cambiaría el resultado, pero sí lo que un
+/// witness tiene que traer.
+#[test]
+fn before_prague_the_designator_is_plain_code_and_its_target_is_never_read() {
+    let designator = repo_b_common::authorization::delegation_designator(CONTRACT);
+    let state = MemState::new()
+        .with_contract(EXTERNAL, &designator, 0)
+        .failing_account_on(CONTRACT);
+    for spec in [Spec::Paris, Spec::Shanghai, Spec::Cancun] {
+        let mut journal = Journal::new(&state, spec);
+        assert!(
+            journal.load_delegated_account(EXTERNAL).is_none(),
+            "{spec:?}"
+        );
+        assert_eq!(*journal.code_to_execute(EXTERNAL).bytes(), designator);
+        assert!(journal.is_account_cold(CONTRACT), "{spec:?}");
+        assert!(journal.state_changes().is_ok(), "{spec:?}");
+    }
+    // El mismo `State` desde Prague: el delegado se lee, y su falla aborta.
+    let mut journal = Journal::new(&state, Spec::Prague);
+    assert!(journal.load_delegated_account(EXTERNAL).is_some());
+    journal.code_to_execute(EXTERNAL);
+    assert!(journal.state_changes().is_err());
+}
+
 /// EIP-7702 §paso 7: el refund se da salvo que la cuenta sea vacía **y** no
 /// exista en el trie. Existir alcanza, aunque esté vacía.
 #[test]

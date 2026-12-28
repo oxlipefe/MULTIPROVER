@@ -276,7 +276,10 @@ impl Host for MockHost {
     /// que el gas del opcode tiene que cobrar.
     fn load_delegated_account(&mut self, addr: Address) -> Option<StateLoad<Address>> {
         let code = self.codes.get(&addr)?;
-        let target = repo_b_common::authorization::delegation_target(code)?;
+        let target = repo_b_common::authorization::delegation_target(
+            code,
+            repo_b_common::spec::Spec::Prague,
+        )?;
         let is_cold = self.warm_addresses.insert(target);
         Some(StateLoad {
             data: target,

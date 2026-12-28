@@ -47,12 +47,15 @@ pub fn difference_kind(message: &str) -> &'static str {
         }
         return UNCLASSIFIED;
     }
-    // Los tres mensajes que sintetiza `diff::verdict` (no `compare`): el
+    // Los mensajes que sintetiza `diff::verdict` (no `compare`): el
     // veredicto sobre si cada motor produjo un `Summary`. Sin ellos, una tx
     // que un motor rechaza y el otro ejecuta cae en `sin-clasificar` y deja de
     // deduplicar — medido sobre EEST: 5 casos reales con esa firma.
     if message.starts_with(crate::oracle::VERDICT_OURS_INTERNAL) {
         return "ours.internal";
+    }
+    if message.starts_with(crate::oracle::VERDICT_ORACLE_INTERNAL) {
+        return "oracle.internal";
     }
     if message.starts_with(crate::oracle::VERDICT_TX_VALIDITY) {
         return "tx.validity";
@@ -115,6 +118,7 @@ pub fn signature(differences: &[String]) -> String {
 /// y que un motor rechace la tx mientras el otro la ejecuta también.
 const KIND_PRIORITY: &[&str] = &[
     "ours.internal",
+    "oracle.internal",
     "tx.validity",
     "gas_used",
     "status",
@@ -178,6 +182,8 @@ pub fn verdict_site(differences: &[String]) -> Option<String> {
     let message = differences.first()?;
     let (direction, reason) = if message.starts_with(crate::oracle::VERDICT_OURS_INTERNAL) {
         ("error-interno", message.as_str())
+    } else if message.starts_with(crate::oracle::VERDICT_ORACLE_INTERNAL) {
+        ("error-interno-del-oráculo", message.as_str())
     } else if message.starts_with(crate::oracle::VERDICT_TX_VALIDITY) {
         if message.contains("nuestro la RECHAZA") {
             ("rechazamos", message.as_str())
@@ -460,6 +466,12 @@ mod tests {
                 difference_kind(&message),
                 UNCLASSIFIED,
                 "el veredicto produce un mensaje sin categoría: {message}"
+            );
+            // Sin sitio propio se iría a trazar, y un motor que falló no tiene
+            // una traza que comparar.
+            assert!(
+                verdict_site(std::slice::from_ref(&message)).is_some(),
+                "{message}"
             );
         }
     }

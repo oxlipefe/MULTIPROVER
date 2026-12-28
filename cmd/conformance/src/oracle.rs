@@ -253,12 +253,17 @@ pub enum Status {
 /// deja de deduplicar — medido sobre EEST antes de que existieran estas
 /// constantes: 5 casos reales con esa firma.
 pub const VERDICT_OURS_INTERNAL: &str = "OwnVm error interno";
+pub const VERDICT_ORACLE_INTERNAL: &str = "revm error interno";
 pub const VERDICT_TX_VALIDITY: &str = "validez de la tx";
 
 /// Los prefijos del veredicto, para que un test pueda exigir que la taxonomía
 /// del triage los cubra a TODOS sin repetirlos a mano.
 #[cfg(test)]
-pub const VERDICT_PREFIXES: &[&str] = &[VERDICT_OURS_INTERNAL, VERDICT_TX_VALIDITY];
+pub const VERDICT_PREFIXES: &[&str] = &[
+    VERDICT_OURS_INTERNAL,
+    VERDICT_ORACLE_INTERNAL,
+    VERDICT_TX_VALIDITY,
+];
 
 /// `(address, topics, data)` del Yellow Paper. Los tres campos son consenso
 /// —definen el `logs_hash` y el bloom del receipt— y el ORDEN de la lista

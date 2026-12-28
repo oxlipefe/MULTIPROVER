@@ -92,6 +92,9 @@ fn main() -> ExitCode {
     if let Some(target) = diff_target() {
         return run_diff(&target);
     }
+    if let Some(rest) = flag_tail("--spec-export") {
+        return run_spec_export(&rest);
+    }
     if std::env::args()
         .skip(1)
         .any(|arg| arg == "--gen-tx-signature")
@@ -831,6 +834,32 @@ fn run_diff(target: &str) -> ExitCode {
     // lee como una afirmación más fuerte de la que es.
     oracle::print_oracle_inventory();
     verdict
+}
+
+/// `--spec-export <archivo> [fork]`: los casos del diferencial, con lo que
+/// dieron los dos motores, para `scripts/spec-oracle.sh`. No juzga nada.
+#[cfg(feature = "diff-revm")]
+fn run_spec_export(args: &[String]) -> ExitCode {
+    let Some(out) = args.first() else {
+        eprintln!("[FAIL] uso: --spec-export <archivo> [fork]");
+        return ExitCode::FAILURE;
+    };
+    match diff::spec_export::export(&PathBuf::from(out), args.get(1).map(String::as_str)) {
+        Ok(cases) => {
+            eprintln!("exportados {cases} casos a {out}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("[FAIL] {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(not(feature = "diff-revm"))]
+fn run_spec_export(_args: &[String]) -> ExitCode {
+    eprintln!("[FAIL] --spec-export necesita `--features diff-revm`");
+    ExitCode::FAILURE
 }
 
 /// `--fuzz`: la campaña de fuzzing diferencial.

@@ -1523,6 +1523,130 @@
       ]
     }
   },
+  "delegation_shape_at_a_create_address": {
+    "_provenance": {
+      "targets": "EIP-7702 por fork x EIP-3607 / EIP-2929",
+      "why": "un CREATE cae en una cuenta cuyo único contenido es ese código: es colisión en todos los forks, porque EIP-684 mira si hay código y no qué forma tiene.",
+      "unreachable_by_grammar": "la gramática no escribe código que empiece con 0xEF en el pre.",
+      "unreachable_by_eest_mutation": "ningún fixture de Paris, Shanghai o Cancun trae código con forma de delegación, y ningún operador lo crea."
+    },
+    "env": {
+      "currentCoinbase": "0x2adc25665018aa1fe0e6bc666dac8fc2697ff9ba",
+      "currentNumber": "0x1",
+      "currentTimestamp": "0x3e8",
+      "currentGasLimit": "0x7270e00",
+      "currentBaseFee": "0x7",
+      "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000042",
+      "currentExcessBlobGas": "0x0"
+    },
+    "config": {
+      "chainid": "0x1"
+    },
+    "pre": {
+      "0x1000000000000000000000000000000000000001": {
+        "nonce": "0x0",
+        "balance": "0x3635c9adc5dea00000",
+        "code": "0x",
+        "storage": {}
+      },
+      "0x2000000000000000000000000000000000000002": {
+        "nonce": "0x1",
+        "balance": "0xa",
+        "code": "0x5a600060006000f05a9060005590036001555a73400000000000000000000000000000000000000431505a900360035500",
+        "storage": {}
+      },
+      "0x3000000000000000000000000000000000000003": {
+        "nonce": "0x1",
+        "balance": "0x0",
+        "code": "0xef01004000000000000000000000000000000000000004",
+        "storage": {}
+      },
+      "0x4000000000000000000000000000000000000004": {
+        "nonce": "0x1",
+        "balance": "0x0",
+        "code": "0x306040553060005260206000f3",
+        "storage": {}
+      },
+      "0x2bcee847416ad9cb0311a930ca462917b50c7c7d": {
+        "nonce": "0x0",
+        "balance": "0x0",
+        "code": "0xef01004000000000000000000000000000000000000004",
+        "storage": {}
+      }
+    },
+    "transaction": {
+      "sender": "0x1000000000000000000000000000000000000001",
+      "to": "0x2000000000000000000000000000000000000002",
+      "nonce": "0x0",
+      "data": [
+        "0x"
+      ],
+      "gasLimit": [
+        "0x989680"
+      ],
+      "value": [
+        "0x0"
+      ],
+      "gasPrice": "0xa"
+    },
+    "post": {
+      "Paris": [
+        {
+          "indexes": {
+            "data": 0,
+            "gas": 0,
+            "value": 0
+          },
+          "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ],
+      "Shanghai": [
+        {
+          "indexes": {
+            "data": 0,
+            "gas": 0,
+            "value": 0
+          },
+          "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ],
+      "Cancun": [
+        {
+          "indexes": {
+            "data": 0,
+            "gas": 0,
+            "value": 0
+          },
+          "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ],
+      "Prague": [
+        {
+          "indexes": {
+            "data": 0,
+            "gas": 0,
+            "value": 0
+          },
+          "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ],
+      "Osaka": [
+        {
+          "indexes": {
+            "data": 0,
+            "gas": 0,
+            "value": 0
+          },
+          "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ]
+    }
+  },
   "blob_tx_calls_a_live_delegation": {
     "_provenance": {
       "targets": "EIP-7702 por fork x EIP-3607 / EIP-2929",

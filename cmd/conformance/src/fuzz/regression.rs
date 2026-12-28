@@ -31,8 +31,8 @@
 //! muestra y se etiqueta: excusar en vez de clasificar ya dejó pasar 2 545 casos con la
 //! razón equivocada.
 //!
-//! Que el corpus traiga **las dos clases desde el día uno** —463 casos que
-//! coinciden y 33 clasificados— no es casualidad afortunada: un barrido que solo
+//! Que el corpus traiga **las dos clases desde el día uno** —casos que coinciden y
+//! casos clasificados— no es casualidad afortunada: un barrido que solo
 //! tuviera casos verdes no probaría que la clasificación funciona.
 
 use std::path::{Path, PathBuf};
@@ -82,14 +82,14 @@ pub const HISTORICAL_DIFF_SETS: &[&str] = &[
 /// listas es un error, no un descubrimiento.
 pub const NON_ENGINE_DIFF_SETS: &[&str] = &["tx-signature"];
 
-/// El piso de corridas del corpus de regresión: **417** del diferencial + **79**
+/// El piso de corridas del corpus de regresión: **417** del diferencial + **84**
 /// del corpus dirigido, los dos medidos.
 ///
 /// Es un piso y no una igualdad porque el trinquete solo crece. Que sea un piso
 /// **medido** es lo que le da sentido: sin él, "el corpus de regresión está
 /// sembrado" sería una afirmación que nadie puede falsificar, y un corpus vacío
 /// pasaría el barrido en 0 s con toda tranquilidad.
-pub const MIN_REGRESSION_CASES: usize = 496;
+pub const MIN_REGRESSION_CASES: usize = 501;
 
 /// Un caso del corpus de regresión, con **de dónde salió**. El origen no es
 /// adorno: cuando un caso vuelve a divergir, lo primero que hace falta saber es

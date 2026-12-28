@@ -221,13 +221,13 @@ pub const KNOWN_CLUSTERS: &[KnownCluster] = &[
         key: "gas_used@revm-delega-antes-de-Prague",
         rule: "delegación de EIP-7702 antes de Prague: 23 bytes `0xef0100 || dirección` \
                son código común, y su cuenta un contrato",
-        evidence: "barrido del corpus dirigido SIN mutar: 29 casos",
+        evidence: "barrido del corpus dirigido SIN mutar; `fuzz::regression` pinea cuántos",
     },
     KnownCluster {
         key: "tx.validity@revm-delega-antes-de-Prague",
         rule: "delegación de EIP-7702 antes de Prague: 23 bytes `0xef0100 || dirección` \
                son código común, y su cuenta un contrato",
-        evidence: "barrido del corpus dirigido SIN mutar: 3 casos",
+        evidence: "barrido del corpus dirigido SIN mutar; `fuzz::regression` pinea cuántos",
     },
 ];
 

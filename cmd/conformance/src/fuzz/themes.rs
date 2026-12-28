@@ -47,8 +47,11 @@ fn is_precompile_address(address: Address) -> bool {
     (1..=0x11).contains(&low) || low == 0x0100
 }
 
-/// La dirección a la que delega este código, si tiene la forma de un designator. Mira
-/// la forma y no el fork, y no usa la función del motor: clasifica lo que él hizo.
+/// La dirección a la que delega este código, si tiene la forma de un designator.
+///
+/// Mira la forma y NO el fork, a propósito: el tema dice qué trae el caso, no qué hace
+/// el motor con él, y un designator antes de Prague es justo un caso que vale contar.
+/// Tampoco usa la función del motor: clasifica lo que él hizo.
 pub(crate) fn delegation_target(code: &[u8]) -> Option<Address> {
     if code.len() != DELEGATION_DESIGNATOR_LEN
         || code.get(..DELEGATION_PREFIX.len())? != DELEGATION_PREFIX

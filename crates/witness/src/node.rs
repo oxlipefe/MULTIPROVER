@@ -17,7 +17,7 @@
 
 use alloc::format;
 
-use alloy_rlp::{EMPTY_LIST_CODE, EMPTY_STRING_CODE, Header};
+use alloy_rlp::{EMPTY_LIST_CODE, EMPTY_STRING_CODE, Error, Header};
 use alloy_trie::Nibbles;
 use alloy_trie::nodes::{ExtensionNode, LeafNode};
 use repo_b_common::primitives::B256;
@@ -146,7 +146,9 @@ fn branch<'a>(
         return malformed("un branch donde termina la clave");
     }
     if value != [EMPTY_STRING_CODE] {
-        return malformed("un branch con valor");
+        return Err(unreadable(Error::Custom(
+            "branch node values are not supported",
+        )));
     }
     let mut present = 0usize;
     for child in &mut children {
@@ -154,6 +156,8 @@ fn branch<'a>(
             *child = &[];
         } else if is_child_reference(child) {
             present = present.saturating_add(1);
+        } else if child.len() > HASH_BYTES.saturating_add(1) {
+            return Err(unreadable(Error::Custom("RLP node too large")));
         } else {
             return malformed("el hijo de un branch no es una referencia");
         }
@@ -229,7 +233,7 @@ fn is_child_reference(child: &[u8]) -> bool {
     }
 }
 
-fn unreadable(error: alloy_rlp::Error) -> StateError {
+fn unreadable(error: Error) -> StateError {
     StateError::Database(format!("nodo de trie ilegible: {error}"))
 }
 

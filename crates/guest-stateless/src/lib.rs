@@ -137,18 +137,9 @@ impl Verdict {
 
 /// El punto de entrada: bytes de entrada, bytes de salida.
 ///
-/// Nada de lo que hace este crate aborta por el contenido de la entrada. Lo que hay
-/// debajo aborta en un caso conocido: el witness trae, enlazado por hash desde el
-/// estado del padre, un camino de trie de más de 64 nibbles. Pasa en dos lugares:
-///
-/// - al **leer** una cuenta o un slot, si el camino está en un solo nodo: el decoder
-///   de `alloy-trie` afirma que un camino entra en 32 bytes;
-/// - al **recomputar el post-state root**, si cada camino entra y la suma no: borrar
-///   un hijo funde lo que queda del branch con el nodo de abajo, y `nybbles` afirma
-///   que la concatenación entra en su capacidad.
-///
-/// Ningún estado real contiene esos nodos: las claves miden 64 nibbles. El aborto
-/// deja al bloque sin prueba; no prueba nada falso.
+/// Ningún contenido de la entrada lo hace abortar: lo que no se puede decodificar da el
+/// centinela, y lo que no se puede validar —un witness al que le falta algo o con un
+/// nodo de trie mal formado incluidos— da `false`.
 #[must_use]
 pub fn run(input: &[u8]) -> [u8; OUTPUT_LEN] {
     judge(input).encode()

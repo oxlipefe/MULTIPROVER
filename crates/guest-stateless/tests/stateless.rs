@@ -143,6 +143,18 @@ fn a_flipped_byte_never_aborts() {
     }
 }
 
+/// Los topes son los del formato, con su número: los tests de abajo los toman de las
+/// constantes, así que solos no verían una constante equivocada.
+#[test]
+fn the_limits_are_those_of_the_format() {
+    assert_eq!(MAX_WITNESS_HEADERS, 256);
+    assert_eq!(MAX_BYTES_PER_HEADER, 1024);
+    assert_eq!(MAX_BYTES_PER_WITNESS_NODE, 1024);
+    assert_eq!(MAX_BYTES_PER_CODE, 65_536);
+    assert_eq!(MAX_EXTRA_DATA_BYTES, 32);
+    assert_eq!(MAX_BLOB_COMMITMENTS_PER_BLOCK, 4096);
+}
+
 /// Los topes del witness: justo en el tope decodifica, uno más es ilegible.
 #[test]
 fn the_witness_limits_are_enforced() {

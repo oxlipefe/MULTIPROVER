@@ -339,6 +339,7 @@ fn open_frame(
     // límite se chequea contra la profundidad del frame NUEVO (verificado
     // contra revm `make_call_frame` y execution-specs `generic_call`).
     if depth > CALL_DEPTH_LIMIT {
+        read_delegate_code(journal, inputs, spec);
         return Ok(FrameOpening::NotExecuted);
     }
     let checkpoint = journal.checkpoint();
@@ -348,6 +349,7 @@ fn open_frame(
             .is_err()
     {
         journal.revert_to(checkpoint);
+        read_delegate_code(journal, inputs, spec);
         return Ok(FrameOpening::NotExecuted);
     }
 
@@ -390,6 +392,21 @@ fn open_frame(
         gas_limit: inputs.gas_limit,
         kind: FrameKind::Call,
     })))
+}
+
+/// Lee el código del delegado de una call que no llega a abrir su frame.
+///
+/// Desde Amsterdam leerlo es parte de la validez stateless: la especificación lo
+/// pide al estado antes de mirar la profundidad y el balance, así que un witness que
+/// no lo trae no alcanza para el bloque. Si falta, el journal registra el error. El
+/// código de la cuenta llamada ya se leyó al resolver la delegación.
+fn read_delegate_code(journal: &mut Journal<'_>, inputs: &CallInputs, spec: Spec) {
+    if !spec.is_enabled(Spec::Amsterdam) {
+        return;
+    }
+    if let Some(delegate) = journal.delegation_of(inputs.code_address) {
+        journal.code_of(delegate);
+    }
 }
 
 /// Corre un precompile implementado SÍNCRONAMENTE (sin `Interpreter`) y
@@ -640,6 +657,7 @@ fn internal(msg: &str) -> VmError {
 #[cfg(test)]
 mod tests {
     use alloc::collections::BTreeMap;
+    use alloc::format;
 
     use repo_b_common::primitives::{B256, KECCAK256_EMPTY, U256};
     use repo_b_interpreter::call::CallKind;
@@ -663,6 +681,31 @@ mod tests {
                 nonce: 0,
                 code_hash: KECCAK256_EMPTY,
             }))
+        }
+        fn storage(&self, _addr: Address, _key: U256) -> Result<U256, StateError> {
+            Ok(U256::ZERO)
+        }
+        fn code(&self, _code_hash: B256) -> Result<Bytes, StateError> {
+            Ok(Bytes::new())
+        }
+        fn code_metadata(&self, _code_hash: B256) -> Result<CodeMetadata, StateError> {
+            Ok(CodeMetadata::Regular)
+        }
+        fn block_hash(&self, _number: u64) -> Result<B256, StateError> {
+            Ok(B256::ZERO)
+        }
+    }
+
+    /// Sin cuentas, y falla si le piden esta: así se ve si alguien la lee.
+    #[derive(Debug, Clone)]
+    struct Unreadable(Address);
+
+    impl State for Unreadable {
+        fn account(&self, addr: Address) -> Result<Option<AccountInfo>, StateError> {
+            if addr == self.0 {
+                return Err(StateError::Database(format!("{addr} no se puede leer")));
+            }
+            Ok(None)
         }
         fn storage(&self, _addr: Address, _key: U256) -> Result<U256, StateError> {
             Ok(U256::ZERO)
@@ -703,6 +746,49 @@ mod tests {
             Ok(FrameOpening::Opened(_)) => true,
             Ok(_) => false,
             Err(err) => panic!("open_frame falló: {err}"),
+        }
+    }
+
+    /// Las cuatro instrucciones, sin fondos o pasada la profundidad: el código del
+    /// delegado se lee igual, en el orden de la especificación. La profundidad no la
+    /// alcanza un fixture, por la misma razón que abajo.
+    #[test]
+    fn a_call_that_opens_no_frame_still_reads_the_code_of_the_delegate() {
+        const DELEGATE: Address = Address::new([0xDE; 20]);
+        const TOO_DEEP: usize = CALL_DEPTH_LIMIT + 1;
+        // CALLCODE corre en la cuenta que llama; DELEGATECALL hereda un valor que no
+        // transfiere y STATICCALL no lleva: a esas dos el saldo no las frena.
+        let cases = [
+            (CallKind::Call, TARGET, 0, TOO_DEEP, false),
+            (CallKind::CallCode, CALLER, 0, TOO_DEEP, false),
+            (CallKind::DelegateCall, CALLER, 1, TOO_DEEP, false),
+            (CallKind::StaticCall, TARGET, 0, TOO_DEEP, false),
+            (CallKind::Call, TARGET, 1, 1, false),
+            (CallKind::CallCode, CALLER, 1, 1, false),
+            (CallKind::DelegateCall, CALLER, 1, 1, true),
+            (CallKind::StaticCall, TARGET, 0, 1, true),
+        ];
+        for (spec, read_unopened) in [(Spec::Osaka, false), (Spec::Amsterdam, true)] {
+            for (kind, target, value, depth, opens) in cases {
+                let state = Unreadable(DELEGATE);
+                let mut journal = Journal::new(&state, spec);
+                assert!(journal.set_delegation(TARGET, DELEGATE).is_ok());
+                let call = CallInputs {
+                    target,
+                    ..inputs(kind, value)
+                };
+                let case = format!("{spec:?} {kind:?} valor {value} profundidad {depth}");
+                match open_frame(&mut journal, depth, &call, spec) {
+                    Ok(FrameOpening::Opened(_)) => assert!(opens, "{case}"),
+                    Ok(FrameOpening::NotExecuted) => assert!(!opens, "{case}"),
+                    _ => panic!("{case}"),
+                }
+                assert_eq!(
+                    journal.take_error().is_some(),
+                    opens || read_unopened,
+                    "{case}"
+                );
+            }
         }
     }
 

@@ -9,6 +9,7 @@
 //! `Halt` — ejecutar "aproximadamente" sería divergencia silenciosa de
 //! consenso.
 
+use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::ToString;
 use alloc::vec::Vec;
@@ -109,7 +110,8 @@ impl BlockContext {
         if let Some(recorder) = self.recorder.as_mut() {
             recorder.record(&self.state, &outcome.accesses, &outcome.state_changes)?;
         }
-        self.state.apply(&outcome.state_changes);
+        self.state
+            .apply(&outcome.state_changes, &outcome.code_writes);
         Ok(())
     }
 
@@ -302,6 +304,7 @@ fn apply_withdrawals(block: &mut BlockContext) -> Result<(), VmError> {
         recorder,
         ..
     } = block;
+    let no_code = BTreeMap::new();
     for withdrawal in withdrawals.iter() {
         // EIP-7928: la cuenta se toca aunque el monto sea cero.
         if let Some(recorder) = recorder.as_mut() {
@@ -322,18 +325,24 @@ fn apply_withdrawals(block: &mut BlockContext) -> Result<(), VmError> {
                 // No existía y sigue sin existir: no hay nada que escribir.
                 continue;
             }
-            state.apply(&[AccountUpdate {
-                address: withdrawal.address,
-                destroyed: true,
-                ..AccountUpdate::default()
-            }]);
+            state.apply(
+                &[AccountUpdate {
+                    address: withdrawal.address,
+                    destroyed: true,
+                    ..AccountUpdate::default()
+                }],
+                &no_code,
+            );
             continue;
         }
-        state.apply(&[AccountUpdate {
-            address: withdrawal.address,
-            balance: Some(credited),
-            ..AccountUpdate::default()
-        }]);
+        state.apply(
+            &[AccountUpdate {
+                address: withdrawal.address,
+                balance: Some(credited),
+                ..AccountUpdate::default()
+            }],
+            &no_code,
+        );
     }
     Ok(())
 }

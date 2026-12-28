@@ -990,6 +990,60 @@ fn remembered_accounts_do_not_hide_what_the_tx_wrote() {
     assert!(matches!(journal.state_changes(), Ok(changes) if changes.is_empty()));
 }
 
+// ----------------------------------------------- códigos escritos en la tx
+
+/// Una cuenta del `State` cuyo código no está en el `State`, y ese código: lo que ve
+/// un witness cuando el bloque ya escribió los mismos bytes en otra parte.
+fn holder_of_an_unserved_code() -> (MemState, Bytes) {
+    let code = Bytes::from_static(&[0x60, 0x01, 0x00]);
+    let state = MemState::new()
+        .with_contract(EXTERNAL, &code, 0)
+        .with_unknown_code(EXTERNAL);
+    (state, code)
+}
+
+#[test]
+fn a_code_written_in_the_tx_serves_every_account_with_its_hash() {
+    let (state, code) = holder_of_an_unserved_code();
+    let mut journal = Journal::new(&state, Spec::Amsterdam);
+    journal.set_code(CONTRACT, code.clone());
+    assert_eq!(journal.code_of(EXTERNAL), code);
+    // Sigue escrito aunque quien lo estrenó ya tenga otro.
+    journal.set_code(CONTRACT, Bytes::new());
+    assert_eq!(journal.code_of(EXTERNAL), code);
+    assert!(journal.code_of(CONTRACT).is_empty());
+    assert!(journal.take_error().is_none());
+}
+
+/// Otro código escrito no alcanza: se busca por hash.
+#[test]
+fn a_code_with_another_hash_is_not_served() {
+    let (state, _) = holder_of_an_unserved_code();
+    let mut journal = Journal::new(&state, Spec::Amsterdam);
+    journal.set_code(CONTRACT, Bytes::from_static(&[0x60, 0x02, 0x00]));
+    assert!(journal.code_of(EXTERNAL).is_empty());
+    assert!(journal.take_error().is_some());
+}
+
+/// Un revert se lleva el código que se escribió adentro, y solo ése.
+#[test]
+fn a_reverted_code_is_not_served() {
+    let (state, code) = holder_of_an_unserved_code();
+    let mut journal = Journal::new(&state, Spec::Amsterdam);
+    let outer = journal.checkpoint();
+    journal.set_code(CONTRACT, code.clone());
+    // El mismo código otra vez, adentro de un frame que revierte: el de afuera queda.
+    let inner = journal.checkpoint();
+    journal.set_code(SENDER, code.clone());
+    journal.revert_to(inner);
+    assert_eq!(journal.code_of(EXTERNAL), code);
+    assert!(journal.take_error().is_none());
+
+    journal.revert_to(outer);
+    assert!(journal.code_of(EXTERNAL).is_empty());
+    assert!(journal.take_error().is_some());
+}
+
 /// La cuenta recordada es la de antes de la tx, y crear encima borra su storage
 /// igual: el borrado sale de haber creado, no de volver a mirar la cuenta. Armar
 /// el diff tampoco la lee otra vez.

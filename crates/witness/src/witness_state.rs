@@ -20,10 +20,10 @@
 
 use alloc::collections::BTreeMap;
 use alloc::format;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use alloy_rlp::{Decodable, Header as RlpHeader};
-use alloy_trie::nodes::TrieNode;
 use alloy_trie::{EMPTY_ROOT_HASH, Nibbles, TrieAccount};
 use repo_b_common::primitives::{Address, B256, Bytes, KECCAK256_EMPTY, U256, keccak256};
 use repo_b_common::witness::ExecutionWitness;
@@ -32,20 +32,26 @@ use repo_b_evm::result::StateChanges;
 use repo_b_evm::state::State;
 use repo_b_evm::types::{AccountInfo, CodeMetadata};
 
-use crate::node::{self, Reached};
+use crate::accounts::ResolvedAccounts;
+use crate::node::{self, Node, Reached};
 use crate::sparse::Update;
 
 /// Resultado de caminar el trie: el valor, o su ausencia probada.
-type Resolved = Option<Vec<u8>>;
+type Resolved<'a> = Option<&'a [u8]>;
 
 #[derive(Debug, Clone)]
 pub struct WitnessState {
     /// Nodos indexados por su propio hash. La clave la calcula ESTE lado: un
     /// nodo corrompido entra bajo otro hash y deja de encontrarse.
-    nodes: BTreeMap<B256, Bytes>,
+    ///
+    /// Compartidos: el motor clona el estado al abrir el bloque, y el índice pesa como
+    /// medio witness.
+    nodes: Arc<BTreeMap<B256, Bytes>>,
     /// Bytecodes por `keccak(code)`, calculado acá por el mismo motivo.
-    codes: BTreeMap<B256, Bytes>,
+    codes: Arc<BTreeMap<B256, Bytes>>,
     state_root: B256,
+    /// Las cuentas ya leídas del trie, para no volver a caminarlo.
+    accounts: Arc<ResolvedAccounts>,
     /// Hashes de la cadena de ancestros, **ya verificados**, del padre hacia
     /// atrás: `chain[i]` es el bloque `parent_number - i`.
     chain: Vec<B256>,
@@ -62,9 +68,10 @@ impl WitnessState {
                 .collect::<BTreeMap<_, _>>()
         };
         Self {
-            nodes: index(&witness.state),
-            codes: index(&witness.codes),
+            nodes: Arc::new(index(&witness.state)),
+            codes: Arc::new(index(&witness.codes)),
             state_root,
+            accounts: Arc::default(),
             chain: Vec::new(),
             parent_number: 0,
         }
@@ -108,79 +115,79 @@ impl WitnessState {
     ///
     /// `Ok(Some(v))` = probado presente. `Ok(None)` = probado ausente.
     /// `Err` = el witness no alcanza para decidir.
-    fn walk(&self, root: B256, path: &Nibbles) -> Result<Resolved, StateError> {
+    ///
+    /// No reserva memoria: lo que devuelve son bytes del witness.
+    fn walk(&self, root: B256, path: &Nibbles) -> Result<Resolved<'_>, StateError> {
         if root == EMPTY_ROOT_HASH {
             // Trie vacío: la ausencia está probada por el root mismo.
             return Ok(None);
         }
-        let mut raw = match self.nodes.get(&root) {
-            Some(node) => node.clone(),
-            None => return missing(&format!("nodo {root} del trie")),
-        };
+        let mut raw = self.node(root)?;
         let mut offset = 0usize;
         let mut reached = Reached::ByHash;
         let mut below_extension = false;
         loop {
-            let node = node::decode(raw.as_ref(), offset, reached)?;
+            let node = node::decode(raw, offset, reached)?;
             if below_extension {
                 node::require_branch(&node)?;
             }
-            below_extension = matches!(node, TrieNode::Extension(_));
+            below_extension = matches!(node, Node::Extension { .. });
             let next = match node {
-                TrieNode::EmptyRoot => return Ok(None),
-                TrieNode::Leaf(leaf) => {
-                    let resto = path.slice(offset..);
-                    // La hoja lleva el resto de la clave: si no coincide, lo
-                    // que se buscaba no está — y el propio nodo lo prueba.
-                    return Ok((leaf.key == resto).then_some(leaf.value));
+                Node::EmptyRoot => return Ok(None),
+                // La hoja lleva el resto de la clave: si no coincide, lo que se
+                // buscaba no está — y el propio nodo lo prueba.
+                Node::Leaf { key, value } => {
+                    return Ok((key == path.slice(offset..)).then_some(value));
                 }
-                TrieNode::Extension(ext) => {
-                    let resto = path.slice(offset..);
-                    if !resto.starts_with(&ext.key) {
+                Node::Extension { key, child } => {
+                    if !path.slice(offset..).starts_with(&key) {
                         return Ok(None);
                     }
-                    offset = offset.saturating_add(ext.key.len());
-                    ext.child
+                    offset = offset.saturating_add(key.len());
+                    child
                 }
-                TrieNode::Branch(branch) => {
-                    if offset >= path.len() {
-                        // La clave se terminó en un branch: el valor viviría en
-                        // el propio branch, y en el MPT de Ethereum eso no pasa
-                        // con claves de largo fijo.
-                        return Ok(None);
+                Node::Branch(children) => {
+                    let child = path
+                        .get(offset)
+                        .and_then(|nibble| children.get(usize::from(nibble)));
+                    match child {
+                        Some(child) if !child.is_empty() => {
+                            offset = offset.saturating_add(1);
+                            *child
+                        }
+                        _ => return Ok(None),
                     }
-                    let nibble = path.get_unchecked(offset);
-                    if !branch.state_mask.is_bit_set(nibble) {
-                        return Ok(None);
-                    }
-                    // La stack solo trae los hijos presentes: el índice es
-                    // cuántos bits hay encendidos antes de este nibble.
-                    let index = (branch.state_mask.get() & ((1u16 << nibble) - 1)).count_ones();
-                    let Some(child) = branch.stack.get(index as usize) else {
-                        return missing("hijo de un branch declarado por la máscara");
-                    };
-                    offset = offset.saturating_add(1);
-                    child.clone()
                 }
             };
             // Un hijo puede venir por hash (se busca en el witness) o embebido
             // (los nodos de menos de 32 bytes viajan dentro del padre).
-            (raw, reached) = match next.as_hash() {
-                Some(hash) => match self.nodes.get(&hash) {
-                    Some(node) => (node.clone(), Reached::ByHash),
-                    None => return missing(&format!("nodo {hash} del trie")),
-                },
-                None => (Bytes::copy_from_slice(next.as_ref()), Reached::Embedded),
+            (raw, reached) = match node::hash_of(next) {
+                Some(hash) => (self.node(hash)?, Reached::ByHash),
+                None => (next, Reached::Embedded),
             };
         }
     }
 
-    fn trie_account(&self, addr: Address) -> Result<Option<TrieAccount>, StateError> {
+    /// Los bytes del nodo con ese hash.
+    fn node(&self, hash: B256) -> Result<&[u8], StateError> {
+        match self.nodes.get(&hash) {
+            Some(node) => Ok(node),
+            None => missing(&format!("nodo {hash} del trie")),
+        }
+    }
+
+    /// La cuenta del pre-estado. Su camino se recorre una sola vez.
+    fn trie_account(&self, addr: Address) -> Result<Option<&TrieAccount>, StateError> {
+        self.accounts
+            .get_or_resolve(addr, || self.prove_account(addr))
+    }
+
+    fn prove_account(&self, addr: Address) -> Result<Option<TrieAccount>, StateError> {
         let path = Nibbles::unpack(keccak256(addr));
-        let Some(raw) = self.walk(self.state_root, &path)? else {
+        let Some(mut raw) = self.walk(self.state_root, &path)? else {
             return Ok(None);
         };
-        TrieAccount::decode(&mut raw.as_slice())
+        TrieAccount::decode(&mut raw)
             .map(Some)
             .map_err(|e| StateError::Database(format!("cuenta ilegible en el witness: {e}")))
     }
@@ -354,10 +361,10 @@ impl State for WitnessState {
             return Ok(U256::ZERO);
         };
         let path = Nibbles::unpack(keccak256(B256::from(key.to_be_bytes())));
-        let Some(raw) = self.walk(acc.storage_root, &path)? else {
+        let Some(mut raw) = self.walk(acc.storage_root, &path)? else {
             return Ok(U256::ZERO);
         };
-        U256::decode(&mut raw.as_slice())
+        U256::decode(&mut raw)
             .map_err(|e| StateError::Database(format!("slot ilegible en el witness: {e}")))
     }
 
@@ -392,5 +399,41 @@ impl State for WitnessState {
             Some(hash) => Ok(*hash),
             None => missing(&format!("la cadena de headers hasta el bloque {number}")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// La copia que hace el motor al abrir el bloque comparte lo que ya se leyó: la
+    /// misma cuenta sale del mismo lugar, no de otro recorrido.
+    #[test]
+    fn a_clone_does_not_prove_the_same_account_again() {
+        let addr = Address::repeat_byte(7);
+        let account = TrieAccount {
+            nonce: 1,
+            balance: U256::from(5u64),
+            storage_root: EMPTY_ROOT_HASH,
+            code_hash: KECCAK256_EMPTY,
+        };
+        let key = Nibbles::unpack(keccak256(addr));
+        let value = alloy_rlp::encode(account);
+        let mut leaf = Vec::new();
+        let _ = alloy_trie::nodes::LeafNodeRef::new(&key, &value).rlp(&mut leaf);
+        let root = keccak256(&leaf);
+        let witness = ExecutionWitness {
+            state: alloc::vec![leaf.into()],
+            ..ExecutionWitness::default()
+        };
+        let state = WitnessState::new(&witness, root);
+        let copy = state.clone();
+        let (Ok(Some(first)), Ok(Some(second))) =
+            (state.trie_account(addr), copy.trie_account(addr))
+        else {
+            panic!("la cuenta está en el witness");
+        };
+        assert_eq!(*first, account);
+        assert!(core::ptr::eq(first, second));
     }
 }

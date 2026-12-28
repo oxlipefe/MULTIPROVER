@@ -17,6 +17,7 @@
 extern crate alloc;
 
 pub mod access_log;
+mod accounts;
 mod node;
 #[cfg(feature = "std")]
 pub mod recorder;

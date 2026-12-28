@@ -1490,6 +1490,7 @@ version = "0.0.0"
 dependencies = [
  "alloy-rlp",
  "alloy-trie",
+ "once_cell",
  "repo-b-common",
  "repo-b-evm",
 ]

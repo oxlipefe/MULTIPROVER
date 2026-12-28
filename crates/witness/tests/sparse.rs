@@ -342,3 +342,66 @@ fn with_siblings_even_the_worst_delete_scenario_recomputes_the_root() {
     }
     assert_eq!(root_disperso(&nodos, viejo, &ups), root_completo(&esperado));
 }
+
+/// Una clave con estos nibbles adelante y ceros detrás.
+fn camino(nibbles: &[u8]) -> Nibbles {
+    let mut todos = [0u8; 64];
+    todos[..nibbles.len()].copy_from_slice(nibbles);
+    Nibbles::from_nibbles(todos)
+}
+
+/// **Borrar una clave que no está no pide ningún nodo**: si se desvía de una
+/// extensión, el trie ya prueba que no está, y lo que cuelga de ella puede faltar en
+/// el witness. Vale mida lo que mida la extensión, y también si otra actualización
+/// cae adentro.
+#[test]
+fn deleting_an_absent_key_beside_an_extension_needs_nothing_below_it() {
+    for prefijo in [&[5][..], &[5, 6], &[5, 6, 7]] {
+        let con = |ultimo: u8| camino(&[prefijo, &[ultimo]].concat());
+        let b = BTreeMap::from([(con(1), alloc_vec(40)), (con(2), alloc_vec(41))]);
+        let raiz = root_completo(&b);
+        let completo = witness(&b, &[con(1), con(2)]);
+        let solo_la_raiz: BTreeMap<B256, Bytes> = completo
+            .iter()
+            .filter(|(hash, _)| **hash == raiz)
+            .map(|(hash, node)| (*hash, node.clone()))
+            .collect();
+        assert_eq!(solo_la_raiz.len(), 1);
+
+        let ausentes = [
+            camino(&[4]),
+            camino(&[5, 9]),
+            camino(&[5, 6, 9]),
+            camino(&[6]),
+        ];
+        let ausentes: Vec<_> = ausentes
+            .into_iter()
+            .filter(|p| !p.starts_with(&Nibbles::from_nibbles(prefijo)))
+            .map(|p| (p, None))
+            .collect();
+        assert_eq!(root_disperso(&solo_la_raiz, raiz, &ausentes), raiz);
+
+        // Insertar ahí sí parte la extensión, y tampoco pide lo de abajo.
+        let nueva = vec![(camino(&[4]), Some(vec![0x83, 1, 2, 3]))];
+        let (_, _, esperado) = escenario(&b, &nueva);
+        assert_eq!(root_disperso(&solo_la_raiz, raiz, &nueva), esperado);
+
+        let mut mezcla = ausentes.clone();
+        mezcla.push((con(1), Some(vec![0x82, 7, 7])));
+        let (_, _, esperado) = escenario(&b, &mezcla);
+        assert_eq!(root_disperso(&completo, raiz, &mezcla), esperado);
+        assert!(update_root(&solo_la_raiz, raiz, &mezcla).is_err());
+    }
+}
+
+/// Un camino que no mide una clave, o dos veces el mismo: no hay un root que decir.
+#[test]
+fn updates_that_have_no_place_are_an_error() {
+    let b = base(8);
+    let (viejo, nodos, _) = escenario(&b, &[(clave(1), None)]);
+    let valor = Some(vec![0x83, 1, 2, 3]);
+    let corta = (clave(1).slice(..63), valor.clone());
+    assert!(update_root(&nodos, viejo, &[corta]).is_err());
+    let doble = [(clave(1), valor), (clave(1), None)];
+    assert!(update_root(&nodos, viejo, &doble).is_err());
+}

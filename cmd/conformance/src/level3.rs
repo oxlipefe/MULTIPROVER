@@ -359,7 +359,11 @@ pub fn imprimir_corte(corte: &Corte) {
 ///
 /// Y a **1 524 224 B** con el input v2 (el bloque validado contra su padre), el
 /// journal v2 de 171 B y los forks hasta BPO2, compilado en una caja x86_64 nativa.
-pub const ELF_CON_PATCH_BYTES: u64 = 1_524_224;
+///
+/// Y a **1 699 816 B** con Amsterdam en el guest, compilado en una caja arm64 que
+/// emula la imagen x86_64 del compilador. La caja no mueve el binario: medido con
+/// Pico, cuyas fuentes anteriores dan ahí, al byte, el ELF que dio una x86_64.
+pub const ELF_CON_PATCH_BYTES: u64 = 1_699_816;
 
 /// El `sha256` del ELF **con** el patch, el que el nivel 3 tiene que correr.
 ///
@@ -369,33 +373,33 @@ pub const ELF_CON_PATCH_BYTES: u64 = 1_524_224;
 /// patch o el runtime del backend, y solo con el valor medido del ELF que
 /// compiló el backend (`zkvm compile --backend sp1`).
 pub const ELF_CON_PATCH_SHA256: &str =
-    "946b1d8e5db242c6d2be3742ae3624b632077aa989b554898dcfc2e5ed576f12";
+    "1928d89961205ea0935c554a6bdbb0a9bd055167832cb1ac9bb76fe62581d72c";
 
 /// El tamaño y el `sha256` del ELF de OpenVM que corre el nivel 3. El guest de
 /// OpenVM no parchea ningún crate: corre la criptografía de referencia, así que
 /// lo que su nivel 3 contesta no es "el camino acelerado calcula lo mismo" sino
 /// "este zkVM ejecuta el mismo programa que la corrida nativa" —la pregunta que
 /// caza una miscompilación del backend—.
-pub const ELF_OPENVM_BYTES: u64 = 8_320_016;
+pub const ELF_OPENVM_BYTES: u64 = 9_226_760;
 /// Ver [`ELF_OPENVM_BYTES`].
 pub const ELF_OPENVM_SHA256: &str =
-    "eb1f9641d314a9bacdde0e2dff4650898bcd6be89162e1e0c390c7ff363a168e";
+    "b4b0270ca53ba03a4a06fb25d38801c8b61a64601a153e33ba8c83426affd542";
 
 /// El tamaño y el `sha256` del ELF de ZisK que corre el nivel 3. Como el de
 /// OpenVM, sin patch: ver [`ELF_OPENVM_BYTES`].
-pub const ELF_ZISK_BYTES: u64 = 1_417_408;
+pub const ELF_ZISK_BYTES: u64 = 1_579_032;
 /// Ver [`ELF_ZISK_BYTES`].
 pub const ELF_ZISK_SHA256: &str =
-    "9c3aff6cc38b5d5687428d2877c49281c6348ddecc628a5012e720f12fa8810b";
+    "6f75a2d708ee61a90cf4a43f1fcffd8b3488892aa315e4618ba8748c7ddb237e";
 
 /// El tamaño y el `sha256` del ELF de Pico que corre el nivel 3. Como el de
 /// OpenVM, sin patch: ver [`ELF_OPENVM_BYTES`]. Sale del compilador Docker de
 /// `ere`, que monta el árbol en una ruta fija: compilado desde otra ruta el
 /// binario cambia (las dependencias por ruta entran en `-C metadata`).
-pub const ELF_PICO_BYTES: u64 = 1_444_848;
+pub const ELF_PICO_BYTES: u64 = 1_610_696;
 /// Ver [`ELF_PICO_BYTES`].
 pub const ELF_PICO_SHA256: &str =
-    "134129922ff0e743b6e5c5b4b463c900aa65a55aa12f18fb59b2f0a6275db61c";
+    "06c8037f8e25d2ff47e9d925b6ac12d8d6f68ee890d4150ef1014124fdf45e16";
 
 /// El backend que corre el corte. **Fail-closed**: un nombre desconocido no
 /// cae en el default.

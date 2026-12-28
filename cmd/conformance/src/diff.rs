@@ -32,8 +32,8 @@ use revm::{Context, ExecuteEvm, MainBuilder, MainContext};
 
 use crate::fixture::{FixtureAccount, PostCase, StateTest, parse_file, spec_for_fork};
 use crate::oracle::{
-    LogRecord, PostState, Status, Summary, VERDICT_OURS_INTERNAL, VERDICT_TX_VALIDITY, compare,
-    normalize,
+    LogRecord, PostState, Status, Summary, VERDICT_ORACLE_INTERNAL, VERDICT_OURS_INTERNAL,
+    VERDICT_TX_VALIDITY, compare, normalize,
 };
 use crate::runner::{MemoryState, apply_updates};
 use crate::trace_diff::first_divergence;
@@ -91,6 +91,15 @@ enum EngineFailure {
     Internal(String),
 }
 
+impl std::fmt::Display for EngineFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Rejected(e) => write!(f, "tx rechazada: {e}"),
+            Self::Internal(e) => write!(f, "error interno: {e}"),
+        }
+    }
+}
+
 /// El caso, sin disco y sin ruido. Todo lo que hace falta para un generador:
 /// `StateTest`/`PostCase` se construyen en memoria (sus campos son `pub`).
 pub fn run_case(test: &StateTest, case: &PostCase) -> CaseOutcome {
@@ -108,7 +117,10 @@ pub fn run_case(test: &StateTest, case: &PostCase) -> CaseOutcome {
 /// Inline adentro de `run_case`, la rama que importa —un error interno nunca
 /// es acuerdo— solo se podría probar con un caso que la reprodujera, y un
 /// motor correcto no produce ninguno.
-fn verdict(ours: Result<Summary, EngineFailure>, oracle: Result<Summary, String>) -> CaseOutcome {
+fn verdict(
+    ours: Result<Summary, EngineFailure>,
+    oracle: Result<Summary, EngineFailure>,
+) -> CaseOutcome {
     match (ours, oracle) {
         (Ok(ours), Ok(oracle)) => {
             let differences = compare(&ours, &oracle);
@@ -118,23 +130,36 @@ fn verdict(ours: Result<Summary, EngineFailure>, oracle: Result<Summary, String>
                 CaseOutcome::Diverged { differences }
             }
         }
-        // Un error interno NUNCA es acuerdo, aunque revm también falle: es un
-        // bug del motor, no un veredicto sobre la tx.
-        (Err(EngineFailure::Internal(e)), _) => CaseOutcome::Diverged {
-            differences: vec![format!("{VERDICT_OURS_INTERNAL}: {e}")],
-        },
+        // Un error interno NUNCA es acuerdo, lo dé quien lo dé y haga lo que haga
+        // el otro: el motor que falló no juzgó la tx. Con los dos rotos se
+        // reportan los dos.
+        (ours @ Err(EngineFailure::Internal(_)), oracle)
+        | (ours, oracle @ Err(EngineFailure::Internal(_))) => {
+            let internal = |prefix: &str, side: Result<Summary, EngineFailure>| match side {
+                Err(EngineFailure::Internal(e)) => Some(format!("{prefix}: {e}")),
+                _ => None,
+            };
+            CaseOutcome::Diverged {
+                differences: internal(VERDICT_OURS_INTERNAL, ours)
+                    .into_iter()
+                    .chain(internal(VERDICT_ORACLE_INTERNAL, oracle))
+                    .collect(),
+            }
+        }
         // **Los dos rechazan la tx ⇒ acuerdo.** No es una excusa: es el
         // veredicto correcto, y sin él toda tx inválida sería un falso
         // positivo — a escala de fuzzing, la forma más rápida de ahogar la
         // señal. La RAZÓN del rechazo no se compara, y eso es
         // un punto ciego declarado en `oracle::ORACLE_BLIND_SPOTS`.
-        (Err(EngineFailure::Rejected(ours)), Err(_)) => CaseOutcome::BothRejectedTx { ours },
+        (Err(EngineFailure::Rejected(ours)), Err(EngineFailure::Rejected(_))) => {
+            CaseOutcome::BothRejectedTx { ours }
+        }
         (Err(EngineFailure::Rejected(ours)), Ok(_)) => CaseOutcome::Diverged {
             differences: vec![format!(
                 "{VERDICT_TX_VALIDITY}: nuestro la RECHAZA ({ours}) y revm la ejecuta"
             )],
         },
-        (Ok(_), Err(oracle)) => CaseOutcome::Diverged {
+        (Ok(_), Err(EngineFailure::Rejected(oracle))) => CaseOutcome::Diverged {
             differences: vec![format!(
                 "{VERDICT_TX_VALIDITY}: nuestro la ejecuta y revm la RECHAZA ({oracle})"
             )],
@@ -479,12 +504,6 @@ fn revm_tx(tx: &Transaction, env: &BlockEnv) -> Result<TxEnv, String> {
     })
 }
 
-fn revm_summary(test: &StateTest, case: &PostCase, spec: Spec) -> Result<Summary, String> {
-    revm_execution(test, case, spec).map_err(|e| match e {
-        EngineFailure::Rejected(e) | EngineFailure::Internal(e) => e,
-    })
-}
-
 /// Un error de revm: solo `Transaction` es un veredicto sobre la tx. Header, base
 /// de datos y precompile fatal dicen que revm no pudo juzgarla.
 fn revm_failure<DbError: std::fmt::Debug>(error: &EVMError<DbError>) -> EngineFailure {
@@ -498,8 +517,7 @@ fn revm_failure<DbError: std::fmt::Debug>(error: &EVMError<DbError>) -> EngineFa
     }
 }
 
-/// La ejecución de revm, separando el rechazo de la tx de un fallo.
-fn revm_execution(test: &StateTest, case: &PostCase, spec: Spec) -> Result<Summary, EngineFailure> {
+fn revm_summary(test: &StateTest, case: &PostCase, spec: Spec) -> Result<Summary, EngineFailure> {
     let tx = test
         .transaction_for(case)
         .map_err(EngineFailure::Internal)?;
@@ -771,9 +789,9 @@ mod tests {
         post.fork = "Amsterdam".into();
         for summary in [
             revm_summary(&test, &post, Spec::Amsterdam),
-            ours_summary(&test, &post, Spec::Amsterdam).map_err(|e| format!("{e:?}")),
+            ours_summary(&test, &post, Spec::Amsterdam),
         ] {
-            assert_eq!(summary.map(|s| s.gas_used), Ok(204_600));
+            assert_eq!(summary.map(|s| s.gas_used).ok(), Some(204_600));
         }
     }
 
@@ -871,7 +889,7 @@ mod tests {
         // 3. Error INTERNO nuestro + fallo de revm: divergencia, no acuerdo.
         match verdict(
             Err(EngineFailure::Internal("bug del motor".to_owned())),
-            Err("revm tambien".to_owned()),
+            Err(EngineFailure::Rejected("nonce".to_owned())),
         ) {
             CaseOutcome::Diverged { differences } => assert!(
                 differences.iter().any(|d| d.contains("error interno")),
@@ -885,7 +903,7 @@ mod tests {
         assert_eq!(
             verdict(
                 Err(EngineFailure::Rejected("nonce".to_owned())),
-                Err("nonce".to_owned())
+                Err(EngineFailure::Rejected("nonce".to_owned()))
             ),
             CaseOutcome::BothRejectedTx {
                 ours: "nonce".to_owned()
@@ -897,7 +915,10 @@ mod tests {
                 Err(EngineFailure::Rejected("nonce".to_owned())),
                 Ok(empty_summary()),
             ),
-            verdict(Ok(empty_summary()), Err("nonce".to_owned())),
+            verdict(
+                Ok(empty_summary()),
+                Err(EngineFailure::Rejected("nonce".to_owned())),
+            ),
         ] {
             match outcome {
                 CaseOutcome::Diverged { differences } => assert!(
@@ -907,6 +928,29 @@ mod tests {
                 other => panic!("un rechazo unilateral pasó como acuerdo: {other:?}"),
             }
         }
+    }
+
+    /// **Un error interno de revm no es un rechazo.** Contra una tx que nosotros
+    /// rechazamos daba acuerdo sin que revm la hubiera juzgado; contra una que
+    /// ejecutamos se reportaba como diferencia de validez, que es otra cosa.
+    #[test]
+    fn an_internal_error_of_the_oracle_is_never_agreement() {
+        let internal = |text: &str| Err(EngineFailure::Internal(text.to_owned()));
+        let rejected = || Err(EngineFailure::Rejected("nonce".to_owned()));
+        let only_oracle = CaseOutcome::Diverged {
+            differences: vec![format!("{VERDICT_ORACLE_INTERNAL}: db")],
+        };
+        assert_eq!(verdict(rejected(), internal("db")), only_oracle);
+        assert_eq!(verdict(Ok(empty_summary()), internal("db")), only_oracle);
+        assert_eq!(
+            verdict(internal("motor"), internal("db")),
+            CaseOutcome::Diverged {
+                differences: vec![
+                    format!("{VERDICT_OURS_INTERNAL}: motor"),
+                    format!("{VERDICT_ORACLE_INTERNAL}: db"),
+                ],
+            }
+        );
     }
 
     /// Un `PUSH` truncado de EIP-7702 en el pre-state hacía **paniquear** el

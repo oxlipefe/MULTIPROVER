@@ -19,7 +19,7 @@ use repo_b_common::transaction::{Transaction, TxType};
 use repo_b_evm::types::Spec;
 use serde_json::{Map, Value, json};
 
-use super::{EngineFailure, revm_execution, summarize, tx_signature};
+use super::{EngineFailure, revm_summary, summarize, tx_signature};
 use crate::fixture::{FixtureAccount, PostCase, StateTest, parse_file, spec_for_fork};
 use crate::fuzz::regression::{
     HISTORICAL_DIFF_SETS, NON_ENGINE_DIFF_SETS, diff_root, directed_root,
@@ -127,7 +127,7 @@ fn engine_line(
         value["stateRoot"] = json!(root);
         value
     });
-    let revm = revm_execution(&test, &post, spec).map(|summary| summary_json(&summary));
+    let revm = revm_summary(&test, &post, spec).map(|summary| summary_json(&summary));
     Ok(json!({
         "set": set,
         "id": id,

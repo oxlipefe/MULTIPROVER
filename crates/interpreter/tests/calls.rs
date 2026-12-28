@@ -854,6 +854,7 @@ fn a_retained_input_never_sees_what_the_caller_writes_later() {
 /// la mire: el que sigue escribiría debajo de quien la está leyendo.
 #[test]
 fn lent_memory_is_not_handed_over_while_someone_reads_it() {
+    let mut reserved = Vec::new();
     for retained in [true, false] {
         let mut host = host_with_live_target();
         let (interpreter, inputs) = run_until_call(
@@ -863,6 +864,7 @@ fn lent_memory_is_not_handed_over_while_someone_reads_it() {
         let held = retained.then(|| inputs.input.clone());
         drop(inputs);
         let buffers = interpreter.into_buffers();
+        reserved.push(buffers.reserved_bytes());
         // MSTORE(0, ~0) sobre lo que haya vuelto.
         let code = [0x5F, 0x19, 0x5F, 0x52, 0x00];
         let mut next = Interpreter::with_buffers(
@@ -878,4 +880,9 @@ fn lent_memory_is_not_handed_over_while_someone_reads_it() {
             assert_eq!(held.as_ref(), [0x11; 32]);
         }
     }
+    // Retenida, sus 64 bytes no vuelven; suelta, sí.
+    let [Some(while_held), Some(released)] = [reserved.first(), reserved.last()] else {
+        panic!("dos corridas");
+    };
+    assert!(released - while_held >= 64);
 }

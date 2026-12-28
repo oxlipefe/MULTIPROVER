@@ -2030,9 +2030,16 @@ mod tests {
             .with_code(RECEIVER, Bytes::from(caller))
             .with_code(CALLEE, Bytes::copy_from_slice(&jump));
         let analyses = |vm: &OwnVm| vm.block.as_ref().map(|b| b.scratch.code.analyses);
+        // Dos niveles de profundidad en todo el bloque: dos juegos de buffers.
+        let buffers = |vm: &OwnVm| {
+            let block = vm.block.as_ref()?;
+            Some((block.scratch.buffers.misses, block.scratch.buffers.len()))
+        };
 
         let mut vm = OwnVm::new();
         assert!(vm.begin_block(&env(), &state).is_ok());
+        assert!(vm.system_call_in_block(CALLEE, Bytes::new()).is_ok());
+        assert_eq!(buffers(&vm), Some((1, 1)));
         for nonce in 0..3 {
             let tx = Transaction {
                 nonce,
@@ -2041,9 +2048,11 @@ mod tests {
             let outcome = must_execute(vm.transact_in_block(&tx, SENDER));
             assert!(outcome.result.is_success());
             assert_eq!(analyses(&vm), Some(2));
+            assert_eq!(buffers(&vm), Some((2, 2)));
             // Nonce ya usado: el bloque la rechaza.
             assert!(vm.transact_in_block(&tx, SENDER).is_err());
             assert_eq!(analyses(&vm), Some(2));
+            assert_eq!(buffers(&vm), Some((2, 2)));
         }
     }
 }

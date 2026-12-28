@@ -43,12 +43,13 @@
 //!    `repo_b_block::system_calls`, la misma que corre el harness. Las de
 //!    cierre (7002 y 7251) sí son *checked*: un predeploy sin código o una
 //!    llamada que no termina en éxito invalidan el bloque.
-//! 3. **No dice qué revisión de Amsterdam probó.** El fork todavía no tiene fecha:
-//!    una prueba con `fork = Amsterdam` vale para la especificación de
+//! 3. **No dice qué revisión de Amsterdam probó.** Una prueba con
+//!    `fork = Amsterdam` vale para la especificación de
 //!    `repo_b_common::spec::AMSTERDAM_REVISION`, y no para lo que mainnet active si
 //!    cambia antes. El journal lleva el fork y no la revisión; la fija el binario
-//!    del guest. La política de mainnet no acepta un journal de Amsterdam mientras
-//!    el fork no esté en su calendario.
+//!    del guest. La política de mainnet acepta un journal de Amsterdam desde el
+//!    timestamp de activación y no mira la revisión: si la definición cambia antes
+//!    del fork, una prueba de este binario deja de valer y hay que reemplazarlo.
 //! 4. **`Mode::StateTest` no prueba un bloque.** Corre transacciones sueltas y
 //!    publica un journal —también con `fork = Amsterdam`— con su
 //!    `post_state_root`, pero con `block_hash` y `parent_hash` en cero: afirma el

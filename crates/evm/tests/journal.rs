@@ -9,8 +9,10 @@ mod support;
 use repo_b_common::access_list::{AccessList, AccessListItem};
 use repo_b_common::primitives::{Address, B256, Bytes, KECCAK256_EMPTY, U256};
 use repo_b_common::receipt::Log;
+use repo_b_evm::error::StateError;
 use repo_b_evm::journal::Journal;
-use repo_b_evm::types::Spec;
+use repo_b_evm::state::State;
+use repo_b_evm::types::{AccountInfo, CodeMetadata, Spec};
 use repo_b_interpreter::host::Host;
 
 use support::{COINBASE, CONTRACT, MemState, SENDER, env};
@@ -514,14 +516,17 @@ fn code_to_execute_resolves_exactly_one_hop() {
 
     // EXTERNAL → HOP: se ejecuta el designator de HOP, tal cual.
     assert_eq!(
-        journal.code_to_execute(EXTERNAL),
+        *journal.code_to_execute(EXTERNAL).bytes(),
         repo_b_common::authorization::delegation_designator(CONTRACT)
     );
     // HOP → CONTRACT: un hop desde HOP sí llega al código real.
-    assert_eq!(journal.code_to_execute(hop), Bytes::from(vec![0x60, 0x01]));
+    assert_eq!(
+        *journal.code_to_execute(hop).bytes(),
+        Bytes::from(vec![0x60, 0x01])
+    );
     // Sin delegación, el código propio.
     assert_eq!(
-        journal.code_to_execute(CONTRACT),
+        *journal.code_to_execute(CONTRACT).bytes(),
         Bytes::from(vec![0x60, 0x01])
     );
 }
@@ -710,4 +715,183 @@ fn state_changes_refuses_while_a_read_error_is_pending() {
         journal.state_changes().is_ok(),
         "drenado el error, el diff vuelve a ser responsabilidad del caller"
     );
+}
+
+// ------------------------------------------- de quién son los destinos de salto
+
+/// STOP JUMPDEST: en `pc = 1` se puede saltar.
+const JUMPDEST_AT_1: [u8; 2] = [0x00, 0x5B];
+/// PUSH1 0x5B: el mismo byte en `pc = 1`, pero es un inmediato.
+const DATA_AT_1: [u8; 2] = [0x60, 0x5B];
+
+/// Un frame de creación revertido se lleva su código **y** sus destinos: si la
+/// misma dirección recibe después otro código, salta con los del nuevo.
+#[test]
+fn a_reverted_creation_takes_its_jumpdests_with_it() {
+    let state = MemState::new();
+    let mut journal = Journal::new(&state, Spec::Osaka);
+    let checkpoint = journal.checkpoint();
+    journal.set_code(CONTRACT, Bytes::copy_from_slice(&JUMPDEST_AT_1));
+    assert!(journal.code_to_execute(CONTRACT).is_valid_jumpdest(1));
+
+    journal.revert_to(checkpoint);
+    assert!(journal.code_to_execute(CONTRACT).is_empty());
+    assert!(!journal.code_to_execute(CONTRACT).is_valid_jumpdest(1));
+
+    journal.set_code(CONTRACT, Bytes::copy_from_slice(&DATA_AT_1));
+    let recreated = journal.code_to_execute(CONTRACT);
+    assert_eq!(recreated.code(), DATA_AT_1);
+    assert!(!recreated.is_valid_jumpdest(1));
+}
+
+/// EIP-7702: los destinos son los del código delegado, y cambiar la delegación
+/// en la misma tx los cambia.
+#[test]
+fn a_new_delegation_brings_the_jumpdests_of_its_target() {
+    let first = Address::new([0xF1; 20]);
+    let second = Address::new([0xF2; 20]);
+    let state = MemState::new()
+        .with_contract(first, &JUMPDEST_AT_1, 0)
+        .with_contract(second, &DATA_AT_1, 0);
+    let mut journal = Journal::new(&state, Spec::Osaka);
+    for (target, can_jump) in [(first, true), (second, false), (first, true)] {
+        journal
+            .set_delegation(EXTERNAL, target)
+            .unwrap_or_else(|e| panic!("delegar falló: {e:?}"));
+        assert_eq!(
+            journal.code_to_execute(EXTERNAL).is_valid_jumpdest(1),
+            can_jump
+        );
+    }
+}
+
+/// El código creado en la tx tapa al del `State` en esa dirección, aunque el del
+/// `State` ya se haya ejecutado; deshacer la creación lo destapa.
+#[test]
+fn the_code_written_in_the_tx_shadows_the_analyzed_one() {
+    let state = MemState::new().with_contract(CONTRACT, &JUMPDEST_AT_1, 0);
+    let mut journal = Journal::new(&state, Spec::Osaka);
+    assert!(journal.code_to_execute(CONTRACT).is_valid_jumpdest(1));
+    let checkpoint = journal.checkpoint();
+    journal.set_code(CONTRACT, Bytes::copy_from_slice(&DATA_AT_1));
+    assert!(!journal.code_to_execute(CONTRACT).is_valid_jumpdest(1));
+    journal.revert_to(checkpoint);
+    assert!(journal.code_to_execute(CONTRACT).is_valid_jumpdest(1));
+}
+
+// ------------------------------------------------- cuántas veces se lee el estado
+
+/// `State` que cuenta las lecturas de cuenta y falla las primeras `failures`.
+#[derive(Debug, Clone)]
+struct CountingState {
+    inner: MemState,
+    reads: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    failures: usize,
+}
+
+impl CountingState {
+    fn new(inner: MemState, failures: usize) -> Self {
+        Self {
+            inner,
+            reads: std::sync::Arc::default(),
+            failures,
+        }
+    }
+
+    fn reads(&self) -> usize {
+        self.reads.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+impl State for CountingState {
+    fn account(&self, addr: Address) -> Result<Option<AccountInfo>, StateError> {
+        let previous = self
+            .reads
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if previous < self.failures {
+            return Err(StateError::Database("cuenta indisponible (test)".into()));
+        }
+        self.inner.account(addr)
+    }
+    fn storage(&self, addr: Address, key: U256) -> Result<U256, StateError> {
+        self.inner.storage(addr, key)
+    }
+    fn storage_root(&self, addr: Address) -> Result<B256, StateError> {
+        self.inner.storage_root(addr)
+    }
+    fn code(&self, code_hash: B256) -> Result<Bytes, StateError> {
+        self.inner.code(code_hash)
+    }
+    fn code_metadata(&self, code_hash: B256) -> Result<CodeMetadata, StateError> {
+        self.inner.code_metadata(code_hash)
+    }
+    fn block_hash(&self, number: u64) -> Result<B256, StateError> {
+        self.inner.block_hash(number)
+    }
+}
+
+/// Lo que hace una llamada a una dirección caliente, repetido: una lectura por
+/// cuenta, exista o no. Contra un witness cada una recorre el trie.
+#[test]
+fn a_tx_reads_each_account_once() {
+    let absent = Address::new([0xF9; 20]);
+    let state = CountingState::new(
+        MemState::new().with_contract(CONTRACT, &JUMPDEST_AT_1, 7),
+        0,
+    );
+    let mut journal = Journal::new(&state, Spec::Amsterdam);
+    for _ in 0..10 {
+        for addr in [CONTRACT, absent] {
+            journal.load_account(addr);
+            journal.load_delegated_account(addr);
+            journal.code_to_execute(addr);
+            journal.authorization_refunds(addr);
+        }
+    }
+    assert_eq!(state.reads(), 2);
+    // El diff compara contra las mismas lecturas.
+    assert!(matches!(journal.state_changes(), Ok(changes) if changes.is_empty()));
+    assert_eq!(state.reads(), 2);
+    assert_eq!(
+        journal.load_account(CONTRACT).data.balance,
+        U256::from(7u64)
+    );
+    assert!(journal.load_account(absent).data.is_empty);
+}
+
+/// Una lectura fallida no se recuerda como "la cuenta no existe".
+#[test]
+fn a_failed_account_read_is_not_remembered() {
+    let state = CountingState::new(
+        MemState::new().with_contract(CONTRACT, &JUMPDEST_AT_1, 0),
+        1,
+    );
+    let mut journal = Journal::new(&state, Spec::Osaka);
+    assert!(journal.code_of(CONTRACT).is_empty());
+    assert!(journal.take_error().is_some());
+    assert_eq!(journal.code_of(CONTRACT).as_ref(), JUMPDEST_AT_1);
+    assert!(journal.take_error().is_none());
+}
+
+/// Lo recordado es la lectura del `State`, nunca lo que la tx escribió encima.
+#[test]
+fn remembered_accounts_do_not_hide_what_the_tx_wrote() {
+    let state = MemState::new().with_eoa(EXTERNAL, 10, 3);
+    let mut journal = Journal::new(&state, Spec::Osaka);
+    journal.load_account(EXTERNAL);
+    let checkpoint = journal.checkpoint();
+    assert!(journal.credit(EXTERNAL, U256::from(5u64)).is_ok());
+    assert!(journal.bump_nonce(EXTERNAL).is_ok());
+    assert_eq!(
+        journal.load_account(EXTERNAL).data.balance,
+        U256::from(15u64)
+    );
+    let changes = journal
+        .state_changes()
+        .unwrap_or_else(|e| panic!("diff: {e:?}"));
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].balance, Some(U256::from(15u64)));
+    assert_eq!(changes[0].nonce, Some(4));
+    journal.revert_to(checkpoint);
+    assert!(matches!(journal.state_changes(), Ok(changes) if changes.is_empty()));
 }

@@ -27,6 +27,7 @@ use repo_b_interpreter::schedule::initcode_size_limit;
 
 use crate::access_recorder::AccessRecorder;
 use crate::block::BlockState;
+use crate::code_cache::CodeCache;
 use crate::error::{ConsensusError, InternalError, VmError};
 use crate::execution;
 use crate::result::{ExecutionOutcome, ExecutionResult, StateChanges};
@@ -98,6 +99,8 @@ struct BlockContext {
     cumulative_gas_used: u64,
     /// EIP-7928. `None` antes de Amsterdam: no hay lista que armar.
     recorder: Option<AccessRecorder>,
+    /// Los códigos que ya analizaron las txs y system calls anteriores.
+    code_cache: CodeCache,
 }
 
 impl BlockContext {
@@ -189,6 +192,7 @@ impl OwnVm {
                 .spec
                 .is_enabled(Spec::Amsterdam)
                 .then(AccessRecorder::default),
+            code_cache: CodeCache::default(),
         });
         Ok(())
     }
@@ -698,6 +702,7 @@ fn validate_and_execute(
     tx: &Transaction,
     env: &BlockEnv,
     state: &dyn State,
+    code_cache: &mut CodeCache,
 ) -> Result<execution::TxOutcome, VmError> {
     let sender = tx.sender;
     let is_create = tx.to.is_none();
@@ -829,7 +834,7 @@ fn validate_and_execute(
     // EEST, era el cluster `execute_error/internal error` de **907 casos**.
     // `execution::prepare` ya resuelve este camino sin ayuda:
     // `code_to_execute(to)` devuelve `Bytes::new()`.
-    execution::execute_tx(&execution::TxRequest {
+    let request = execution::TxRequest {
         tx,
         env,
         state,
@@ -838,7 +843,8 @@ fn validate_and_execute(
         effective_price,
         floor_gas: intrinsic.floor,
         blob_gas_used: blob.as_ref().map_or(0, |charge| charge.gas_used),
-    })
+    };
+    execution::execute_tx(&request, code_cache)
 }
 
 /// Lo que el seam `Vm` expone de una tx ejecutada.
@@ -857,7 +863,7 @@ impl Vm for OwnVm {
         env: &BlockEnv,
         state: &dyn State,
     ) -> Result<ExecutionOutcome, VmError> {
-        validate_and_execute(tx, env, state).map(into_outcome)
+        validate_and_execute(tx, env, state, &mut CodeCache::default()).map(into_outcome)
     }
 
     /// System call SUELTA (sin bloque abierto). Mismo camino que la variante
@@ -869,7 +875,13 @@ impl Vm for OwnVm {
         env: &BlockEnv,
         state: &dyn State,
     ) -> Result<ExecutionOutcome, VmError> {
-        let outcome = crate::system_call::execute_system_call(env, state, to, data)?;
+        let outcome = crate::system_call::execute_system_call(
+            env,
+            state,
+            to,
+            data,
+            &mut CodeCache::default(),
+        )?;
         Ok(ExecutionOutcome {
             result: outcome.result,
             state_changes: outcome.state_changes,
@@ -915,7 +927,8 @@ impl Vm for OwnVm {
             self.block = Some(block);
             return Err(err);
         }
-        let executed = validate_and_execute(tx, &block.env, &block.state);
+        let executed = validate_and_execute(tx, &block.env, &block.state, &mut block.code_cache);
+        block.code_cache.trim();
         let outcome = match executed {
             Ok(outcome) => outcome,
             Err(err) => {
@@ -977,7 +990,14 @@ impl Vm for OwnVm {
                 "una system call de cierre antes de acreditar las withdrawals",
             ));
         }
-        let executed = crate::system_call::execute_system_call(&block.env, &block.state, to, data);
+        let executed = crate::system_call::execute_system_call(
+            &block.env,
+            &block.state,
+            to,
+            data,
+            &mut block.code_cache,
+        );
+        block.code_cache.trim();
         let outcome = match executed {
             Ok(outcome) => outcome,
             Err(err) => {
@@ -1995,5 +2015,40 @@ mod tests {
     fn blob_gas_used_is_zero_for_a_non_blob_tx() {
         let tx = legacy_transfer(0, u128::from(BASE_FEE));
         assert_eq!(total_blob_gas(&tx).map_err(|e| e.to_string()), Ok(0));
+    }
+
+    /// Un bloque recorre cada código una vez, sin importar cuántos frames lo
+    /// corran ni en cuántas txs. Una tx rechazada en el medio no tira lo hecho.
+    #[test]
+    fn a_block_analyzes_each_code_once() {
+        const CALLEE: Address = Address::new([0xDD; 20]);
+        const CALLS: usize = 5;
+        // Un salto en cada contrato: con destinos ajenos, los dos haltean.
+        let jump = [0x60, 0x03, 0x56, 0x5B]; // PUSH1 3 JUMP JUMPDEST
+        let mut caller = jump.to_vec();
+        for _ in 0..CALLS {
+            caller.extend([0x5F, 0x5F, 0x5F, 0x5F, 0x73]);
+            caller.extend(CALLEE.as_slice());
+            caller.extend([0x5A, 0xFA, 0x50]); // GAS STATICCALL POP
+        }
+        let state = state_with_sender(u64::MAX)
+            .with_code(RECEIVER, Bytes::from(caller))
+            .with_code(CALLEE, Bytes::copy_from_slice(&jump));
+        let analyses = |vm: &OwnVm| vm.block.as_ref().map(|b| b.code_cache.analyses);
+
+        let mut vm = OwnVm::new();
+        assert!(vm.begin_block(&env(), &state).is_ok());
+        for nonce in 0..3 {
+            let tx = Transaction {
+                nonce,
+                ..legacy_transfer(0, u128::from(BASE_FEE))
+            };
+            let outcome = must_execute(vm.transact_in_block(&tx, SENDER));
+            assert!(outcome.result.is_success());
+            assert_eq!(analyses(&vm), Some(2));
+            // Nonce ya usado: el bloque la rechaza.
+            assert!(vm.transact_in_block(&tx, SENDER).is_err());
+            assert_eq!(analyses(&vm), Some(2));
+        }
     }
 }

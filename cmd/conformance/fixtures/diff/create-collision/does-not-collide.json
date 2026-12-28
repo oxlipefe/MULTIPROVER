@@ -1,6 +1,6 @@
 {
   "a_second_create2_with_another_salt_is_virgin_even_after_the_first_wrote_storage": {
-    "_comment": "EL CASO CENTRAL DEL SET. Dos CREATE2 con salts distintos: el primero despliega un contrato que SSTOREA su slot 1, el segundo cae en una direccion VIRGEN y tiene que crear igual. Es el borde exacto de la tercera condicion (EIP-7610): el storage escrito en esta tx pertenece a OTRA direccion, y consultarlo sin acotar por cuenta haria colisionar al segundo. Un motor con ese bug pone 1 en el slot 1 en vez de direccion+1, y revm -- que no implementa 7610 -- lo delata. Corre en los CUATRO forks en scope porque la regla no tiene gating por fork.",
+    "_comment": "Dos CREATE2 con salts distintos: el primero despliega un contrato que SSTOREA su slot 1, el segundo cae en una direccion VIRGEN y tiene que crear igual. El storage escrito en esta tx pertenece a OTRA direccion y no puede cambiar el veredicto de la segunda creacion: un motor que las confunda pone 1 en el slot 1 en vez de direccion+1.",
     "env": {
       "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
       "currentNumber": "0x01",
@@ -149,7 +149,7 @@
     }
   },
   "a_creation_tx_onto_a_virgin_address_succeeds": {
-    "_comment": "El happy path por el frame RAIZ (`execution.rs`), que es el otro camino que entra al chokepoint. La direccion derivada de (sender, nonce 0) no existe: el seam contesta EMPTY_ROOT_HASH para una cuenta inexistente, no un error, y el contrato se despliega con su slot 1 = 0x2a.",
+    "_comment": "El happy path por el frame RAIZ (`execution.rs`), que es el otro camino que entra al chokepoint. La direccion derivada de (sender, nonce 0) no existe, y el contrato se despliega con su slot 1 = 0x2a.",
     "env": {
       "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
       "currentNumber": "0x01",

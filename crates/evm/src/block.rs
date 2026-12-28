@@ -21,9 +21,7 @@ use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
 use repo_b_common::account::AccountUpdate;
-use repo_b_common::primitives::{
-    Address, B256, Bytes, EMPTY_ROOT_HASH, KECCAK256_EMPTY, U256, keccak256,
-};
+use repo_b_common::primitives::{Address, B256, Bytes, KECCAK256_EMPTY, U256, keccak256};
 
 use crate::error::StateError;
 use crate::result::StateChanges;
@@ -34,10 +32,11 @@ use crate::types::{AccountInfo, CodeMetadata};
 /// del `State` de arranque.
 #[derive(Debug, Clone, Default)]
 struct BlockAccount {
-    /// La cuenta fue BORRADA dentro del bloque (SELFDESTRUCT, drain de
-    /// EIP-161). A partir de acá el `State` de arranque ya no dice nada de
-    /// ella: ni balance, ni nonce, ni código, ni storage. Lo que venga después
-    /// (una transferencia, una re-creación) se apila sobre la cuenta vacía.
+    /// La cuenta fue BORRADA dentro del bloque (SELFDESTRUCT, drain de EIP-161,
+    /// creación sobre una dirección que ya existía). A partir de acá el `State` de
+    /// arranque ya no dice nada de ella: ni balance, ni nonce, ni código, ni
+    /// storage. Lo que venga después (una transferencia, una re-creación) se apila
+    /// sobre la cuenta vacía.
     wiped: bool,
     balance: Option<U256>,
     nonce: Option<u64>,
@@ -226,37 +225,6 @@ impl State for BlockState {
         self.base.storage(addr, key)
     }
 
-    /// **Precisión de PREDICADO, no de root.**
-    ///
-    /// El único consumidor de `storage_root` es la tercera condición de
-    /// colisión de CREATE (EIP-7610), que solo pregunta `!= EMPTY_ROOT_HASH`.
-    /// Computar el root real de un storage con slots del bloque encima exige un
-    /// MPT, y el MPT no vive en el motor: vive en el cliente. Así que este
-    /// overlay contesta el predicado exacto y no el hash:
-    ///
-    /// - storage demostrablemente vacío ⇒ `EMPTY_ROOT_HASH`;
-    /// - storage demostrablemente no vacío ⇒ `NON_EMPTY_STORAGE`, un valor
-    ///   cualquiera distinto del vacío;
-    /// - sin cambios de storage en el bloque ⇒ el root real del `State` de
-    ///   arranque, tal cual.
-    ///
-    /// **Desvío conocido**, de la misma familia que el que ya documenta
-    /// `Journal::has_storage`: si el bloque puso en cero TODOS los slots de una
-    /// cuenta que arrancó con storage, acá sigue dando "no vacío". Distinguirlo
-    /// pide enumerar slots, que es exactamente lo que este seam evita.
-    fn storage_root(&self, addr: Address) -> Result<B256, StateError> {
-        let Some(entry) = self.overlay.get(&addr) else {
-            return self.base.storage_root(addr);
-        };
-        if entry.storage.values().any(|value| !value.is_zero()) {
-            return Ok(NON_EMPTY_STORAGE);
-        }
-        if entry.wiped {
-            return Ok(EMPTY_ROOT_HASH);
-        }
-        self.base.storage_root(addr)
-    }
-
     fn code(&self, code_hash: B256) -> Result<Bytes, StateError> {
         if let Some(code) = self.code_by_hash.get(&code_hash) {
             return Ok(code.clone());
@@ -272,9 +240,3 @@ impl State for BlockState {
         self.base.block_hash(number)
     }
 }
-
-/// Marcador de "esta cuenta tiene algún slot vivo". Ver `storage_root`: no es
-/// un root de trie y no se compara contra ninguno — se compara SOLO contra
-/// `EMPTY_ROOT_HASH`. Se elige un valor imposible como root real (todo `0xff`)
-/// para que, si alguna vez alguien lo tratara como hash, el fallo sea ruidoso.
-const NON_EMPTY_STORAGE: B256 = B256::new([0xff; 32]);

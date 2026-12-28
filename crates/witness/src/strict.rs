@@ -61,13 +61,6 @@ impl State for StrictState {
         }
     }
 
-    fn storage_root(&self, addr: Address) -> Result<B256, StateError> {
-        match self.log.storage_roots.get(&addr) {
-            Some(root) => Ok(*root),
-            None => missing(&format!("storage_root({addr})")),
-        }
-    }
-
     fn code(&self, code_hash: B256) -> Result<Bytes, StateError> {
         match self.log.code.get(&code_hash) {
             Some(code) => Ok(code.clone()),

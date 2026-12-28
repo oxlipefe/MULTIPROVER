@@ -11,7 +11,7 @@ use alloy_primitives::keccak256;
 use alloy_trie::TrieAccount;
 use alloy_trie::root::{state_root_unhashed, storage_root_unhashed};
 use repo_b_common::account::AccountUpdate;
-use repo_b_common::primitives::{Address, B256, Bytes, EMPTY_ROOT_HASH, KECCAK256_EMPTY, U256};
+use repo_b_common::primitives::{Address, B256, Bytes, KECCAK256_EMPTY, U256};
 use repo_b_common::receipt::Log;
 use repo_b_common::transaction::Transaction;
 use repo_b_evm::OwnVm;
@@ -212,17 +212,6 @@ impl State for MemoryState {
             .get(&addr)
             .and_then(|acc| acc.storage.get(&key).copied())
             .unwrap_or(U256::ZERO))
-    }
-
-    /// Root MPT real del storage de la cuenta, con la MISMA función que arma el
-    /// state root del post-state: si difirieran, el motor y el juez estarían
-    /// mirando dos definiciones distintas de "storage vacío". Cuenta ausente ⇒
-    /// `EMPTY_ROOT_HASH`, que es lo que produce el trie vacío.
-    fn storage_root(&self, addr: Address) -> Result<B256, StateError> {
-        Ok(match self.accounts.get(&addr) {
-            Some(acc) => storage_root_of(&acc.storage),
-            None => EMPTY_ROOT_HASH,
-        })
     }
 
     /// `KECCAK256_EMPTY` → código vacío, SIEMPRE. No es un default optimista:
@@ -651,6 +640,7 @@ fn error_head(msg: &str) -> String {
 mod tests {
     use super::*;
     use crate::fixture::{parse_file, signed_transaction_for};
+    use repo_b_common::primitives::EMPTY_ROOT_HASH;
     use repo_b_guest::signature::{Signature, SignedTransaction};
 
     /// `gasLimit` 20999 < 21000 intrínseco ⇒ `IntrinsicGasTooLow`
@@ -1014,40 +1004,13 @@ mod tests {
         assert_eq!(EMPTY_ROOT_HASH, storage_root_of(&BTreeMap::new()));
     }
 
-    /// El seam contesta por cuenta: sin slots (o sin cuenta) es el root vacío;
-    /// con un slot no-cero, no lo es. Un slot en CERO no cuenta — no está en el
-    /// trie.
+    /// Un slot en cero no está en el trie: un storage que solo tiene ceros es el
+    /// storage vacío.
     #[test]
-    fn memory_state_storage_root_distinguishes_empty_from_non_empty_storage() {
-        let addr = Address::new([0x77; 20]);
-        let account = |storage: BTreeMap<U256, U256>| FixtureAccount {
-            balance: U256::ZERO,
-            nonce: 0,
-            code: Bytes::new(),
-            storage,
-        };
-
-        let root_of = |state: &MemoryState| match state.storage_root(addr) {
-            Ok(root) => root,
-            Err(e) => panic!("el seam no puede fallar sobre un state en memoria: {e}"),
-        };
-
-        assert_eq!(root_of(&MemoryState::default()), EMPTY_ROOT_HASH);
-
-        let empty = MemoryState::from_pre(&BTreeMap::from([(addr, account(BTreeMap::new()))]));
-        assert_eq!(root_of(&empty), EMPTY_ROOT_HASH);
-
-        let zeroed = MemoryState::from_pre(&BTreeMap::from([(
-            addr,
-            account(BTreeMap::from([(U256::from(1), U256::ZERO)])),
-        )]));
-        assert_eq!(root_of(&zeroed), EMPTY_ROOT_HASH);
-
-        let ghost = MemoryState::from_pre(&BTreeMap::from([(
-            addr,
-            account(BTreeMap::from([(U256::from(1), U256::from(3))])),
-        )]));
-        assert_ne!(root_of(&ghost), EMPTY_ROOT_HASH);
+    fn a_zero_slot_does_not_change_the_storage_root() {
+        let one = |value: u64| BTreeMap::from([(U256::from(1), U256::from(value))]);
+        assert_eq!(storage_root_of(&one(0)), EMPTY_ROOT_HASH);
+        assert_ne!(storage_root_of(&one(3)), EMPTY_ROOT_HASH);
     }
 
     /// El valor de la convención no es "el que hace pasar el fixture": es

@@ -33,6 +33,8 @@ use crate::types::AccountInfo;
 pub(crate) struct Accesses {
     pub accounts: BTreeSet<Address>,
     pub slots: BTreeSet<(Address, U256)>,
+    /// De esos, los que una cuenta recién creada dejó escritos en cero.
+    pub zeroed: BTreeSet<(Address, U256)>,
 }
 
 /// Lo acumulado de una cuenta en los índices ya cerrados.
@@ -66,8 +68,12 @@ impl AccessRecorder {
     /// `changes`.
     ///
     /// Una cuenta destruida no enumera sus slots en el diff, y no hace falta: desde
-    /// Cancun solo se destruye lo que nació en la misma tx, y nada nace sobre storage
-    /// ajeno. Lo que escribió ahí empezó y terminó en cero: quedan como lecturas.
+    /// Cancun solo se destruye lo que nació en la misma tx, y al destruirse sus
+    /// escrituras quedan como lecturas.
+    ///
+    /// Una cuenta creada donde ya había otra borra el storage anterior, y eso **no**
+    /// es un cambio de los slots que nadie escribió. Uno escrito en cero sí lo es si
+    /// antes valía otra cosa, y el diff no lo trae: por eso se abre aparte.
     pub(crate) fn record(
         &mut self,
         state: &BlockState,
@@ -89,6 +95,9 @@ impl AccessRecorder {
             for slot in update.storage.keys() {
                 self.open_slot(state, update.address, *slot)?;
             }
+        }
+        for (address, slot) in &accesses.zeroed {
+            self.open_slot(state, *address, *slot)?;
         }
         Ok(())
     }

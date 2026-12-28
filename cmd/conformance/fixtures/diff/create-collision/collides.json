@@ -1,6 +1,6 @@
 {
   "create2_over_an_address_that_only_has_a_nonce_collides": {
-    "_comment": "El primer CREATE2 despliega un initcode que retorna codigo VACIO: la direccion queda con nonce 1, sin codigo y SIN storage. El segundo CREATE2 con el mismo salt colisiona por el nonce SOLO -- aisla la primera de las tres condiciones, sin que la del codigo ni la de EIP-7610 puedan taparla. Slot 0 = direccion+1 (creo), slot 1 = 1 (colisiono, se pusheo 0). El nonce de MAIN va de 1 a 3: el bump ocurre ANTES del checkpoint, tambien en la creacion que colisiona.",
+    "_comment": "El primer CREATE2 despliega un initcode que retorna codigo VACIO: la direccion queda con nonce 1, sin codigo y SIN storage. El segundo CREATE2 con el mismo salt colisiona por el nonce SOLO -- aisla la condicion del nonce, sin que la del codigo pueda taparla. Slot 0 = direccion+1 (creo), slot 1 = 1 (colisiono, se pusheo 0). El nonce de MAIN va de 1 a 3: el bump ocurre ANTES del checkpoint, tambien en la creacion que colisiona.",
     "env": {
       "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
       "currentNumber": "0x01",
@@ -57,7 +57,7 @@
     }
   },
   "create2_over_an_address_created_and_destroyed_in_this_tx_still_collides": {
-    "_comment": "NO DISCRIMINA el overlay `destroyed`, y se deja igual sabiendolo. El initcode escribe un slot y hace SELFDESTRUCT: la cuenta se creo en ESTA tx, asi que muere en todos los forks. El segundo CREATE2 con el mismo salt igual COLISIONA -- por el nonce 1 que la creacion dejo, que ninguna destruccion borra. Ese corto-circuito es la razon de que la rama `destroyed` de la tercera condicion sea inalcanzable: para hacer SELFDESTRUCT hay que tener codigo, y con codigo (o nonce) la colision ya se decidio antes. Su valor aca es de REGRESION: que crear sobre una direccion destruida en la misma tx no cambie de veredicto al sumar la tercera condicion.",
+    "_comment": "El initcode escribe un slot y hace SELFDESTRUCT: la cuenta se creo en ESTA tx, asi que muere en todos los forks. El segundo CREATE2 con el mismo salt igual COLISIONA -- por el nonce 1 que la creacion dejo, que ninguna destruccion borra. Su valor aca es de REGRESION: que crear sobre una direccion destruida en la misma tx no cambie de veredicto.",
     "env": {
       "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
       "currentNumber": "0x01",

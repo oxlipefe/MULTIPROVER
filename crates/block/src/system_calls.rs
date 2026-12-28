@@ -369,9 +369,6 @@ mod run_tests {
         fn storage(&self, _addr: Address, _key: U256) -> Result<U256, StateError> {
             Ok(U256::ZERO)
         }
-        fn storage_root(&self, _addr: Address) -> Result<B256, StateError> {
-            Ok(alloy_trie::EMPTY_ROOT_HASH)
-        }
         fn code(&self, code_hash: B256) -> Result<Bytes, StateError> {
             Ok(self.code.get(&code_hash).cloned().unwrap_or_default())
         }

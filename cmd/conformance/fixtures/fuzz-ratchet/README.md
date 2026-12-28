@@ -4,9 +4,9 @@ Acá caen los **reproductores minimizados** de los hallazgos de una campaña de
 fuzzing diferencial: un archivo por cluster, escrito por `--fuzz --out`.
 
 **Hoy está vacío, y ésa es la razón correcta:** ninguna campaña encontró todavía
-un bug real del motor. Las divergencias que sí aparecen (EIP-7610, invariantes
-de encoding de los tipos 3 y 4) son **deliberadas**, están en el inventario de
-`oracle.rs` y no son bugs.
+un bug real del motor. Las divergencias que sí aparecen (los invariantes
+de encoding de los tipos 3 y 4, y el tope del gas total de Amsterdam) son
+**deliberadas**, están en el inventario de `oracle.rs` y no son bugs.
 
 El directorio existe igual, versionado, porque tiene que estar **antes** del
 primer hallazgo: si no, el primero se pierde por no tener dónde caer.

@@ -901,7 +901,7 @@ fn remembered_accounts_do_not_hide_what_the_tx_wrote() {
 /// código que la cuenta tenía en el estado.
 #[test]
 fn delegating_twice_replaces_the_code_hash_already_read() {
-    let state = MemState::new().with_eoa(SENDER, U256::from(1u64), 0);
+    let state = MemState::new().with_eoa(SENDER, 1, 0);
     let mut journal = Journal::new(&state, Spec::Prague);
     let hash = |journal: &mut Journal<'_>| journal.load_account(SENDER).data.code_hash;
     let designator = |target: Address| keccak256([&[0xEF, 0x01, 0x00], target.as_slice()].concat());

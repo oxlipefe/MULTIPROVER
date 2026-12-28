@@ -266,3 +266,32 @@ pub fn build_with(
         headers: Vec::new(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Los hermanos que pide un colapso son peso del witness en cada prueba: una
+    /// cuenta borrada y reescrita sigue en su lugar y no los necesita. Una
+    /// borrada sin más, sí.
+    #[test]
+    fn only_an_account_that_ends_up_gone_changes_the_shape_of_the_trie() {
+        let gone = Address::with_last_byte(1);
+        let rewritten = Address::with_last_byte(2);
+        let erased = |address| AccountUpdate {
+            address,
+            destroyed: true,
+            ..AccountUpdate::default()
+        };
+        let kept = AccountUpdate {
+            address: rewritten,
+            nonce: Some(1),
+            ..AccountUpdate::default()
+        };
+        let shape = ShapeChanges::of(
+            &[erased(gone), erased(rewritten), kept],
+            &BTreeMap::default(),
+        );
+        assert_eq!(shape.accounts, BTreeSet::from([gone]));
+    }
+}

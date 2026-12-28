@@ -37,6 +37,7 @@ use repo_b_interpreter::schedule::AccessCosts;
 use repo_b_interpreter::{StateGas, amsterdam};
 
 use crate::access_recorder::Accesses;
+use crate::code_cache::CodeCache;
 use crate::error::{ConsensusError, HaltReason, InternalError, VmError};
 use crate::frames::{self, CreateOpening, Frame, PlainRunner};
 use crate::journal::{Checkpoint, Journal};
@@ -606,9 +607,15 @@ fn open_call_root(
 /// prepago, las autorizaciones, el árbol de frames o la liquidación— gana
 /// sobre el resultado, incluido un rechazo de consenso que se haya computado
 /// sobre la cuenta vacía con la que el journal respondió.
-pub(crate) fn execute_tx(request: &TxRequest<'_>) -> Result<TxOutcome, VmError> {
-    let mut journal = open_journal(request)?;
+///
+/// `code_cache` vuelve también si la tx falla: lo que analizó sigue siendo cierto.
+pub(crate) fn execute_tx(
+    request: &TxRequest<'_>,
+    code_cache: &mut CodeCache,
+) -> Result<TxOutcome, VmError> {
+    let mut journal = open_journal(request)?.with_code_cache(core::mem::take(code_cache));
     let result = run_tx(&mut journal, request);
+    *code_cache = journal.take_code_cache();
     journal.state_error_wins(result)
 }
 

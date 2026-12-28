@@ -65,18 +65,31 @@ pub struct OracleBlindSpot {
 }
 
 /// Las reglas donde divergir de revm es lo correcto.
-pub const DELIBERATE_DIVERGENCES: &[DeliberateDivergence] = &[DeliberateDivergence {
-    rule: "invariantes de ENCODING de los tipos 3 y 4: tope de blobs por tx \
+pub const DELIBERATE_DIVERGENCES: &[DeliberateDivergence] = &[
+    DeliberateDivergence {
+        rule: "invariantes de ENCODING de los tipos 3 y 4: tope de blobs por tx \
                (EIP-4844), `to == None` en una tx de blob y `to == None` en una \
                tx set-code (EIP-7702)",
-    revm_behaviour: "revm (38.0.0 y 43.0.3) no las chequea en runtime porque su sistema \
+        revm_behaviour: "revm (38.0.0 y 43.0.3) no las chequea en runtime porque su sistema \
                          de tipos las hace irrepresentables: la tx ni siquiera es \
                          RLP-codificable. Acá la tx llega de un fixture JSON, así \
                          que la invariante hay que sostenerla explícita — *\"revm \
                          no lo chequea\" no es \"no hay que chequearlo\"*",
-    judged_by: "EEST: `expectException` las declara inválidas; medido \
+        judged_by: "EEST: `expectException` las declara inválidas; medido \
                     pasando el corpus entero por el oráculo: 5 casos exactos",
-}];
+    },
+    DeliberateDivergence {
+        rule: "tope del gas TOTAL de una tx desde Amsterdam: un `gas_limit` de 2^32 \
+               o más es inválido (EIP-8037)",
+        revm_behaviour: "revm (43.0.3) no tiene ese tope: con el gas de estado activo \
+                         deja de aplicar el límite por tx de EIP-7825 y no pone \
+                         otro en su lugar, así que la ejecuta",
+        judged_by: "la spec: `validate_transaction` de Amsterdam rechaza por encima de \
+                    `TX_MAX_TOTAL_GAS_LIMIT` = 4 294 967 295. EEST pinea los dos \
+                    lados del borde: con 2^32 declara `GAS_LIMIT_EXCEEDS_MAXIMUM`, \
+                    con 2^32 - 1 la tx se ejecuta",
+    },
+];
 
 /// Lo que el diferencial no puede ver, con quién lo cubre.
 pub const ORACLE_BLIND_SPOTS: &[OracleBlindSpot] = &[
@@ -140,12 +153,13 @@ pub struct KnownCluster {
 }
 
 /// Los clusters ya explicados. La tabla se **derivó midiendo**: `--fuzz
-/// --seed-scan` pasa los 39 025 casos del corpus semilla de EEST por el oráculo
+/// --seed-scan` pasa los casos del corpus semilla de EEST por el oráculo
 /// SIN mutar y los agrupa con la misma clave que usa la campaña. Nada acá se
 /// escribió a mano antes de verlo.
 ///
-/// Los tres clusters son los invariantes de encoding de los tipos 3 y 4, uno por
-/// invariante: 2 casos de tope de blobs, 1 de `to == None` en tipo 4, 2 en tipo 3.
+/// Tres son los invariantes de encoding de los tipos 3 y 4, uno por invariante: 2
+/// casos de tope de blobs, 1 de `to == None` en tipo 4, 2 en tipo 3. El cuarto es el
+/// tope del gas total de Amsterdam: 5 casos, uno por tipo de tx.
 ///
 /// **Una entrada se va cuando se va su divergencia.** Ninguna de estas claves nombra
 /// un opcode: una que dijera `gas_used@op:CREATE` etiquetaría de conocido cualquier
@@ -178,6 +192,16 @@ pub const KNOWN_CLUSTERS: &[KnownCluster] = &[
                (EIP-4844), `to == None` en una tx de blob y `to == None` en una \
                tx set-code (EIP-7702)",
         evidence: "barrido del corpus semilla SIN mutar: 2 casos",
+    },
+    // --- El tope del gas total. La forma del mensaje no alcanza: con los números
+    // borrados, un tope mal puesto —que rechazara una tx válida— tendría la misma.
+    // El sufijo lo agrega `fuzz::site` solo si el CASO pasa el tope de verdad.
+    KnownCluster {
+        key: "tx.validity@rechazamos:consensus error: invalid transaction: gas limit de \
+              la tx excede #^# - # (EIP-#) [Amsterdam, gas_limit >= 2^32]",
+        rule: "tope del gas TOTAL de una tx desde Amsterdam: un `gas_limit` de 2^32 \
+               o más es inválido (EIP-8037)",
+        evidence: "barrido del corpus semilla SIN mutar: 5 casos",
     },
 ];
 

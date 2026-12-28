@@ -62,8 +62,7 @@ pub struct Finding {
     /// **Clasificar, nunca excusar**: el hallazgo se reporta y se
     /// cuenta igual, pero el lector tiene que poder ver de un vistazo que la
     /// mutación no lo creó. EEST trae casos que ya divergen sin tocarlos —las
-    /// divergencias DELIBERADAS del inventario, hoy los invariantes de encoding de
-    /// los tipos 3 y 4—, y sin este campo los primeros "hallazgos" de este
+    /// divergencias DELIBERADAS del inventario—, y sin este campo los primeros "hallazgos" de este
     /// generador serían eso.
     pub seed_already_diverged: Option<bool>,
     /// El reproductor minimizado, embebido: el libro mayor no depende de que

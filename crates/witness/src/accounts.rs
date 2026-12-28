@@ -124,6 +124,26 @@ mod tests {
         assert_eq!(resolved.get(), addresses.len());
     }
 
+    /// Direcciones que se reparten por sus bits quedan a poca altura, no en fila.
+    #[test]
+    fn the_tree_branches_on_the_bits_of_the_address() {
+        fn height(link: &OnceBox<Entry>) -> usize {
+            link.get().map_or(0, |entry| {
+                1 + entry.below.iter().map(height).max().unwrap_or(0)
+            })
+        }
+        let accounts = ResolvedAccounts::default();
+        for last in 0..=u8::MAX {
+            let address = Address::with_last_byte(last);
+            assert!(
+                accounts
+                    .get_or_resolve(address, || Ok::<_, ()>(None))
+                    .is_ok()
+            );
+        }
+        assert_eq!(height(&accounts.root), 9);
+    }
+
     #[test]
     fn an_error_is_not_remembered() {
         let accounts = ResolvedAccounts::default();

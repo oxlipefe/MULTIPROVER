@@ -521,6 +521,32 @@ mod tests {
         assert!(accepted > 100_000, "el corpus casi no tiene nodos válidos");
     }
 
+    /// Dos campos o diecisiete: con cualquier otra cantidad no es un nodo.
+    #[test]
+    fn a_node_has_two_or_seventeen_fields() {
+        for count in (0..=20).filter(|count| ![2, 17].contains(count)) {
+            let mut items = vec![NO_CHILD; count];
+            for child in items.iter_mut().take(2) {
+                *child = &HASH_CHILD;
+            }
+            refused(&list(&items), 0, "la cantidad de campos");
+        }
+    }
+
+    /// El camino de una extensión que no es el que se busca prueba la ausencia, sin
+    /// mirar lo que cuelga de ella.
+    #[test]
+    fn reading_beside_an_extension_proves_the_absence() {
+        let root = extension(1, &HASH_CHILD);
+        let witness = ExecutionWitness {
+            state: vec![Bytes::from(root.clone())],
+            ..ExecutionWitness::default()
+        };
+        let state = WitnessState::new(&witness, keccak256(&root));
+        assert!(matches!(state.account(address_under(1)), Ok(None)));
+        assert!(state.account(address_under(0)).is_err());
+    }
+
     /// Una lista de 33 bytes mide lo mismo que la referencia a un hash.
     #[test]
     fn a_list_as_long_as_a_hash_reference_is_not_one() {

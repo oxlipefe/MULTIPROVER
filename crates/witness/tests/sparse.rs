@@ -381,10 +381,13 @@ fn deleting_an_absent_key_beside_an_extension_needs_nothing_below_it() {
             .collect();
         assert_eq!(root_disperso(&solo_la_raiz, raiz, &ausentes), raiz);
 
-        // Insertar ahí sí parte la extensión, y tampoco pide lo de abajo.
-        let nueva = vec![(camino(&[4]), Some(vec![0x83, 1, 2, 3]))];
-        let (_, _, esperado) = escenario(&b, &nueva);
-        assert_eq!(root_disperso(&solo_la_raiz, raiz, &nueva), esperado);
+        // Insertar ahí sí parte la extensión, antes o después de ella, y tampoco pide lo
+        // de abajo.
+        for al_lado in [4, 6] {
+            let nueva = vec![(camino(&[al_lado]), Some(vec![0x83, 1, 2, 3]))];
+            let (_, _, esperado) = escenario(&b, &nueva);
+            assert_eq!(root_disperso(&solo_la_raiz, raiz, &nueva), esperado);
+        }
 
         let mut mezcla = ausentes.clone();
         mezcla.push((con(1), Some(vec![0x82, 7, 7])));

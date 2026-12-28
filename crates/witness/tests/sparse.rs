@@ -408,3 +408,35 @@ fn updates_that_have_no_place_are_an_error() {
     let doble = [(clave(1), valor), (clave(1), None)];
     assert!(update_root(&nodos, viejo, &doble).is_err());
 }
+
+/// Una actualización adentro de la extensión no tapa a la que se inserta al lado,
+/// caiga antes o después.
+#[test]
+fn an_insert_beside_an_extension_counts_even_with_an_update_inside() {
+    let b = BTreeMap::from([
+        (camino(&[5, 1]), alloc_vec(40)),
+        (camino(&[5, 2]), alloc_vec(41)),
+    ]);
+    for al_lado in [4, 6] {
+        let actualizaciones = vec![
+            (camino(&[5, 1]), Some(vec![0x82, 7, 7])),
+            (camino(&[al_lado]), Some(vec![0x83, 1, 2, 3])),
+        ];
+        let (viejo, nodos, esperado) = escenario(&b, &actualizaciones);
+        assert_eq!(root_disperso(&nodos, viejo, &actualizaciones), esperado);
+    }
+}
+
+/// Si el branch que colgaba de una extensión se queda con un solo hijo, y ese hijo es
+/// otra extensión, las dos se funden en una con el camino entero.
+#[test]
+fn an_extension_over_a_collapsed_branch_joins_the_one_below() {
+    let b = BTreeMap::from([
+        (camino(&[5, 6, 7, 1]), alloc_vec(40)),
+        (camino(&[5, 6, 7, 2]), alloc_vec(41)),
+        (camino(&[5, 9]), alloc_vec(42)),
+    ]);
+    let borrado = vec![(camino(&[5, 9]), None)];
+    let (viejo, nodos, esperado) = escenario(&b, &borrado);
+    assert_eq!(root_disperso(&nodos, viejo, &borrado), esperado);
+}

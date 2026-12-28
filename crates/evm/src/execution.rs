@@ -136,7 +136,7 @@ fn valid_authority(
     let authority = authorization.authority?;
     journal.warm(authority);
     let code = journal.code_of(authority);
-    if !code.is_empty() && delegation_target(&code).is_none() {
+    if !code.is_empty() && delegation_target(&code, env.spec).is_none() {
         return None;
     }
     (journal.nonce(authority) == authorization.nonce).then_some(authority)

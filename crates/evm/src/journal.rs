@@ -532,11 +532,12 @@ impl<'a> Journal<'a> {
 
     // ------------------------------------------------- delegación 7702
 
-    /// EIP-7702: dirección delegada de `addr`, si su código es un designator.
+    /// EIP-7702: dirección delegada de `addr`, si su código es un designator en el
+    /// fork de la ejecución.
     /// **No toca el accessed set** (el warm lo decide `load_delegated_account`,
     /// que es quien reporta el cold/warm que el intérprete cobra).
     pub fn delegation_of(&mut self, addr: Address) -> Option<Address> {
-        delegation_target(&self.code_of(addr))
+        delegation_target(&self.code_of(addr), self.spec)
     }
 
     /// El bytecode que un frame sobre `addr` tiene que EJECUTAR: el código de
@@ -614,7 +615,7 @@ impl<'a> Journal<'a> {
             LoadedCode::Written(bytecode) => bytecode.bytes().clone(),
             LoadedCode::State { code, .. } => code,
         };
-        delegation_target(&code).is_some()
+        delegation_target(&code, self.spec).is_some()
     }
 
     /// ¿Cuenta inexistente o vacía (EIP-161)?

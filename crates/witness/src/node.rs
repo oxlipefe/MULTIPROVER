@@ -378,6 +378,20 @@ mod tests {
             panic!("una hoja debajo de una extensión tiene que rechazarse");
         };
         assert!(message.contains("no es un branch"), "{message}");
+
+        // Leer una cuenta que no está por debajo: la hoja sola probaría su ausencia.
+        let read_under = |child: &[u8]| {
+            let root = extension(1, &hash_reference(child));
+            let witness = ExecutionWitness {
+                state: vec![Bytes::from(root.clone()), Bytes::copy_from_slice(child)],
+                ..ExecutionWitness::default()
+            };
+            WitnessState::new(&witness, keccak256(&root)).account(address_under(0))
+        };
+        let Err(StateError::Database(message)) = read_under(&leaf(63)) else {
+            panic!("leer a través de una hoja debajo de una extensión tiene que rechazarse");
+        };
+        assert!(message.contains("no es un branch"), "{message}");
     }
 
     /// Borrar funde al hermano que queda con el branch. Si su camino no es el que le

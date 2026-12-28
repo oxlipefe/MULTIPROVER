@@ -1,0 +1,70 @@
+{
+  "_comment": "Trinquete del eje stateless de la EF, por red y EXACTO en los dos sentidos: menos es regresión, más se firma moviendo este archivo en un commit explícito. La unidad es el bloque: 33 841 con `statelessInputBytes`, comparados byte a byte contra `statelessOutputBytes` y contados por la salida que la EF espera. `rejected_by_short_witness_by_fork` son bloques declarados inválidos cuya salida coincide porque al motor no le alcanza el witness antes de llegar a la regla que violan: no son evidencia de esa regla, que la juzga el eje de bloques. `known_failures` nombra uno por uno los bloques que no coinciden, con su causa.",
+  "tag": "tests-zkevm@v21.0.7",
+  "sha256": "240685d8c50a0b8efbe9f911cd78c34552101124d99fb7add475deb6397a0e56",
+  "valid_by_fork": {
+    "Amsterdam": 27830,
+    "BPO2ToAmsterdamAtTime15k": 205
+  },
+  "rejected_by_fork": {
+    "Amsterdam": 5757,
+    "BPO2ToAmsterdamAtTime15k": 19
+  },
+  "sentinel_by_fork": {
+    "Amsterdam": 10
+  },
+  "without_bytes_by_fork": {
+    "Amsterdam": 40,
+    "BPO2ToAmsterdamAtTime15k": 185
+  },
+  "rejected_by_short_witness_by_fork": {
+    "Amsterdam": 1017,
+    "BPO2ToAmsterdamAtTime15k": 11
+  },
+  "known_failures": [
+    {
+      "cause": "El motor lee el bytecode de una cuenta por su `code_hash` del estado previo aunque el bloque ya haya escrito ese mismo bytecode en otra cuenta; la especificación lo sirve de lo escrito y no lo pone en el witness. Un bloque válido queda sin validar.",
+      "kind": "rejected-valid",
+      "blocks": [
+        "for_amsterdam/amsterdam/eip8025_optional_proofs/witness_7702/witness_codes_delegation_same_marker_cleared_then_read.json::test_witness_codes_delegation_same_marker_cleared_then_read[fork_Amsterdam-blockchain_test-clear_in_same_tx] #0",
+        "for_amsterdam/amsterdam/eip8025_optional_proofs/witness_7702/witness_codes_delegation_same_marker_then_read_same_tx.json::test_witness_codes_delegation_same_marker_then_read_same_tx[fork_Amsterdam-blockchain_test-read_authorization] #0",
+        "for_amsterdam/amsterdam/eip8025_optional_proofs/witness_7702/witness_codes_delegation_same_marker_then_read_same_tx.json::test_witness_codes_delegation_same_marker_then_read_same_tx[fork_Amsterdam-blockchain_test-read_call] #0",
+        "for_amsterdam/amsterdam/eip8025_optional_proofs/witness_7702/witness_codes_delegation_same_marker_then_read_same_tx.json::test_witness_codes_delegation_same_marker_then_read_same_tx[fork_Amsterdam-blockchain_test-read_extcodecopy] #0",
+        "for_amsterdam/amsterdam/eip8025_optional_proofs/witness_7702/witness_codes_delegation_same_marker_then_read_same_tx.json::test_witness_codes_delegation_same_marker_then_read_same_tx[fork_Amsterdam-blockchain_test-read_extcodesize] #0",
+        "for_amsterdam/amsterdam/eip8025_optional_proofs/witness_7702/witness_codes_delegation_same_marker_then_read_same_tx.json::test_witness_codes_delegation_same_marker_then_read_same_tx[fork_Amsterdam-blockchain_test-read_top_level] #0",
+        "for_amsterdam/amsterdam/eip8025_optional_proofs/witness_bytecodes_contract_creation/witness_codes_create_same_hash_then_read_same_tx.json::test_witness_codes_create_same_hash_then_read_same_tx[fork_Amsterdam-blockchain_test-read_op_call] #0",
+        "for_amsterdam/amsterdam/eip8025_optional_proofs/witness_bytecodes_contract_creation/witness_codes_create_same_hash_then_read_same_tx.json::test_witness_codes_create_same_hash_then_read_same_tx[fork_Amsterdam-blockchain_test-read_op_extcodecopy] #0",
+        "for_amsterdam/amsterdam/eip8025_optional_proofs/witness_bytecodes_contract_creation/witness_codes_create_same_hash_then_read_same_tx.json::test_witness_codes_create_same_hash_then_read_same_tx[fork_Amsterdam-blockchain_test-read_op_extcodesize] #0"
+      ]
+    },
+    {
+      "cause": "Un `CALL` con valor a una cuenta delegada, sin balance para pagarlo: la especificación lee el código del delegado antes de mirar el balance y el motor no lo lee. Valida un bloque al que la especificación le exige un bytecode más.",
+      "kind": "accepted-invalid",
+      "blocks": [
+        "for_amsterdam/amsterdam/eip8025_optional_proofs/witness_validation_codes/validation_codes_missing_delegated_code_on_insufficient_balance_call.json::test_validation_codes_missing_delegated_code_on_insufficient_balance_call[fork_Amsterdam-blockchain_test] #0"
+      ]
+    },
+    {
+      "cause": "Un nodo de trie mal formado, enlazado por hash desde el estado del padre: el lector del witness no comprueba que una referencia por hash apunte a un nodo de 32 bytes o más, que el hijo de una extensión sea un branch, que un branch tenga dos hijos ni que cada camino mida 64 nibbles. Solo cambia el resultado sobre un estado armado a mano.",
+      "kind": "accepted-invalid",
+      "blocks": [
+        "for_amsterdam/amsterdam/eip8025_optional_proofs/witness_state_malformed_nodes/witness_state_hash_reference_to_short_node.json::test_witness_state_hash_reference_to_short_node[fork_Amsterdam-blockchain_test] #0",
+        "for_amsterdam/amsterdam/eip8025_optional_proofs/witness_state_malformed_nodes/witness_state_malformed_node.json::test_witness_state_malformed_node[fork_Amsterdam-blockchain_test-embedded_branch_with_one_child] #0",
+        "for_amsterdam/amsterdam/eip8025_optional_proofs/witness_state_malformed_nodes/witness_state_malformed_node.json::test_witness_state_malformed_node[fork_Amsterdam-blockchain_test-extension_to_leaf] #0",
+        "for_amsterdam/amsterdam/eip8025_optional_proofs/witness_state_malformed_nodes/witness_state_secured_storage_trie_path_length.json::test_witness_state_secured_storage_trie_path_length[fork_Amsterdam-blockchain_test-cumulative_path_exceeds_key_length] #0",
+        "for_amsterdam/amsterdam/eip8025_optional_proofs/witness_state_malformed_nodes/witness_state_secured_storage_trie_path_length.json::test_witness_state_secured_storage_trie_path_length[fork_Amsterdam-blockchain_test-embedded_leaf_short_of_key] #0",
+        "for_amsterdam/amsterdam/eip8025_optional_proofs/witness_state_malformed_nodes/witness_state_secured_trie_path_length.json::test_witness_state_secured_trie_path_length[fork_Amsterdam-blockchain_test-cumulative_path_exceeds_key_length] #0",
+        "for_amsterdam/amsterdam/eip8025_optional_proofs/witness_state_malformed_nodes/witness_state_secured_trie_path_length.json::test_witness_state_secured_trie_path_length[fork_Amsterdam-blockchain_test-embedded_leaf_short_of_key] #0"
+      ]
+    },
+    {
+      "cause": "Un nodo de trie con un camino más largo que una clave: el decoder de nodos aborta en vez de devolver un error. Solo existe en un estado armado a mano.",
+      "kind": "panic",
+      "blocks": [
+        "for_amsterdam/amsterdam/eip8025_optional_proofs/witness_state_malformed_nodes/witness_state_secured_storage_trie_path_length.json::test_witness_state_secured_storage_trie_path_length[fork_Amsterdam-blockchain_test-leaf_segment_exceeds_key_length] #0",
+        "for_amsterdam/amsterdam/eip8025_optional_proofs/witness_state_malformed_nodes/witness_state_secured_trie_path_length.json::test_witness_state_secured_trie_path_length[fork_Amsterdam-blockchain_test-leaf_segment_exceeds_key_length] #0",
+        "for_amsterdam/amsterdam/eip8025_optional_proofs/witness_state_malformed_nodes/witness_state_secured_trie_path_length_on_collapse.json::test_witness_state_secured_trie_path_length_on_collapse[fork_Amsterdam-blockchain_test] #0"
+      ]
+    }
+  ]
+}

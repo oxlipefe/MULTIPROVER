@@ -65,7 +65,7 @@ impl Observed {
         self.check_against(&AMSTERDAM_REVISION)
     }
 
-    fn check_commit_against(&self, revision: &SpecRevision) -> Result<(), String> {
+    pub(crate) fn check_commit_against(&self, revision: &SpecRevision) -> Result<(), String> {
         if let Some(label) = &self.unsourced {
             return Err(format!("{label} no dice de qué commit salió"));
         }

@@ -220,10 +220,10 @@ pub(crate) fn blob_base_fee(excess_blob_gas: Option<u64>, spec: Spec) -> Result<
 /// que quepa en `u128` necesita más de 177 bits. Lo que no cabe —un intermedio
 /// en 256 bits o el precio en `u128`— es error, nunca un valor envuelto.
 ///
-/// El bucle está acotado para cualquier `numerator`: mientras `i` es menor que
-/// `numerator / denominator` los términos crecen y uno grande desborda enseguida
-/// (6 vueltas con `u64::MAX`); pasado ese punto decrecen hasta cero. El peor
-/// caso con las fracciones del protocolo es de 408 vueltas.
+/// El bucle está acotado para cualquier `numerator`. Si es al menos 512 veces
+/// `denominator`, cada una de las primeras 256 vueltas duplica el término como
+/// mínimo y el `checked_mul` corta. Si es menor, desde `i = 1024` cada vuelta lo
+/// reduce a la mitad o menos, y un término de 256 bits llega a cero en otras 256.
 fn fake_exponential(factor: u128, numerator: u128, denominator: u128) -> Result<u128, VmError> {
     let numerator = U256::from(numerator);
     let denominator = U256::from(denominator);

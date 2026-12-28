@@ -13,6 +13,8 @@
 
 use alloc::string::ToString;
 
+use repo_b_common::primitives::U256;
+
 use crate::error::{InternalError, VmError};
 use crate::types::Spec;
 
@@ -214,20 +216,35 @@ pub(crate) fn blob_base_fee(excess_blob_gas: Option<u64>, spec: Spec) -> Result<
 
 /// `fake_exponential` del EIP-4844 (aproximación entera de
 /// `factor * e^(numerator/denominator)`), idéntica a la referencia de la EIP.
+///
+/// Los intermedios van en 256 bits porque `término * numerator` pasa de `2^128`
+/// mucho antes que el precio; con las fracciones del protocolo, ningún precio
+/// que quepa en `u128` necesita más de 177 bits. Lo que no cabe —un intermedio
+/// en 256 bits o el precio en `u128`— es error, nunca un valor envuelto.
+///
+/// El bucle está acotado para cualquier `numerator`. Si es al menos 512 veces
+/// `denominator`, cada una de las primeras 256 vueltas duplica el término como
+/// mínimo y el `checked_mul` corta. Si es menor, desde `i = 1024` cada vuelta lo
+/// reduce a la mitad o menos, y un término de 256 bits llega a cero en otras 256.
 fn fake_exponential(factor: u128, numerator: u128, denominator: u128) -> Result<u128, VmError> {
-    let mut i: u128 = 1;
-    let mut output: u128 = 0;
-    let mut numerator_accum = factor.checked_mul(denominator).ok_or_else(overflow)?;
-    while numerator_accum > 0 {
+    let numerator = U256::from(numerator);
+    let denominator = U256::from(denominator);
+    let mut i = U256::ONE;
+    let mut output = U256::ZERO;
+    let mut numerator_accum = U256::from(factor)
+        .checked_mul(denominator)
+        .ok_or_else(overflow)?;
+    while !numerator_accum.is_zero() {
         output = output.checked_add(numerator_accum).ok_or_else(overflow)?;
         let step = numerator_accum
             .checked_mul(numerator)
             .ok_or_else(overflow)?;
         let denom_i = denominator.checked_mul(i).ok_or_else(overflow)?;
-        numerator_accum = step / denom_i;
-        i = i.checked_add(1).ok_or_else(overflow)?;
+        numerator_accum = step.checked_div(denom_i).ok_or_else(overflow)?;
+        i = i.checked_add(U256::ONE).ok_or_else(overflow)?;
     }
-    Ok(output / denominator)
+    let price = output.checked_div(denominator).ok_or_else(overflow)?;
+    u128::try_from(price).map_err(|_| overflow())
 }
 
 fn overflow() -> VmError {
@@ -280,6 +297,69 @@ mod tests {
             price > u128::from(u64::MAX),
             "el precio {price} tiene que pasarse de u64 para que este test mida algo"
         );
+    }
+
+    /// Precios exactos de la fórmula de EIP-4844, evaluada con enteros de
+    /// precisión arbitraria fuera del motor. Por fork: el primer excedente cuyo
+    /// producto intermedio no cabe en `u128` y el último cuyo precio sí cabe.
+    #[test]
+    fn the_price_is_exact_up_to_the_last_one_that_fits() {
+        let cases = [
+            (
+                Spec::Cancun,
+                296_199_157,
+                340_282_290_560_605_955_201_531_563_932_614_965_989,
+            ),
+            (Spec::Osaka, 284_284_039, 4_513_890_120_847_598_646_169_468),
+            (
+                Spec::Osaka,
+                444_298_780,
+                340_282_299_990_988_936_369_579_685_675_873_524_818,
+            ),
+            (Spec::Bpo1, 465_354_416, 1_639_590_482_673_087_610_790_675),
+            (
+                Spec::Bpo1,
+                740_497_938,
+                340_282_336_993_010_630_219_667_172_399_001_545_547,
+            ),
+            (Spec::Bpo2, 643_714_135, 842_347_915_264_926_749_766_498),
+            (
+                Spec::Bpo2,
+                1_000_000_000,
+                14_719_151_228_039_052_875_785_811_179_282_490_260,
+            ),
+            (
+                Spec::Amsterdam,
+                1_036_697_185,
+                340_282_360_926_420_939_083_294_094_135_357_378_118,
+            ),
+        ];
+        for (spec, excess, price) in cases {
+            assert_eq!(
+                blob_base_fee(Some(excess), spec).map_err(|e| e.to_string()),
+                Ok(price),
+                "{spec:?} {excess}"
+            );
+        }
+    }
+
+    /// Un precio de `2^128` o más es error en todo el rango del campo, también
+    /// en el máximo que un header puede declarar.
+    #[test]
+    fn a_price_past_u128_is_an_error_up_to_the_largest_excess() {
+        for (spec, first) in [
+            (Spec::Cancun, 296_199_158),
+            (Spec::Osaka, 444_298_781),
+            (Spec::Bpo1, 740_497_939),
+            (Spec::Bpo2, 1_036_697_186),
+        ] {
+            for excess in [first, 2 * first, 1 << 40, u64::MAX - 1, u64::MAX] {
+                assert!(
+                    blob_base_fee(Some(excess), spec).is_err(),
+                    "{spec:?} {excess}"
+                );
+            }
+        }
     }
 
     /// EIP-7691: el fork **no cambia `GAS_PER_BLOB`**, cambia cuántos blobs

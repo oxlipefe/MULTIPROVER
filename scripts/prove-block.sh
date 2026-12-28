@@ -145,28 +145,28 @@ RESERVA_HOST_GIB=8
 # patch", no "es este ELF".
 ELF_POR_DEFAULT="target/guest-sp1.elf"
 # Medido sobre el guest de input v2 (el bloque tal como viaja, validado contra
-# su padre), journal v2 de 171 B y forks hasta BPO2, compilado por `zkvm compile --backend sp1`
-# en una caja x86_64 nativa. El valor del guest anterior (sin BPO) era 1 540 248 B.
-ELF_BYTES_ESPERADOS=1524224
+# su padre), journal v2 de 171 B y forks hasta Amsterdam, compilado por
+# `zkvm compile --backend sp1`. El valor del guest anterior (sin Amsterdam) era 1 524 224 B.
+ELF_BYTES_ESPERADOS=1699816
 
 # Y por eso el hash también se pinea: el tamaño dice "no es el ELF sin patch",
 # el `sha256` dice "es ESTE ELF". Se mueve con el guest, el patch o el runtime
 # del backend, y solo con el valor medido del ELF que compiló el backend.
 # Debe coincidir con `ELF_CON_PATCH_SHA256` de cmd/conformance/src/level3.rs.
-ELF_SHA256_ESPERADO=946b1d8e5db242c6d2be3742ae3624b632077aa989b554898dcfc2e5ed576f12
+ELF_SHA256_ESPERADO=1928d89961205ea0935c554a6bdbb0a9bd055167832cb1ac9bb76fe62581d72c
 
 # Los ELFs de los otros dos backends del cruce. Sin patch criptográfico: lo que
 # el pin afirma es "es ESTE binario", y deben coincidir con `ELF_OPENVM_*` y
 # `ELF_ZISK_*` de cmd/conformance/src/level3.rs (un test lo exige).
-ELF_OPENVM_BYTES_ESPERADOS=8320016
-ELF_OPENVM_SHA256_ESPERADO=eb1f9641d314a9bacdde0e2dff4650898bcd6be89162e1e0c390c7ff363a168e
-ELF_ZISK_BYTES_ESPERADOS=1417408
-ELF_ZISK_SHA256_ESPERADO=9c3aff6cc38b5d5687428d2877c49281c6348ddecc628a5012e720f12fa8810b
+ELF_OPENVM_BYTES_ESPERADOS=9226760
+ELF_OPENVM_SHA256_ESPERADO=b4b0270ca53ba03a4a06fb25d38801c8b61a64601a153e33ba8c83426affd542
+ELF_ZISK_BYTES_ESPERADOS=1579032
+ELF_ZISK_SHA256_ESPERADO=6f75a2d708ee61a90cf4a43f1fcffd8b3488892aa315e4618ba8748c7ddb237e
 # Pico: el ELF del compilador Docker de `ere` (ruta fija; desde otra ruta el
 # binario cambia). Un pin vacío no coincide con ningún archivo y la receta se
 # niega a correr o a aceptar a pico (fail-closed). Deben coincidir con `ELF_PICO_*` de cmd/conformance/src/level3.rs.
-ELF_PICO_BYTES_ESPERADOS=1444848
-ELF_PICO_SHA256_ESPERADO=134129922ff0e743b6e5c5b4b463c900aa65a55aa12f18fb59b2f0a6275db61c
+ELF_PICO_BYTES_ESPERADOS=1610696
+ELF_PICO_SHA256_ESPERADO=06c8037f8e25d2ff47e9d925b6ac12d8d6f68ee890d4150ef1014124fdf45e16
 
 # La imagen del servidor de Pico que `ere` levanta: la de CPU (un build `cuda`
 # solo prueba en GPU). Un test exige que sea el nombre que arma `ere`.

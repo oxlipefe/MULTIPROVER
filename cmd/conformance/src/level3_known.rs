@@ -203,10 +203,6 @@ mod tests {
         x.to_string()
     }
 
-    /// Lo que `ere` devuelve cuando el guest de Pico agota su heap, tal como
-    /// llega al detalle del fallo.
-    const FIRMA_PICO: &str = "the guest ran out of heap (exit code 134)";
-
     const LISTA: &str = "# comentario\n\nzisk|caso-a|el motivo\nopenvm|caso-a|otro motivo\n";
 
     #[test]
@@ -334,6 +330,19 @@ mod tests {
         assert_eq!(j.inesperados, vec![(s("caso-b"), s("y"))]);
     }
 
+    /// **Con la lista vacía ningún fallo está excusado**: es la que rige hoy, así
+    /// que un caso que falla tiene que salir rojo en cualquier backend.
+    #[test]
+    fn with_an_empty_list_any_failure_is_red() {
+        for b in [Backend::Sp1, Backend::OpenVm, Backend::Zisk, Backend::Pico] {
+            let corte = [s("caso-a"), s("caso-b")];
+            let j = juzgar(b, &corte, &[(s("caso-a"), s("x"))], &[]);
+            assert!(!j.verde(), "{b:?}");
+            assert_eq!(j.inesperados, vec![(s("caso-a"), s("x"))], "{b:?}");
+            assert!(juzgar(b, &corte, &[], &[]).verde(), "{b:?}");
+        }
+    }
+
     /// Un KNOWN arreglado obliga a sacarlo de la lista.
     #[test]
     fn a_known_case_that_passes_is_red() {
@@ -361,56 +370,28 @@ mod tests {
         assert_eq!(j.inesperados.len(), 1);
     }
 
-    /// **La lista versionada se entiende y dice lo que se midió**: ocho casos
-    /// de OpenVM, los mismos ocho de ZisK y de Pico, ninguno de SP1. Si alguien
-    /// agrega o saca una línea sin medir, esto lo ve.
+    /// **La lista versionada se entiende y dice lo que se midió**: ningún
+    /// caso, en ningún backend. Si alguien agrega una línea sin medir, esto lo
+    /// ve.
     #[test]
-    fn the_versioned_list_parses_and_matches_the_measured_cases() {
-        let texto = LISTA_VERSIONADA;
-        let l = parse(texto);
-        let Ok(l) = l else {
-            panic!("la lista versionada no se entiende: {l:?}");
-        };
-        let de = |b: Backend| -> Vec<&str> {
-            l.iter()
-                .filter(|k| k.backend == b)
-                .map(|k| k.caso.as_str())
-                .collect()
-        };
-        assert_eq!(de(Backend::OpenVm).len(), 8);
-        assert_eq!(de(Backend::OpenVm), de(Backend::Zisk));
-        assert_eq!(de(Backend::OpenVm), de(Backend::Pico));
-        assert!(de(Backend::Sp1).is_empty());
-        // Pico con el motivo medido como firma; OpenVM y ZisK sin firma (su
-        // detalle exacto no está registrado). Agregarles una sin medirla haría
-        // rojo el eje; sacársela a Pico lo dejaría excusar cualquier fallo.
-        for k in &l {
-            let esperada = (k.backend == Backend::Pico).then_some(FIRMA_PICO);
-            assert_eq!(k.firma.as_deref(), esperada, "{:?} {}", k.backend, k.caso);
-        }
-        assert!(
-            de(Backend::Zisk)
-                .iter()
-                .all(|c| c.contains("static_call50000_ecrec")
-                    || c.contains("static_call50000_rip160"))
-        );
+    fn the_versioned_list_parses_and_is_empty() {
+        assert_eq!(parse(LISTA_VERSIONADA), Ok(Vec::new()));
     }
 
-    /// **Sin `--known` rige la lista versionada, no una vacía.** Con la vacía,
-    /// OpenVM, ZisK y Pico salen rojos por los 8 de siempre y el eje deja de dar
-    /// señal; con ninguna, nadie se acuerda del flag y el trinquete no corre.
+    /// **Sin `--known` rige la lista versionada**, y el origen lo dice: hoy está
+    /// vacía, así que el contenido solo no la distingue de no haberla cargado.
     #[test]
     fn without_a_file_the_versioned_list_rules() {
         let Ok((l, origen)) = cargar(None) else {
             panic!("la lista versionada tiene que cargarse sin archivo");
         };
-        assert_eq!(l.len(), 24);
+        assert_eq!(Ok(l), parse(LISTA_VERSIONADA));
         assert!(origen.contains(RUTA_LISTA_VERSIONADA), "{origen}");
         assert!(cargar(Some("/no/existe/level3-known.txt")).is_err());
     }
 
     /// **La rama del binario:** los argumentos de una corrida de nivel 3 sin
-    /// `--known` cargan la versionada (no una vacía); `--known` al final, sin
+    /// `--known` cargan la versionada; `--known` al final, sin
     /// archivo, es un error; un archivo que no existe, también.
     #[test]
     fn the_command_line_without_known_uses_the_versioned_list() {
@@ -422,7 +403,6 @@ mod tests {
             panic!("la lista versionada se entiende");
         };
         assert_eq!(l, versionada);
-        assert!(!l.is_empty());
         assert!(origen.contains(RUTA_LISTA_VERSIONADA), "{origen}");
         assert!(desde_args(&args(&["--level3", "--known"])).is_err());
         assert!(desde_args(&args(&["--level3", "--known", "/no/existe/known.txt"])).is_err());

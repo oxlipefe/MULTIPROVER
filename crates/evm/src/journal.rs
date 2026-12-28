@@ -23,9 +23,7 @@ use alloc::vec::Vec;
 use repo_b_common::access_list::AccessList;
 use repo_b_common::account::AccountUpdate;
 use repo_b_common::authorization::{delegation_designator, delegation_target};
-use repo_b_common::primitives::{
-    Address, B256, Bytes, EMPTY_ROOT_HASH, KECCAK256_EMPTY, U256, keccak256,
-};
+use repo_b_common::primitives::{Address, B256, Bytes, EMPTY_ROOT_HASH, KECCAK256_EMPTY, U256};
 use repo_b_common::receipt::Log;
 use repo_b_interpreter::Bytecode;
 use repo_b_interpreter::call::CreateKind;
@@ -35,7 +33,7 @@ use repo_b_interpreter::host::{
 };
 
 use crate::access_recorder::Accesses;
-use crate::code_cache::CodeCache;
+use crate::code_cache::{CodeCache, DepositedCode};
 use crate::error::{InternalError, StateError, VmError};
 use crate::result::StateChanges;
 use crate::state::State;
@@ -187,7 +185,7 @@ pub struct Journal<'a> {
     /// Guarda el código ya analizado: así el revert que saca la entrada se lleva
     /// también sus destinos de salto, y volver a crear en la misma dirección
     /// estrena los suyos.
-    code: BTreeMap<Address, Bytecode>,
+    code: BTreeMap<Address, DepositedCode>,
     /// Los códigos del `State` ya analizados. Los trae y se los lleva el dueño
     /// del bloque; un journal suelto arranca con la suya vacía.
     code_cache: CodeCache,
@@ -485,8 +483,8 @@ impl<'a> Journal<'a> {
     }
 
     fn load_code(&mut self, addr: Address) -> LoadedCode {
-        if let Some(bytecode) = self.code.get(&addr) {
-            return LoadedCode::Overlay(bytecode.clone());
+        if let Some(code) = self.code.get(&addr) {
+            return LoadedCode::Overlay(code.bytecode().clone());
         }
         let code_hash = self.account_info(addr).2;
         let code = match self.state.code(code_hash) {
@@ -607,7 +605,7 @@ impl<'a> Journal<'a> {
     /// Deposita el código de un contrato recién creado (journaled).
     pub fn set_code(&mut self, addr: Address, code: Bytes) {
         self.entries.push(JournalEntry::CodeDeposited { addr });
-        self.code.insert(addr, Bytecode::analyze(code));
+        self.code.insert(addr, DepositedCode::new(code));
     }
 
     /// Marca la dirección como creada en ESTA tx (EIP-6780). Journaled: si el
@@ -694,7 +692,7 @@ impl<'a> Journal<'a> {
             updates
                 .entry(*addr)
                 .or_insert_with(|| empty_update(*addr))
-                .code = Some(code.bytes().clone());
+                .code = Some(code.bytecode().bytes().clone());
         }
         for (addr, storage) in self.storage_changes() {
             updates
@@ -873,11 +871,8 @@ impl<'a> Journal<'a> {
     /// creado en esta tx no existe todavía para el `State`, y su hash real es
     /// lo que EXTCODEHASH/EIP-161 tienen que ver.
     fn code_hash_of(&mut self, addr: Address) -> B256 {
-        if let Some(code) = self.code.get(&addr) {
-            if code.is_empty() {
-                return KECCAK256_EMPTY;
-            }
-            return keccak256(code.code());
+        if let Some(code) = self.code.get_mut(&addr) {
+            return code.hash();
         }
         self.account_info(addr).2
     }

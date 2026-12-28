@@ -762,3 +762,90 @@ fn the_subframe_storage_gate_still_belongs_to_the_context_address() {
 
     assert_eq!(host.slot(SELF, U256::from(1u64)), U256::from(0x2Au64));
 }
+
+// --------------------------------------------------------------- input prestado
+
+/// `MSTORE(0, 0x1111…)`, dos veces la misma STATICCALL con input `[0, 32)` y
+/// salida `[0, 32)`, y al final `RETURN(0, 64)`. La memoria mide 64 bytes.
+fn code_calling_twice_over_its_own_input() -> Vec<u8> {
+    let mut code = vec![0x7F]; // PUSH32
+    code.extend([0x11; 32]);
+    push1(&mut code, 0x00);
+    code.push(0x52); // MSTORE
+    code.push(0x7F);
+    code.extend([0x22; 32]);
+    push1(&mut code, 0x20);
+    code.push(0x52);
+    for _ in 0..2 {
+        for arg in [0x20, 0x00, 0x20, 0x00] {
+            push1(&mut code, arg);
+        }
+        code.push(PUSH20);
+        code.extend_from_slice(TARGET.as_slice());
+        push_gas_request(&mut code, 0xFFFF);
+        code.extend([STATICCALL, 0x50]); // POP
+    }
+    code.extend([PUSH1, 0x40, PUSH1, 0x00, 0xF3]); // RETURN
+    code
+}
+
+#[track_caller]
+fn next_call(interpreter: &mut Interpreter, host: &mut dyn Host) -> CallInputs {
+    match interpreter.run(host) {
+        InterpreterAction::Call(inputs) => *inputs,
+        other => panic!("se esperaba una sub-call, hubo {other:?}"),
+    }
+}
+
+fn answered(byte: u8) -> SubcallOutcome {
+    SubcallOutcome {
+        success: true,
+        output: Bytes::from(vec![byte; 32]),
+        gas_remaining: 0,
+        state_gas: StateGas::default(),
+    }
+}
+
+/// El input sale de la memoria del caller sin copiarla: después de soltarlo, la
+/// segunda call lo presta desde el mismo lugar.
+#[test]
+fn the_input_is_lent_and_not_copied() {
+    let mut host = host_with_live_target();
+    let (mut interpreter, first) = run_until_call(
+        caller_context(&code_calling_twice_over_its_own_input()),
+        &mut host,
+    );
+    assert_eq!(first.input.as_ref(), [0x11; 32]);
+    let lent_from = first.input.as_ptr();
+    drop(first);
+    interpreter.resume(answered(0xAA));
+
+    let second = next_call(&mut interpreter, &mut host);
+    assert_eq!(second.input.as_ref(), [0xAA; 32]);
+    assert_eq!(second.input.as_ptr(), lent_from);
+}
+
+/// Quien retiene el input lo sigue viendo como era al llamar, aunque la salida
+/// caiga encima; y el caller ve la salida. Ninguno de los dos depende de que el
+/// otro haya soltado nada.
+#[test]
+fn a_retained_input_never_sees_what_the_caller_writes_later() {
+    let mut host = host_with_live_target();
+    let (mut interpreter, first) = run_until_call(
+        caller_context(&code_calling_twice_over_its_own_input()),
+        &mut host,
+    );
+    interpreter.resume(answered(0xAA));
+    let second = next_call(&mut interpreter, &mut host);
+    interpreter.resume(answered(0xBB));
+    let outcome = run_to_end(&mut interpreter, &mut host);
+
+    assert_eq!(first.input.as_ref(), [0x11; 32]);
+    assert_eq!(second.input.as_ref(), [0xAA; 32]);
+    let InterpreterOutcome::Success { output, .. } = outcome else {
+        panic!("debía terminar bien: {outcome:?}");
+    };
+    assert_eq!(output.get(..32), Some(&[0xBB; 32][..]));
+    // Lo que está fuera de la ventana sobrevive al préstamo.
+    assert_eq!(output.get(32..), Some(&[0x22; 32][..]));
+}

@@ -5,9 +5,11 @@
 //! no hay alloc — el gas es el acotador de memoria del protocolo), toda la
 //! aritmética de offsets es `checked_*`, y ningún acceso indexa crudo.
 
+use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::ops::{Deref, Range};
 
-use repo_b_common::primitives::U256;
+use repo_b_common::primitives::{Bytes, U256};
 
 use crate::gas::{Gas, cost};
 use crate::result::Halt;
@@ -116,6 +118,40 @@ impl Memory {
                 .unwrap_or(0);
         }
         Ok(())
+    }
+}
+
+/// Una ventana de solo lectura sobre la memoria de un frame suspendido. La
+/// mantiene viva: nada puede escribir debajo de quien la está leyendo.
+pub(crate) struct MemoryWindow {
+    memory: Arc<Memory>,
+    range: Range<usize>,
+}
+
+/// El buffer compartido que `Bytes` envuelve, que es el que sabe adoptar un
+/// dueño ajeno.
+type SharedBuffer = <Bytes as Deref>::Target;
+
+impl MemoryWindow {
+    pub(crate) fn new(memory: Arc<Memory>, offset: u64, len: u64) -> Result<Self, Halt> {
+        let len = usize::try_from(len).map_err(|_| Halt::OutOfOffset)?;
+        let (start, end) = bounds(offset, len)?;
+        Ok(Self {
+            memory,
+            range: start..end,
+        })
+    }
+
+    /// La ventana como `Bytes`: reserva unos pocos bytes, no `len`.
+    pub(crate) fn into_bytes(self) -> Bytes {
+        SharedBuffer::from_owner(self).into()
+    }
+}
+
+impl AsRef<[u8]> for MemoryWindow {
+    fn as_ref(&self) -> &[u8] {
+        // Quien la abre ya comprobó el rango; si no, se lee vacía, sin panic.
+        self.memory.data.get(self.range.clone()).unwrap_or(&[])
     }
 }
 

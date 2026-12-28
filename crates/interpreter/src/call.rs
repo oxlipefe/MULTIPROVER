@@ -68,7 +68,8 @@ pub struct CallInputs {
     pub transfer_value: U256,
     /// `CALLVALUE` que **ve** el sub-frame. En DELEGATECALL es el heredado.
     pub value: U256,
-    /// Calldata del sub-frame (copia de la ventana de memoria del caller).
+    /// Calldata del sub-frame. El intérprete presta la ventana de memoria del
+    /// caller en vez de copiarla: soltarla antes del `resume` evita un clon.
     pub input: Bytes,
     /// Gas del sub-frame: `min(pedido, 63/64)` + stipend.
     pub gas_limit: u64,

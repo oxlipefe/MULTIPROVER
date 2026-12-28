@@ -25,6 +25,7 @@ use serde_json::Value;
 
 use crate::ratchet::{self, ForkCounts, Kind, Measure};
 use crate::revision::Observed;
+use crate::runner::names_any;
 
 /// El release pineado. Su sha256 está en el baseline.
 const PINNED_TAG: &str = "tests-zkevm@v21.0.7";
@@ -67,16 +68,111 @@ impl Expected {
     }
 }
 
+/// Cómo se agrupa lo que rechazó por un witness al que le falta algo.
+const SHORT_WITNESS: &str = "short witness";
+
+/// Un bloque que el release no declara inválido y cuya entrada la EF igual rechaza:
+/// lo alterado es el witness o los bytes, y el fixture no nombra la razón.
+const UNDECLARED: &str = "-";
+
+/// Qué clase de rechazo del guest es la regla que nombra cada `expectException`. La
+/// clase es la de [`class`]. Lo que no esté acá no coincide, y se nombra en el
+/// baseline con su causa.
+const RULES: &[(&str, &[&str])] = &[
+    ("BaseFee", &["INVALID_BASEFEE_PER_GAS"]),
+    (
+        "BlobGasAboveMax",
+        &["TYPE_3_TX_MAX_BLOB_GAS_ALLOWANCE_EXCEEDED"],
+    ),
+    ("BlobGasUsed", &["INCORRECT_BLOB_GAS_USED"]),
+    (
+        "BlockAccessListHash",
+        &["INVALID_BLOCK_ACCESS_LIST", "INVALID_BAL_HASH"],
+    ),
+    (
+        "BlockAccessListTooLarge",
+        &["BLOCK_ACCESS_LIST_GAS_LIMIT_EXCEEDED"],
+    ),
+    ("BlockHash", &["INVALID_BLOCK_HASH"]),
+    ("BlockRlpTooLarge", &["RLP_BLOCK_LIMIT_EXCEEDED"]),
+    ("ExcessBlobGas", &["INCORRECT_EXCESS_BLOB_GAS"]),
+    ("GasLimitBelowMinimum", &["INVALID_GASLIMIT"]),
+    ("GasUsed", &["INVALID_GAS_USED"]),
+    ("RequestsHash", &["INVALID_REQUESTS"]),
+    ("SystemCall", &["SYSTEM_CONTRACT_CALL_FAILED"]),
+    ("SystemContractEmpty", &["SYSTEM_CONTRACT_EMPTY"]),
+    ("Transaction", &["RLP_STRUCTURES_ENCODING"]),
+    (
+        "Signature: el chainId de la tx no es el del bloque",
+        &["INVALID_CHAINID"],
+    ),
+    (
+        "Signature: el chainId del v no es el del bloque",
+        &["INVALID_CHAINID"],
+    ),
+    (
+        "Signature: el chain_id del v de una tx legacy no entra en  bits",
+        &["INVALID_SIGNATURE_VRS"],
+    ),
+    (
+        "Signature: la firma no recupera un punto de la curva",
+        &["INVALID_SIGNATURE_VRS"],
+    ),
+    (
+        "Signature: s por encima de secpkn/ (EIP-)",
+        &["INVALID_SIGNATURE_VRS"],
+    ),
+    (
+        "Signature: v de una tx legacy fuera de {,} y < ",
+        &["INVALID_SIGNATURE_VRS"],
+    ),
+    (
+        "Signature: yParity fuera de {,}",
+        &["INVALID_SIGNATURE_VRS"],
+    ),
+    (
+        "consensus error: invalid transaction: gas limit de la tx excede el gas que le queda al bloque",
+        &["GAS_ALLOWANCE_EXCEEDED"],
+    ),
+    (
+        "consensus error: invalid transaction: gas limit de la tx excede el gas de estado que le queda al bloque",
+        &["GAS_ALLOWANCE_EXCEEDED"],
+    ),
+    (
+        "consensus error: invalid transaction: gas limit de la tx excede ^ -  (EIP-)",
+        &["GAS_LIMIT_EXCEEDS_MAXIMUM"],
+    ),
+    (
+        "consensus error: invalid transaction: initcode de la tx por encima del tope del fork (EIP-)",
+        &["INITCODE_SIZE_EXCEEDED"],
+    ),
+    (
+        "consensus error: invalid transaction: nonce en el máximo de u (EIP-)",
+        &["NONCE_IS_MAX"],
+    ),
+    (
+        "consensus error: invalid transaction: blob versioned hash con version distinta de KZG (#)",
+        &["TYPE_3_TX_INVALID_BLOB_VERSIONED_HASH"],
+    ),
+    (
+        "consensus error: invalid transaction: tx tipo  con to = None (EIP- prohíbe set-code-create)",
+        &["TYPE_4_TX_CONTRACT_CREATION"],
+    ),
+    (
+        "consensus error: insufficient balance: required , available ",
+        &["INSUFFICIENT_ACCOUNT_FUNDS"],
+    ),
+    (
+        "consensus error: nonce invalid: expected , got ",
+        &["NONCE_MISMATCH_TOO_HIGH", "NONCE_MISMATCH_TOO_LOW"],
+    ),
+];
+
 /// Lo que pasó con un bloque.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Outcome {
-    /// Los 43 bytes coinciden. `reason` es la del guest, vacía si validó;
-    /// `short_witness`, si rechazó porque al witness le falta algo.
-    Match {
-        expected: Expected,
-        reason: String,
-        short_witness: bool,
-    },
+    /// Los 43 bytes coinciden. `class` es la del rechazo del guest, vacía si validó.
+    Match { expected: Expected, class: String },
     /// El fixture no trae ni entrada ni salida.
     WithoutBytes,
     /// No coinciden, o el fixture no se entiende.
@@ -92,6 +188,9 @@ struct Failure {
     detail: String,
 }
 
+/// `expectException` (o [`UNDECLARED`]) → clase del rechazo → bloques.
+type Reasons = BTreeMap<String, BTreeMap<String, u64>>;
+
 #[derive(Debug, Default)]
 pub struct Report {
     files: u32,
@@ -106,33 +205,33 @@ pub struct Report {
     /// que leyó hasta rechazar, y el motor necesitó otra cosa antes. Esa regla la
     /// juzga el eje de bloques.
     short_witness: ForkCounts,
-    /// Por qué rechazó el guest, en los bloques donde la EF también rechaza. No
-    /// decide el gate: es lo que delata un rechazo por la razón equivocada.
-    reasons: BTreeMap<(Expected, String), u64>,
+    /// Los bloques donde la EF y el guest rechazan, por lo que el fixture declara y
+    /// la clase de rechazo del guest. La salida no dice la razón, así que sin esto un
+    /// rechazo por la regla equivocada pasaría.
+    reasons: Reasons,
     revision: Observed,
     failures: Vec<Failure>,
 }
 
 impl Report {
-    fn record(&mut self, network: &str, case: String, exception: bool, outcome: Outcome) {
+    fn record(&mut self, network: &str, case: String, exception: Option<&str>, outcome: Outcome) {
         match outcome {
-            Outcome::Match {
-                expected,
-                reason,
-                short_witness,
-            } => {
+            Outcome::Match { expected, class } => {
                 let counts = match expected {
                     Expected::Valid => &mut self.valid,
                     Expected::Rejected => &mut self.rejected,
                     Expected::Sentinel => &mut self.sentinel,
                 };
                 ratchet::bump(counts, network, 1);
-                if exception && short_witness {
+                if exception.is_some() && class == SHORT_WITNESS {
                     ratchet::bump(&mut self.short_witness, network, 1);
                 }
                 if expected != Expected::Valid {
-                    let entry = self.reasons.entry((expected, reason)).or_default();
-                    *entry = entry.saturating_add(1);
+                    let classes = self
+                        .reasons
+                        .entry(exception.unwrap_or(UNDECLARED).to_owned())
+                        .or_default();
+                    ratchet::bump(classes, &class, 1);
                 }
             }
             Outcome::WithoutBytes => ratchet::bump(&mut self.without_bytes, network, 1),
@@ -247,7 +346,7 @@ fn run_file(root: &Path, path: &Path, report: &mut Report) -> Result<(), String>
             report.record(
                 network,
                 format!("{label}::{case} #{i}"),
-                block.get("expectException").is_some(),
+                block.get("expectException").and_then(Value::as_str),
                 run_fixture_block(block),
             );
         }
@@ -296,12 +395,10 @@ fn compare(input: &[u8], output: &[u8]) -> Outcome {
             detail: format!("se esperaba {expected:?}"),
         };
     };
-    let reason = reason(&verdict);
     if verdict.encode() == output {
         return Outcome::Match {
             expected,
-            reason,
-            short_witness: is_short_witness(&verdict),
+            class: class(&verdict),
         };
     }
     let kind = match (expected, &verdict) {
@@ -312,7 +409,7 @@ fn compare(input: &[u8], output: &[u8]) -> Outcome {
     };
     Outcome::Fail {
         kind,
-        detail: format!("se esperaba {expected:?}; el guest: {reason}"),
+        detail: format!("se esperaba {expected:?}; el guest: {}", class(&verdict)),
     }
 }
 
@@ -332,30 +429,61 @@ fn is_short_witness(verdict: &Verdict) -> bool {
     }
 }
 
-/// El rechazo en una línea, sin los valores del caso —ni hashes ni números—: así
-/// agrupa por causa.
-fn reason(verdict: &Verdict) -> String {
-    let full = match verdict {
-        Verdict::Unreadable(e) => format!("{e:?}"),
-        Verdict::Judged { result: Ok(()), .. } => String::new(),
-        Verdict::Judged {
-            result: Err(Reject::Block(e)),
-            ..
-        } => format!("{e:?}"),
-        Verdict::Judged { result: Err(e), .. } => format!("{e:?}"),
+/// La clase del rechazo, sin los valores del caso: el nombre de la regla, y donde el
+/// guest solo da un texto, ese texto. Vacía si validó.
+fn class(verdict: &Verdict) -> String {
+    if is_short_witness(verdict) {
+        return SHORT_WITNESS.to_owned();
+    }
+    let error = match verdict {
+        Verdict::Unreadable(e) => return format!("Unreadable: {}", variant(e)),
+        Verdict::Judged { result: Ok(()), .. } => return String::new(),
+        Verdict::Judged { result: Err(e), .. } => e,
     };
-    full.split(' ')
-        .map(|word| if word.contains("0x") { "#" } else { word })
-        .collect::<Vec<_>>()
-        .join(" ")
+    match error {
+        Reject::Block(GuestError::Block(e)) => variant(e),
+        Reject::Block(GuestError::Vm { message, .. }) => without_values(message),
+        Reject::Block(GuestError::Signature(message)) => {
+            // `tx N: motivo`.
+            let motive = message
+                .split_once(": ")
+                .map_or(message.as_str(), |(_, m)| m);
+            format!("Signature: {}", without_values(motive))
+        }
+        Reject::Block(e) => variant(e),
+        e => variant(e),
+    }
+}
+
+/// El nombre de la variante de un error, sin sus campos.
+fn variant(error: &impl std::fmt::Debug) -> String {
+    format!("{error:?}")
         .chars()
-        .filter(|c| !c.is_ascii_digit())
-        .take(REASON_CHARS)
+        .take_while(char::is_ascii_alphanumeric)
         .collect()
 }
 
-/// Cuánto de una razón distingue una causa de otra.
-const REASON_CHARS: usize = 140;
+/// Un texto sin hashes ni números, para que agrupe por causa.
+fn without_values(text: &str) -> String {
+    let mut parts = text.split("0x");
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        out.push('#');
+        out.push_str(part.trim_start_matches(|c: char| c.is_ascii_hexdigit()));
+    }
+    out.retain(|c| !c.is_ascii_digit());
+    out
+}
+
+/// ¿La clase es la regla que el fixture declara violada? Sin declaración, o con un
+/// witness al que le falta algo, no hay regla que contrastar.
+fn names_the_rule(exception: &str, class: &str) -> bool {
+    exception == UNDECLARED
+        || class == SHORT_WITNESS
+        || RULES
+            .iter()
+            .any(|(rule, names)| *rule == class && names_any(exception, names))
+}
 
 pub fn print_report(report: &Report) {
     eprintln!("== {PINNED_TAG}: {} archivos ==", report.files);
@@ -376,10 +504,16 @@ pub fn print_report(report: &Report) {
         }
     }
     eprintln!("== razones del guest en lo que la EF también rechaza ==");
-    let mut rows: Vec<_> = report.reasons.iter().collect();
-    rows.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
-    for ((expected, reason), count) in rows {
-        eprintln!("{count:>7}  {expected:?}  {reason}");
+    for (exception, classes) in &report.reasons {
+        eprintln!("{exception}");
+        for (class, count) in classes {
+            let mark = if names_the_rule(exception, class) {
+                ""
+            } else {
+                "  [otra regla]"
+            };
+            eprintln!("  {count:>7}  {class}{mark}");
+        }
     }
     eprintln!("== no coinciden: {} ==", report.failures.len());
     for failure in report.failures.iter().take(MAX_PRINTED_FAILURES) {
@@ -432,16 +566,81 @@ fn check_against(report: &Report, baseline: &Value) -> Result<(), String> {
         ],
     );
     let known = check_known(report, baseline);
-    match (counts, known) {
-        (Ok(()), Ok(known)) => {
-            eprintln!(
-                "[KNOWN] {known} bloques no coinciden y están nombrados en el baseline con su causa."
-            );
-            eprintln!("[baseline] cada red coincide con su pin.");
-            Ok(())
+    let reasons = check_reasons(report, baseline);
+    let errors: Vec<String> = [counts.err(), reasons.err(), known.as_ref().err().cloned()]
+        .into_iter()
+        .flatten()
+        .collect();
+    if !errors.is_empty() {
+        return Err(errors.join("\n"));
+    }
+    eprintln!(
+        "[KNOWN] {} bloques no coinciden y están nombrados en el baseline con su causa.",
+        known.unwrap_or_default()
+    );
+    eprintln!("[baseline] cada red coincide con su pin.");
+    Ok(())
+}
+
+/// Los rechazos son los de `reasons`, conteo por conteo, y los que no nombran la regla
+/// que el fixture declara son exactamente los de `other_rule`, cada uno con su causa.
+fn check_reasons(report: &Report, baseline: &Value) -> Result<(), String> {
+    let malformed = "`reasons` u `other_rule` del baseline están mal formados";
+    let pinned: Reasons = baseline
+        .get("reasons")
+        .cloned()
+        .and_then(|value| serde_json::from_value(value).ok())
+        .ok_or(malformed)?;
+    let mut accepted = BTreeSet::new();
+    let entries = baseline.get("other_rule").and_then(Value::as_array);
+    for entry in entries.ok_or(malformed)? {
+        let text = |field: &str| entry.get(field).and_then(Value::as_str).ok_or(malformed);
+        text("cause")?;
+        accepted.insert((text("exception")?, text("class")?));
+    }
+    let rows = |reasons: &Reasons| -> BTreeMap<(String, String), u64> {
+        reasons
+            .iter()
+            .flat_map(|(exception, classes)| {
+                classes
+                    .iter()
+                    .map(|(class, count)| ((exception.clone(), class.clone()), *count))
+            })
+            .collect()
+    };
+    let (observed, pinned) = (rows(&report.reasons), rows(&pinned));
+    let mut diffs = Vec::new();
+    for key in observed
+        .keys()
+        .chain(pinned.keys())
+        .collect::<BTreeSet<_>>()
+    {
+        let (now, pin) = (observed.get(key), pinned.get(key));
+        if now != pin {
+            diffs.push(format!(
+                "reasons: {} → {}: {} bloques, el pin dice {}",
+                key.0,
+                key.1,
+                now.unwrap_or(&0),
+                pin.unwrap_or(&0)
+            ));
         }
-        (Err(a), Err(b)) => Err(format!("{a}\n{b}")),
-        (Err(e), _) | (_, Err(e)) => Err(e),
+    }
+    let other: BTreeSet<_> = observed
+        .keys()
+        .filter(|(exception, class)| !names_the_rule(exception, class))
+        .map(|(exception, class)| (exception.as_str(), class.as_str()))
+        .collect();
+    for (exception, class) in other.symmetric_difference(&accepted) {
+        diffs.push(format!(
+            "other_rule: {exception} → {class} se rechaza por otra regla y no está en la \
+             lista, o está y ya no pasa"
+        ));
+    }
+    if diffs.is_empty() {
+        Ok(())
+    } else {
+        Err(diffs.join("\n"))
     }
 }
 
@@ -593,23 +792,96 @@ mod tests {
             "sentinel_by_fork",
             "without_bytes_by_fork",
             "rejected_by_short_witness_by_fork",
+            "reasons",
+            "other_rule",
             "la lista dice que falla",
         ] {
             assert!(e.contains(field), "falta `{field}` en: {e}");
         }
     }
 
-    #[test]
-    fn a_reason_groups_by_cause_and_not_by_value() {
-        let missing = |hash: &str| Verdict::Judged {
+    fn rejected(error: GuestError) -> Verdict {
+        Verdict::Judged {
             request_root: [0; 32],
             chain_id: 1,
-            result: Err(Reject::Block(GuestError::Vm {
-                message: format!("el witness no alcanza: falta nodo 0x{hash} del trie"),
+            result: Err(Reject::Block(error)),
+        }
+    }
+
+    #[test]
+    fn a_class_groups_by_rule_and_not_by_value() {
+        let vm = |message: &str| {
+            class(&rejected(GuestError::Vm {
+                message: message.to_owned(),
                 tx: Some(3),
-            })),
+            }))
         };
-        assert_eq!(reason(&missing("ab12")), reason(&missing("cd34")));
-        assert!(is_short_witness(&missing("ab12")));
+        assert_eq!(
+            vm("el witness no alcanza: falta nodo 0xab12 del trie"),
+            SHORT_WITNESS
+        );
+        assert_eq!(vm("nonce 0xab12, espera 7"), "nonce #, espera ");
+        assert_eq!(
+            class(&rejected(GuestError::Signature(
+                "tx 12: yParity".to_owned()
+            ))),
+            "Signature: yParity"
+        );
+        assert_eq!(
+            class(&rejected(GuestError::SystemContractEmpty(
+                alloy_primitives::Address::ZERO
+            ))),
+            "SystemContractEmpty"
+        );
+        assert_eq!(
+            class(&rejected(GuestError::Block(
+                repo_b_block::BlockError::LogsBloom
+            ))),
+            "LogsBloom"
+        );
+    }
+
+    /// Rechazar por otra regla que la declarada rompe el eje, igual que un conteo que
+    /// se mueve; lo que está en la lista tiene que seguir pasando.
+    #[test]
+    fn a_rejection_by_another_rule_is_refused_unless_it_is_named() {
+        let report = |exception: Option<&str>, class: &str| {
+            let mut report = Report::default();
+            let outcome = Outcome::Match {
+                expected: Expected::Rejected,
+                class: class.to_owned(),
+            };
+            report.record("Amsterdam", "a #0".to_owned(), exception, outcome);
+            report
+        };
+        let baseline = |exception: &str, class: &str, other_rule: Value| {
+            serde_json::json!({
+                "reasons": {exception: {class: 1}},
+                "other_rule": other_rule,
+            })
+        };
+        let gas = "BlockException.X|BlockException.INVALID_GAS_USED";
+        let none = || serde_json::json!([]);
+        let named = serde_json::json!([{"cause": "c", "exception": gas, "class": "LogsBloom"}]);
+
+        let right = report(Some(gas), "GasUsed");
+        assert_eq!(
+            check_reasons(&right, &baseline(gas, "GasUsed", none())),
+            Ok(())
+        );
+        let wrong = report(Some(gas), "LogsBloom");
+        assert!(check_reasons(&wrong, &baseline(gas, "LogsBloom", none())).is_err());
+        assert_eq!(
+            check_reasons(&wrong, &baseline(gas, "LogsBloom", named.clone())),
+            Ok(())
+        );
+        assert!(check_reasons(&right, &baseline(gas, "GasUsed", named)).is_err());
+        assert!(check_reasons(&wrong, &baseline(gas, "GasUsed", none())).is_err());
+        assert!(check_reasons(&right, &serde_json::json!({"reasons": {}})).is_err());
+
+        for (exception, class) in [(None, "LogsBloom"), (Some(gas), SHORT_WITNESS)] {
+            let pin = baseline(exception.unwrap_or(UNDECLARED), class, none());
+            assert_eq!(check_reasons(&report(exception, class), &pin), Ok(()));
+        }
     }
 }

@@ -1,5 +1,5 @@
 {
-  "_comment": "Trinquete del eje stateless de la EF, por red y EXACTO en los dos sentidos: menos es regresión, más se firma moviendo este archivo en un commit explícito. La unidad es el bloque: 33 841 con `statelessInputBytes`, comparados byte a byte contra `statelessOutputBytes` y contados por la salida que la EF espera. `rejected_by_short_witness_by_fork` son bloques declarados inválidos cuya salida coincide porque al motor no le alcanza el witness antes de llegar a la regla que violan: no son evidencia de esa regla, que la juzga el eje de bloques. `known_failures` nombra uno por uno los bloques que no coinciden, con su causa.",
+  "_comment": "Trinquete del eje stateless de la EF, por red y EXACTO en los dos sentidos: menos es regresión, más se firma moviendo este archivo en un commit explícito. La unidad es el bloque: 33 841 con `statelessInputBytes`, comparados byte a byte contra `statelessOutputBytes` y contados por la salida que la EF espera. `rejected_by_short_witness_by_fork` son bloques declarados inválidos cuya salida coincide porque al motor no le alcanza el witness antes de llegar a la regla que violan: no son evidencia de esa regla, que la juzga el eje de bloques. `known_failures` nombra uno por uno los bloques que no coinciden, con su causa. `reasons` cuenta cada rechazo por el `expectException` del fixture (`-` si no declara ninguno: lo alterado es el witness o los bytes) y por la clase de rechazo del guest; `short witness` no se contrasta con ninguna regla. `other_rule` nombra los rechazos cuya clase no es la regla declarada, con su causa.",
   "tag": "tests-zkevm@v21.0.7",
   "sha256": "240685d8c50a0b8efbe9f911cd78c34552101124d99fb7add475deb6397a0e56",
   "valid_by_fork": {
@@ -21,6 +21,195 @@
     "Amsterdam": 1017,
     "BPO2ToAmsterdamAtTime15k": 11
   },
+  "_without_bytes": "Por qué no hay bytes en `without_bytes_by_fork`: el generador del release los omite. Amsterdam, 40: 20 son de tests que piden no generarlos (12 `test_partial_request_records` y 8 `test_system_contract_errors`, los de contratos de sistema que llegan al límite de gas o se quedan sin él) y no traen witness; 20 son `test_invalid_multi_type_requests`, cuya lista de requests —repetida, fuera de orden, de tipo desconocido o sin byte de tipo— no tiene forma tipada, y el input SSZ solo lleva requests tipados. Transición, 185: 183 son anteriores a la activación y el formato solo existe en Amsterdam; a 2 les falta un campo del header de Amsterdam (el hash de la lista de accesos o el slot), así que no decodifican como bloque del fork.",
+  "reasons": {
+    "-": {
+      "Chain": 4,
+      "NoParent": 1,
+      "NumberNotParentPlusOne": 2,
+      "Signature: el chainId del v no es el del bloque": 1,
+      "Unreadable: MissingSchema": 2,
+      "Unreadable: Ssz": 6,
+      "Unreadable: UnknownSchema": 2,
+      "VersionedHashes": 7,
+      "WitnessHeader": 2,
+      "internal error: state access error: database error: nodo de trie ilegible: RLP node too large": 1,
+      "internal error: state access error: database error: nodo de trie ilegible: branch node values are not supported": 1,
+      "internal error: state access error: database error: nodo de trie ilegible: input too short": 1,
+      "short witness": 54
+    },
+    "BlockException.BLOB_GAS_USED_ABOVE_LIMIT|BlockException.INCORRECT_BLOB_GAS_USED": {
+      "BlobGasUsed": 22
+    },
+    "BlockException.BLOCK_ACCESS_LIST_GAS_LIMIT_EXCEEDED": {
+      "BlockAccessListTooLarge": 7
+    },
+    "BlockException.GAS_USED_OVERFLOW|TransactionException.GAS_ALLOWANCE_EXCEEDED": {
+      "consensus error: invalid transaction: gas limit de la tx excede el gas que le queda al bloque": 31
+    },
+    "BlockException.INCORRECT_BLOB_GAS_USED": {
+      "BlobGasUsed": 462
+    },
+    "BlockException.INCORRECT_BLOCK_FORMAT": {
+      "BlockAccessListHash": 2
+    },
+    "BlockException.INCORRECT_EXCESS_BLOB_GAS": {
+      "ExcessBlobGas": 3759
+    },
+    "BlockException.INVALID_BAL_HASH|BlockException.INVALID_BLOCK_HASH": {
+      "BlockHash": 1
+    },
+    "BlockException.INVALID_BASEFEE_PER_GAS": {
+      "BaseFee": 1
+    },
+    "BlockException.INVALID_BLOCK_ACCESS_LIST": {
+      "BlockAccessListHash": 91
+    },
+    "BlockException.INVALID_BLOCK_ACCESS_LIST|BlockException.INVALID_GAS_USED": {
+      "BlockAccessListHash": 1
+    },
+    "BlockException.INVALID_DEPOSIT_EVENT_LAYOUT": {
+      "short witness": 23
+    },
+    "BlockException.INVALID_GASLIMIT|BlockException.BLOCK_ACCESS_LIST_GAS_LIMIT_EXCEEDED": {
+      "GasLimitBelowMinimum": 2
+    },
+    "BlockException.INVALID_GAS_USED": {
+      "GasUsed": 3
+    },
+    "BlockException.INVALID_REQUESTS": {
+      "RequestsHash": 29
+    },
+    "BlockException.INVALID_WITHDRAWALS_ROOT|BlockException.INVALID_BLOCK_HASH": {
+      "BlockHash": 3
+    },
+    "BlockException.RLP_BLOCK_LIMIT_EXCEEDED": {
+      "BlockRlpTooLarge": 1
+    },
+    "BlockException.RLP_STRUCTURES_ENCODING|TransactionException.TYPE_3_TX_CONTRACT_CREATION": {
+      "VersionedHashes": 1
+    },
+    "BlockException.RLP_STRUCTURES_ENCODING|TransactionException.TYPE_3_TX_WITH_FULL_BLOBS": {
+      "Transaction": 3
+    },
+    "BlockException.SYSTEM_CONTRACT_CALL_FAILED": {
+      "SystemCall": 12
+    },
+    "BlockException.SYSTEM_CONTRACT_EMPTY": {
+      "SystemContractEmpty": 2,
+      "short witness": 2
+    },
+    "TransactionException.GAS_ALLOWANCE_EXCEEDED": {
+      "consensus error: invalid transaction: gas limit de la tx excede el gas de estado que le queda al bloque": 11,
+      "consensus error: invalid transaction: gas limit de la tx excede el gas que le queda al bloque": 62
+    },
+    "TransactionException.GAS_LIMIT_EXCEEDS_MAXIMUM": {
+      "consensus error: invalid transaction: gas limit de la tx excede ^ -  (EIP-)": 6
+    },
+    "TransactionException.INITCODE_SIZE_EXCEEDED": {
+      "consensus error: invalid transaction: initcode de la tx por encima del tope del fork (EIP-)": 6
+    },
+    "TransactionException.INSUFFICIENT_ACCOUNT_FUNDS": {
+      "consensus error: insufficient balance: required , available ": 106,
+      "short witness": 207
+    },
+    "TransactionException.INSUFFICIENT_ACCOUNT_FUNDS|TransactionException.GASLIMIT_PRICE_PRODUCT_OVERFLOW": {
+      "Transaction": 1
+    },
+    "TransactionException.INSUFFICIENT_ACCOUNT_FUNDS|TransactionException.INTRINSIC_GAS_TOO_LOW": {
+      "short witness": 46
+    },
+    "TransactionException.INSUFFICIENT_MAX_FEE_PER_BLOB_GAS": {
+      "short witness": 2
+    },
+    "TransactionException.INSUFFICIENT_MAX_FEE_PER_GAS": {
+      "short witness": 5
+    },
+    "TransactionException.INTRINSIC_GAS_BELOW_FLOOR_GAS_COST": {
+      "short witness": 213
+    },
+    "TransactionException.INTRINSIC_GAS_TOO_LOW": {
+      "short witness": 446
+    },
+    "TransactionException.INTRINSIC_GAS_TOO_LOW|TransactionException.INTRINSIC_GAS_BELOW_FLOOR_GAS_COST": {
+      "short witness": 53
+    },
+    "TransactionException.INVALID_CHAINID": {
+      "Signature: el chainId de la tx no es el del bloque": 4,
+      "Signature: el chainId del v no es el del bloque": 2
+    },
+    "TransactionException.INVALID_SIGNATURE_VRS": {
+      "Signature: el chain_id del v de una tx legacy no entra en  bits": 2,
+      "Signature: la firma no recupera un punto de la curva": 4,
+      "Signature: s por encima de secpkn/ (EIP-)": 2,
+      "Signature: yParity fuera de {,}": 16
+    },
+    "TransactionException.INVALID_SIGNATURE_VRS|TransactionException.INVALID_CHAINID": {
+      "Signature: v de una tx legacy fuera de {,} y < ": 1
+    },
+    "TransactionException.NONCE_IS_MAX": {
+      "consensus error: invalid transaction: nonce en el máximo de u (EIP-)": 3
+    },
+    "TransactionException.NONCE_MISMATCH_TOO_HIGH": {
+      "consensus error: nonce invalid: expected , got ": 1,
+      "short witness": 1
+    },
+    "TransactionException.NONCE_MISMATCH_TOO_LOW": {
+      "consensus error: nonce invalid: expected , got ": 1,
+      "short witness": 1
+    },
+    "TransactionException.PRIORITY_GREATER_THAN_MAX_FEE_PER_GAS": {
+      "short witness": 2
+    },
+    "TransactionException.SENDER_NOT_EOA": {
+      "short witness": 15
+    },
+    "TransactionException.TYPE_3_TX_BLOB_COUNT_EXCEEDED": {
+      "short witness": 3
+    },
+    "TransactionException.TYPE_3_TX_CONTRACT_CREATION": {
+      "VersionedHashes": 1
+    },
+    "TransactionException.TYPE_3_TX_INVALID_BLOB_VERSIONED_HASH": {
+      "consensus error: invalid transaction: blob versioned hash con version distinta de KZG (#)": 4,
+      "short witness": 5
+    },
+    "TransactionException.TYPE_3_TX_MAX_BLOB_GAS_ALLOWANCE_EXCEEDED|TransactionException.TYPE_3_TX_BLOB_COUNT_EXCEEDED": {
+      "BlobGasAboveMax": 7,
+      "short witness": 1
+    },
+    "TransactionException.TYPE_3_TX_ZERO_BLOBS": {
+      "short witness": 2
+    },
+    "TransactionException.TYPE_4_EMPTY_AUTHORIZATION_LIST": {
+      "short witness": 1
+    },
+    "TransactionException.TYPE_4_TX_CONTRACT_CREATION": {
+      "consensus error: invalid transaction: tx tipo  con to = None (EIP- prohíbe set-code-create)": 1
+    }
+  },
+  "other_rule": [
+    {
+      "cause": "Una lista de accesos con cuentas repetidas o fuera de orden: el guest no comprueba su formato, la compara por hash con la que produce la ejecución, que siempre está ordenada.",
+      "exception": "BlockException.INCORRECT_BLOCK_FORMAT",
+      "class": "BlockAccessListHash"
+    },
+    {
+      "cause": "Una tx de blobs sin destinatario. El guest la decodifica y la rechaza antes de ejecutar, porque el fixture declara cero `versioned_hashes` y la tx trae los suyos: la regla de la creación no llega a mirarse.",
+      "exception": "BlockException.RLP_STRUCTURES_ENCODING|TransactionException.TYPE_3_TX_CONTRACT_CREATION",
+      "class": "VersionedHashes"
+    },
+    {
+      "cause": "El mismo caso, declarado solo con el nombre de la tx.",
+      "exception": "TransactionException.TYPE_3_TX_CONTRACT_CREATION",
+      "class": "VersionedHashes"
+    },
+    {
+      "cause": "Un `gasPrice` de más de 128 bits: el guest no lo decodifica, así que rechaza antes de calcular el costo que el remitente no puede pagar.",
+      "exception": "TransactionException.INSUFFICIENT_ACCOUNT_FUNDS|TransactionException.GASLIMIT_PRICE_PRODUCT_OVERFLOW",
+      "class": "Transaction"
+    }
+  ],
   "known_failures": [
     {
       "cause": "El motor lee el bytecode de una cuenta por su `code_hash` del estado previo aunque el bloque ya haya escrito ese mismo bytecode en otra cuenta; la especificación lo sirve de lo escrito y no lo pone en el witness. Un bloque válido queda sin validar.",
@@ -58,11 +247,17 @@
       ]
     },
     {
-      "cause": "Un nodo de trie con un camino más largo que una clave: el decoder de nodos aborta en vez de devolver un error. Solo existe en un estado armado a mano.",
+      "cause": "Un nodo de trie cuyo camino, él solo, mide más de 64 nibbles: al leer la cuenta o el slot, `alloy-trie` 0.9.5 (`nodes/mod.rs:167`, `unpack_path_to_nibbles`) afirma que el camino entra en 32 bytes y aborta en vez de devolver un error. Solo existe en un estado armado a mano.",
       "kind": "panic",
       "blocks": [
         "for_amsterdam/amsterdam/eip8025_optional_proofs/witness_state_malformed_nodes/witness_state_secured_storage_trie_path_length.json::test_witness_state_secured_storage_trie_path_length[fork_Amsterdam-blockchain_test-leaf_segment_exceeds_key_length] #0",
-        "for_amsterdam/amsterdam/eip8025_optional_proofs/witness_state_malformed_nodes/witness_state_secured_trie_path_length.json::test_witness_state_secured_trie_path_length[fork_Amsterdam-blockchain_test-leaf_segment_exceeds_key_length] #0",
+        "for_amsterdam/amsterdam/eip8025_optional_proofs/witness_state_malformed_nodes/witness_state_secured_trie_path_length.json::test_witness_state_secured_trie_path_length[fork_Amsterdam-blockchain_test-leaf_segment_exceeds_key_length] #0"
+      ]
+    },
+    {
+      "cause": "Caminos que por separado entran y sumados pasan de 64 nibbles: la lectura no aborta; aborta el cálculo del post-state root, cuando borrar un hijo funde el branch con el nodo de abajo (`Sparse::assemble`) y `nybbles` 0.4.8 (`nibbles.rs:1011`, `extend_check`) afirma que la concatenación entra en su capacidad. Solo existe en un estado armado a mano.",
+      "kind": "panic",
+      "blocks": [
         "for_amsterdam/amsterdam/eip8025_optional_proofs/witness_state_malformed_nodes/witness_state_secured_trie_path_length_on_collapse.json::test_witness_state_secured_trie_path_length_on_collapse[fork_Amsterdam-blockchain_test] #0"
       ]
     }

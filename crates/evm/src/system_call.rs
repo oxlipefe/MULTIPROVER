@@ -34,12 +34,12 @@ use repo_b_interpreter::result::InterpreterOutcome;
 use repo_b_interpreter::schedule::AccessCosts;
 use repo_b_interpreter::{StateGas, amsterdam};
 
-use crate::code_cache::CodeCache;
 use crate::error::{InternalError, VmError};
 use crate::execution::{TxOutcome, halt_reason, host_env};
 use crate::frames::{self, Frame, PlainRunner};
 use crate::journal::Journal;
 use crate::result::ExecutionResult;
+use crate::scratch::Scratch;
 use crate::state::State;
 use crate::tx_gas::BlockGas;
 use crate::types::{BlockEnv, SYSTEM_ADDRESS, SYSTEM_CALL_GAS_LIMIT, Spec};
@@ -107,7 +107,7 @@ pub(crate) fn execute_system_call(
     state: &dyn State,
     to: Address,
     data: Bytes,
-    code_cache: &mut CodeCache,
+    scratch: &mut Scratch,
 ) -> Result<TxOutcome, VmError> {
     let journal = Journal::new(state, env.spec).with_frame_context(
         host_env(env)?,
@@ -120,9 +120,9 @@ pub(crate) fn execute_system_call(
             blob_hashes: Vec::new(),
         },
     );
-    let mut journal = journal.with_code_cache(core::mem::take(code_cache));
+    let mut journal = journal.with_scratch(core::mem::take(scratch));
     let result = run_system_call(&mut journal, env, to, data);
-    *code_cache = journal.take_code_cache();
+    *scratch = journal.take_scratch();
     journal.state_error_wins(result)
 }
 
@@ -202,12 +202,13 @@ fn run_system_call(
     };
     // El checkpoint es el mismo contrato que el del frame raíz de una tx:
     // `frames::run` commitea si el frame termina en éxito y revierte si no.
+    let buffers = journal.scratch.buffers.take();
     let checkpoint = journal.checkpoint();
     let (outcome, _state_gas) = frames::run(
         journal,
         &mut PlainRunner,
         Frame::call(
-            Interpreter::with_meter(context, gas, state_gas, env.spec),
+            Interpreter::with_buffers(context, gas, state_gas, env.spec, buffers),
             SYSTEM_CALL_GAS_LIMIT,
             checkpoint,
         ),

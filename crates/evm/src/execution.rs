@@ -37,11 +37,11 @@ use repo_b_interpreter::schedule::AccessCosts;
 use repo_b_interpreter::{StateGas, amsterdam};
 
 use crate::access_recorder::Accesses;
-use crate::code_cache::CodeCache;
 use crate::error::{ConsensusError, HaltReason, InternalError, VmError};
 use crate::frames::{self, CreateOpening, Frame, PlainRunner};
 use crate::journal::{Checkpoint, Journal};
 use crate::result::{ExecutionResult, StateChanges};
+use crate::scratch::Scratch;
 use crate::state::State;
 use crate::tx_gas::{BlockGas, EvmGas};
 use crate::types::{BlockEnv, Spec};
@@ -596,8 +596,9 @@ fn open_call_root(
         is_static: false,
         depth: 0,
     };
+    let buffers = journal.scratch.buffers.take();
     Ok(RootStart::Frame(Box::new(Frame::call(
-        Interpreter::with_meter(context, meter.gas, meter.state, request.env.spec),
+        Interpreter::with_buffers(context, meter.gas, meter.state, request.env.spec, buffers),
         gas.execution,
         checkpoint,
     ))))
@@ -610,14 +611,14 @@ fn open_call_root(
 /// sobre el resultado, incluido un rechazo de consenso que se haya computado
 /// sobre la cuenta vacía con la que el journal respondió.
 ///
-/// `code_cache` vuelve también si la tx falla: lo que analizó sigue siendo cierto.
+/// `scratch` vuelve también si la tx falla: lo que se puede reusar no depende de eso.
 pub(crate) fn execute_tx(
     request: &TxRequest<'_>,
-    code_cache: &mut CodeCache,
+    scratch: &mut Scratch,
 ) -> Result<TxOutcome, VmError> {
-    let mut journal = open_journal(request)?.with_code_cache(core::mem::take(code_cache));
+    let mut journal = open_journal(request)?.with_scratch(core::mem::take(scratch));
     let result = run_tx(&mut journal, request);
-    *code_cache = journal.take_code_cache();
+    *scratch = journal.take_scratch();
     journal.state_error_wins(result)
 }
 

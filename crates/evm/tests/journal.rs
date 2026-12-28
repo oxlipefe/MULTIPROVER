@@ -7,7 +7,7 @@
 mod support;
 
 use repo_b_common::access_list::{AccessList, AccessListItem};
-use repo_b_common::primitives::{Address, B256, Bytes, KECCAK256_EMPTY, U256};
+use repo_b_common::primitives::{Address, B256, Bytes, KECCAK256_EMPTY, U256, keccak256};
 use repo_b_common::receipt::Log;
 use repo_b_evm::error::StateError;
 use repo_b_evm::journal::Journal;
@@ -948,4 +948,29 @@ fn a_reverted_code_is_not_served() {
     journal.revert_to(outer);
     assert!(journal.code_of(EXTERNAL).is_empty());
     assert!(journal.take_error().is_some());
+}
+
+/// EIP-7702: dos autorizaciones de la misma cuenta en una tx. EXTCODEHASH es el
+/// de la última aunque se haya leído el de la primera, y deshacerlas vuelve al
+/// código que la cuenta tenía en el estado.
+#[test]
+fn delegating_twice_replaces_the_code_hash_already_read() {
+    let state = MemState::new().with_eoa(SENDER, 1, 0);
+    let mut journal = Journal::new(&state, Spec::Prague);
+    let hash = |journal: &mut Journal<'_>| journal.load_account(SENDER).data.code_hash;
+    let designator = |target: Address| keccak256([&[0xEF, 0x01, 0x00], target.as_slice()].concat());
+    let before = journal.checkpoint();
+    assert_eq!(hash(&mut journal), KECCAK256_EMPTY);
+
+    for target in [CONTRACT, EXTERNAL] {
+        assert!(journal.set_delegation(SENDER, target).is_ok());
+        assert_eq!(hash(&mut journal), designator(target));
+        assert_eq!(hash(&mut journal), designator(target));
+    }
+    assert!(journal.set_delegation(SENDER, Address::ZERO).is_ok());
+    assert_eq!(hash(&mut journal), KECCAK256_EMPTY);
+
+    journal.revert_to(before);
+    assert_eq!(hash(&mut journal), KECCAK256_EMPTY);
+    assert_eq!(journal.nonce(SENDER), 0);
 }

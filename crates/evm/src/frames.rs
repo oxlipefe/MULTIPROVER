@@ -134,7 +134,30 @@ pub(crate) fn run(
 ) -> Result<(InterpreterOutcome, StateGas), VmError> {
     let mut frames = Vec::new();
     frames.push(root);
+    let ran = drive(journal, runner, &mut frames, spec);
+    recycle_unfinished(journal, frames);
+    ran
+}
 
+/// Solo quedan frames si `drive` salió con error: sus buffers también vuelven,
+/// del más hondo al raíz.
+fn recycle_unfinished(journal: &mut Journal<'_>, mut frames: Vec<Frame>) {
+    while let Some(frame) = frames.pop() {
+        recycle(journal, frame.interpreter);
+    }
+}
+
+/// Los buffers de un frame que ya no va a correr, de vuelta para el siguiente.
+fn recycle(journal: &mut Journal<'_>, finished: Interpreter) {
+    journal.scratch.buffers.put(finished.into_buffers());
+}
+
+fn drive(
+    journal: &mut Journal<'_>,
+    runner: &mut dyn FrameRunner,
+    frames: &mut Vec<Frame>,
+    spec: Spec,
+) -> Result<(InterpreterOutcome, StateGas), VmError> {
     loop {
         let action = {
             let frame = frames
@@ -219,8 +242,9 @@ pub(crate) fn run(
                         }
                         let state_gas = finished.interpreter.state_gas();
                         let gas_limit = finished.gas_limit;
-                        // Su calldata es memoria prestada del caller: ídem arriba.
-                        drop(finished);
+                        // Se lleva puesta su calldata, que es memoria prestada del
+                        // caller: ídem arriba.
+                        recycle(journal, finished.interpreter);
                         let Some(parent) = frames.last_mut() else {
                             return Ok((outcome, state_gas));
                         };
@@ -238,14 +262,13 @@ pub(crate) fn run(
                             spec,
                         );
                         let state_gas = finished.interpreter.state_gas();
+                        let gas_limit = finished.gas_limit;
+                        recycle(journal, finished.interpreter);
                         let Some(parent) = frames.last_mut() else {
                             return Ok((outcome, state_gas));
                         };
                         parent.interpreter.resume_create(create_outcome(
-                            &outcome,
-                            deployed,
-                            finished.gas_limit,
-                            state_gas,
+                            &outcome, deployed, gas_limit, state_gas,
                         ));
                     }
                 }
@@ -358,11 +381,12 @@ fn open_frame(
         depth,
     };
     Ok(FrameOpening::Opened(Box::new(Frame {
-        interpreter: Interpreter::with_meter(
+        interpreter: Interpreter::with_buffers(
             context,
             Gas::new(inputs.gas_limit),
             StateGas::new(inputs.state_gas),
             spec,
+            journal.scratch.buffers.take(),
         ),
         checkpoint,
         gas_limit: inputs.gas_limit,
@@ -503,11 +527,12 @@ pub(crate) fn open_create_frame(
         depth,
     };
     Ok(CreateOpening::Opened(Box::new(Frame {
-        interpreter: Interpreter::with_meter(
+        interpreter: Interpreter::with_buffers(
             context,
             Gas::new(inputs.gas_limit),
             StateGas::new(inputs.state_gas),
             spec,
+            journal.scratch.buffers.take(),
         ),
         checkpoint,
         gas_limit: inputs.gas_limit,
@@ -1033,5 +1058,123 @@ mod tests {
             assert_eq!(addresses.len(), 3);
             assert!(addresses.iter().all(|a| Some(a) == addresses.first()));
         }
+    }
+
+    /// Corre `code` como raíz contra `journal`, sin cuentas en el estado.
+    fn run_root(journal: &mut Journal<'_>, code: &[u8]) -> InterpreterOutcome {
+        let checkpoint = journal.checkpoint();
+        let gas = 1_000_000;
+        let context = CallContext::for_code(Bytes::copy_from_slice(code));
+        let buffers = journal.scratch.buffers.take();
+        let interpreter = Interpreter::with_buffers(
+            context,
+            Gas::new(gas),
+            StateGas::default(),
+            TEST_SPEC,
+            buffers,
+        );
+        let root = Frame::call(interpreter, gas, checkpoint);
+        match run(journal, &mut PlainRunner, root, TEST_SPEC) {
+            Ok((outcome, _)) => outcome,
+            Err(err) => panic!("el árbol de frames falló: {err}"),
+        }
+    }
+
+    /// Termine como termine cada hijo, se abren tantos juegos de buffers como
+    /// niveles hubo, no como calls. Y vuelven todos: dos corridas no piden más.
+    #[test]
+    fn buffers_are_reserved_per_depth_and_not_per_call() {
+        let state = BalancesOnly::default();
+        let identity = identity_precompile();
+        // STOP, RETURN de una palabra, REVERT, INVALID y un POP sobre pila vacía.
+        let children: [&[u8]; 5] = [
+            &[0x00],
+            &[0x60, 0x20, 0x5F, 0xF3],
+            &[0x60, 0x20, 0x5F, 0xFD],
+            &[0xFE],
+            &[0x50],
+        ];
+        for child in children {
+            let mut code = Vec::new();
+            // El hijo como initcode, en los primeros bytes de la memoria.
+            code.push(0x7F);
+            code.extend(child);
+            code.resize(33, 0);
+            code.extend([0x5F, 0x52]);
+            for _ in 0..3 {
+                code.extend([0x60, 0x20, 0x5F, 0x5F, 0xF0, 0x50]); // CREATE POP
+                for (target, value) in [(TARGET, 0), (identity, 0), (TARGET, 1)] {
+                    code.extend([0x5F, 0x5F, 0x60, 0x20, 0x5F, 0x60, value, 0x73]);
+                    code.extend(target.as_slice());
+                    code.extend([0x61, 0x10, 0x00, 0xF1, 0x50]); // CALL POP
+                }
+            }
+            let mut journal = Journal::new(&state, TEST_SPEC);
+            journal.set_code(TARGET, Bytes::copy_from_slice(child));
+            for _ in 0..2 {
+                run_root(&mut journal, &code);
+                let buffers = &journal.scratch.buffers;
+                assert_eq!((buffers.misses, buffers.len()), (2, 2), "{child:?}");
+            }
+        }
+    }
+
+    /// Un frame nuevo no ve nada del anterior: ni MSIZE, ni la memoria que
+    /// expande, ni una pila donde desapilar.
+    #[test]
+    fn a_frame_sees_nothing_of_the_one_that_left_its_buffers() {
+        let state = BalancesOnly::default();
+        let mut journal = Journal::new(&state, TEST_SPEC);
+        // PUSH32 0xFF.. en 0, 32 y 64; deja además 10 palabras en la pila.
+        let mut dirty = alloc::vec![0x7F];
+        dirty.extend([0xFF; 32]);
+        dirty.extend([0x80; 12]);
+        dirty.extend([0x5F, 0x52, 0x60, 0x20, 0x52, 0x60, 0x40, 0x52]);
+        for end in [&[0x00][..], &[0x5F, 0x5F, 0xFD], &[0xFE]] {
+            let code = [&dirty[..], end].concat();
+            run_root(&mut journal, &code);
+            // MSTORE(0, MSIZE); toca 64 para expandir; RETURN(0, 96).
+            let look = [
+                0x59, 0x5F, 0x52, 0x60, 0x40, 0x51, 0x50, 0x60, 0x60, 0x5F, 0xF3,
+            ];
+            match run_root(&mut journal, &look) {
+                InterpreterOutcome::Success { output, .. } => {
+                    assert_eq!(output.as_ref(), [0u8; 96]);
+                }
+                other => panic!("debía terminar bien: {other:?}"),
+            }
+            run_root(&mut journal, &code);
+            let popped = run_root(&mut journal, &[0x50]);
+            assert!(matches!(
+                popped,
+                InterpreterOutcome::Halt {
+                    reason: Halt::StackUnderflow,
+                    ..
+                }
+            ));
+        }
+        assert_eq!(journal.scratch.buffers.misses, 1);
+    }
+
+    /// Un error del executor deja frames a medio correr: sus buffers vuelven, y el
+    /// del raíz queda arriba para el próximo raíz.
+    #[test]
+    fn unfinished_frames_give_their_buffers_back_root_last() {
+        let state = BalancesOnly::default();
+        let mut journal = Journal::new(&state, TEST_SPEC);
+        let frame = |journal: &mut Journal<'_>, code: &[u8]| {
+            let code = Bytes::copy_from_slice(code);
+            let mut interpreter = Interpreter::for_code(code, 1_000_000, TEST_SPEC);
+            let _ = interpreter.run(journal);
+            Frame::call(interpreter, 0, journal.checkpoint())
+        };
+        // El raíz expandió 1 KiB; el hijo, nada.
+        let root = frame(&mut journal, &[0x5F, 0x61, 0x03, 0xE0, 0x52]);
+        let child = frame(&mut journal, &[0x00]);
+        recycle_unfinished(&mut journal, alloc::vec![root, child]);
+        let buffers = &mut journal.scratch.buffers;
+        assert_eq!(buffers.len(), 2);
+        assert!(buffers.take().reserved_bytes() >= 1024);
+        assert_eq!(buffers.take().reserved_bytes(), 0);
     }
 }

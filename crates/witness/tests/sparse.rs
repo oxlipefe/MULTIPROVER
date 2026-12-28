@@ -437,6 +437,9 @@ fn an_extension_over_a_collapsed_branch_joins_the_one_below() {
         (camino(&[5, 9]), alloc_vec(42)),
     ]);
     let borrado = vec![(camino(&[5, 9]), None)];
-    let (viejo, nodos, esperado) = escenario(&b, &borrado);
+    let (viejo, _, esperado) = escenario(&b, &borrado);
+    // Para colapsar hace falta el hijo que queda, así que el witness lo trae.
+    let caminos: Vec<_> = b.keys().copied().collect();
+    let nodos = witness(&b, &caminos);
     assert_eq!(root_disperso(&nodos, viejo, &borrado), esperado);
 }

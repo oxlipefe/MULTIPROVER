@@ -29,8 +29,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use repo_b_common::authorization::{DELEGATION_DESIGNATOR_LEN, DELEGATION_PREFIX};
 use repo_b_common::primitives::Address;
+use repo_b_evm::types::Spec;
 
-use crate::fixture::{PostCase, StateTest};
+use crate::fixture::{PostCase, StateTest, spec_for_fork};
 use crate::fuzz::program::{Instruction, Program};
 
 /// El rango reservado de precompiles más `P256VERIFY` (`0x0100`), que rompe la
@@ -46,8 +47,9 @@ fn is_precompile_address(address: Address) -> bool {
     (1..=0x11).contains(&low) || low == 0x0100
 }
 
-/// La dirección a la que delega este código, si es un designator.
-fn delegation_target(code: &[u8]) -> Option<Address> {
+/// La dirección a la que delega este código, si tiene la forma de un designator. Mira
+/// la forma y no el fork, y no usa la función del motor: clasifica lo que él hizo.
+pub(crate) fn delegation_target(code: &[u8]) -> Option<Address> {
     if code.len() != DELEGATION_DESIGNATOR_LEN
         || code.get(..DELEGATION_PREFIX.len())? != DELEGATION_PREFIX
     {
@@ -184,13 +186,19 @@ pub fn themes_of(test: &StateTest, post: &PostCase) -> BTreeSet<&'static str> {
     themes
 }
 
+/// El tema del fork. El `match` es sobre los forks del motor y sin comodín: uno nuevo
+/// no compila hasta tener su etiqueta.
 fn fork_theme(fork: &str) -> &'static str {
-    match fork {
-        "Paris" => "fork:Paris",
-        "Shanghai" => "fork:Shanghai",
-        "Cancun" => "fork:Cancun",
-        "Prague" => "fork:Prague",
-        _ => "fork:fuera-de-scope",
+    match spec_for_fork(fork) {
+        Some(Spec::Paris) => "fork:Paris",
+        Some(Spec::Shanghai) => "fork:Shanghai",
+        Some(Spec::Cancun) => "fork:Cancun",
+        Some(Spec::Prague) => "fork:Prague",
+        Some(Spec::Osaka) => "fork:Osaka",
+        Some(Spec::Bpo1) => "fork:BPO1",
+        Some(Spec::Bpo2) => "fork:BPO2",
+        Some(Spec::Amsterdam) => "fork:Amsterdam",
+        None => "fork:fuera-de-scope",
     }
 }
 
@@ -254,6 +262,25 @@ mod tests {
         too_long.push(0x00);
         assert_eq!(delegation_target(&too_long), None);
         assert_eq!(delegation_target(&[0x60, 0x01, 0x00]), None);
+    }
+
+    /// Todo fork que el motor corre tiene su etiqueta, y ninguna se repite.
+    #[test]
+    fn every_engine_fork_has_its_own_theme() {
+        let forks = [
+            "Paris",
+            "Shanghai",
+            "Cancun",
+            "Prague",
+            "Osaka",
+            "BPO1",
+            "BPO2",
+            "Amsterdam",
+        ];
+        for fork in forks {
+            assert_eq!(fork_theme(fork), format!("fork:{fork}"));
+        }
+        assert_eq!(fork_theme("London"), "fork:fuera-de-scope");
     }
 
     /// `0x0100` (P256VERIFY) es precompile y rompe la contigüidad del rango:

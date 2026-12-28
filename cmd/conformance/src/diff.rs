@@ -21,7 +21,7 @@ use repo_b_evm::types::{BlockEnv, Spec};
 use repo_b_evm::vm::Vm;
 use revm::context::TxEnv;
 use revm::context::either::Either;
-use revm::context::result::{ExecutionResult as RevmExecutionResult, Output};
+use revm::context::result::{EVMError, ExecutionResult as RevmExecutionResult, Output};
 use revm::context::transaction::{
     Authorization as RevmAuthorization, RecoveredAuthority, RecoveredAuthorization,
 };
@@ -77,16 +77,17 @@ pub enum CaseOutcome {
     Diverged { differences: Vec<String> },
 }
 
-/// Por qué nuestro lado no produjo un `Summary`. La distinción es la MISMA
+/// Por qué un motor no produjo un `Summary`. La distinción es la MISMA
 /// que ya rige para los bloques inválidos (`Rejection::{Protocol,
 /// Internal}`) y sale de la taxonomía de `evm::error`, no de una lista de
 /// strings: **rechazar una tx inválida es un veredicto del protocolo; un error
 /// interno es un bug del motor y nunca cuenta como acuerdo.**
 #[derive(Debug)]
-enum OursFailure {
-    /// `VmError::Consensus`: el motor juzgó la tx inválida.
+enum EngineFailure {
+    /// El motor juzgó la tx inválida (`VmError::Consensus`, o
+    /// `EVMError::Transaction` en revm).
     Rejected(String),
-    /// `VmError::Internal` o un fallo del harness. Siempre divergencia.
+    /// Cualquier otro error del motor, o un fallo del harness.
     Internal(String),
 }
 
@@ -107,7 +108,7 @@ pub fn run_case(test: &StateTest, case: &PostCase) -> CaseOutcome {
 /// Inline adentro de `run_case`, la rama que importa —un error interno nunca
 /// es acuerdo— solo se podría probar con un caso que la reprodujera, y un
 /// motor correcto no produce ninguno.
-fn verdict(ours: Result<Summary, OursFailure>, oracle: Result<Summary, String>) -> CaseOutcome {
+fn verdict(ours: Result<Summary, EngineFailure>, oracle: Result<Summary, String>) -> CaseOutcome {
     match (ours, oracle) {
         (Ok(ours), Ok(oracle)) => {
             let differences = compare(&ours, &oracle);
@@ -119,7 +120,7 @@ fn verdict(ours: Result<Summary, OursFailure>, oracle: Result<Summary, String>) 
         }
         // Un error interno NUNCA es acuerdo, aunque revm también falle: es un
         // bug del motor, no un veredicto sobre la tx.
-        (Err(OursFailure::Internal(e)), _) => CaseOutcome::Diverged {
+        (Err(EngineFailure::Internal(e)), _) => CaseOutcome::Diverged {
             differences: vec![format!("{VERDICT_OURS_INTERNAL}: {e}")],
         },
         // **Los dos rechazan la tx ⇒ acuerdo.** No es una excusa: es el
@@ -127,8 +128,8 @@ fn verdict(ours: Result<Summary, OursFailure>, oracle: Result<Summary, String>) 
         // positivo — a escala de fuzzing, la forma más rápida de ahogar la
         // señal. La RAZÓN del rechazo no se compara, y eso es
         // un punto ciego declarado en `oracle::ORACLE_BLIND_SPOTS`.
-        (Err(OursFailure::Rejected(ours)), Err(_)) => CaseOutcome::BothRejectedTx { ours },
-        (Err(OursFailure::Rejected(ours)), Ok(_)) => CaseOutcome::Diverged {
+        (Err(EngineFailure::Rejected(ours)), Err(_)) => CaseOutcome::BothRejectedTx { ours },
+        (Err(EngineFailure::Rejected(ours)), Ok(_)) => CaseOutcome::Diverged {
             differences: vec![format!(
                 "{VERDICT_TX_VALIDITY}: nuestro la RECHAZA ({ours}) y revm la ejecuta"
             )],
@@ -231,7 +232,7 @@ fn run_one(test: &StateTest, case: &PostCase, report: &mut Report) {
 
 // ------------------------------------------------------------------ lado propio
 
-fn ours_summary(test: &StateTest, case: &PostCase, spec: Spec) -> Result<Summary, OursFailure> {
+fn ours_summary(test: &StateTest, case: &PostCase, spec: Spec) -> Result<Summary, EngineFailure> {
     let (result, post) = ours_execution(test, case, spec)?;
     Ok(summarize(&result, normalize(post)))
 }
@@ -241,18 +242,20 @@ fn ours_execution(
     test: &StateTest,
     case: &PostCase,
     spec: Spec,
-) -> Result<(ExecutionResult, PostState), OursFailure> {
-    let tx = test.transaction_for(case).map_err(OursFailure::Internal)?;
+) -> Result<(ExecutionResult, PostState), EngineFailure> {
+    let tx = test
+        .transaction_for(case)
+        .map_err(EngineFailure::Internal)?;
     let env = test.block_env(spec);
     let state = MemoryState::from_pre(&test.pre).with_block_hashes(test.env.block_hashes.clone());
 
     let outcome = OwnVm::new()
         .execute_tx(&tx, &env, &state)
         .map_err(|e| match e {
-            VmError::Consensus(_) => OursFailure::Rejected(format!("{e}")),
-            VmError::Internal(_) => OursFailure::Internal(format!("{e}")),
+            VmError::Consensus(_) => EngineFailure::Rejected(format!("{e}")),
+            VmError::Internal(_) => EngineFailure::Internal(format!("{e}")),
         })?;
-    let post = apply_updates(&test.pre, &outcome.state_changes).map_err(OursFailure::Internal)?;
+    let post = apply_updates(&test.pre, &outcome.state_changes).map_err(EngineFailure::Internal)?;
     Ok((outcome.result, post))
 }
 
@@ -477,9 +480,32 @@ fn revm_tx(tx: &Transaction, env: &BlockEnv) -> Result<TxEnv, String> {
 }
 
 fn revm_summary(test: &StateTest, case: &PostCase, spec: Spec) -> Result<Summary, String> {
-    let tx = test.transaction_for(case)?;
+    revm_execution(test, case, spec).map_err(|e| match e {
+        EngineFailure::Rejected(e) | EngineFailure::Internal(e) => e,
+    })
+}
+
+/// Un error de revm: solo `Transaction` es un veredicto sobre la tx. Header, base
+/// de datos y precompile fatal dicen que revm no pudo juzgarla.
+fn revm_failure<DbError: std::fmt::Debug>(error: &EVMError<DbError>) -> EngineFailure {
+    let text = format!("{error:?}");
+    match error {
+        EVMError::Transaction(_) => EngineFailure::Rejected(text),
+        EVMError::Header(_)
+        | EVMError::Database(_)
+        | EVMError::Custom(_)
+        | EVMError::CustomAny(_) => EngineFailure::Internal(text),
+    }
+}
+
+/// La ejecución de revm, separando el rechazo de la tx de un fallo.
+fn revm_execution(test: &StateTest, case: &PostCase, spec: Spec) -> Result<Summary, EngineFailure> {
+    let tx = test
+        .transaction_for(case)
+        .map_err(EngineFailure::Internal)?;
     let env = test.block_env(spec);
-    let db = revm_db(&test.pre, &test.env.block_hashes)?;
+    let db = revm_db(&test.pre, &test.env.block_hashes).map_err(EngineFailure::Internal)?;
+    let revm_tx = revm_tx(&tx, &env).map_err(EngineFailure::Internal)?;
 
     let mut evm = Context::mainnet()
         .with_db(db)
@@ -490,9 +516,7 @@ fn revm_summary(test: &StateTest, case: &PostCase, spec: Spec) -> Result<Summary
         .modify_block_chained(|block| apply_block_env(block, &env))
         .build_mainnet();
 
-    let outcome = evm
-        .transact(revm_tx(&tx, &env)?)
-        .map_err(|e| format!("{e:?}"))?;
+    let outcome = evm.transact(revm_tx).map_err(|e| revm_failure(&e))?;
 
     // revm guarda el contador crudo: `total_gas_spent()` es pre-refund y
     // `refunded()`/`final_refunded()` ya vienen capados por su handler. El
@@ -787,6 +811,30 @@ mod tests {
         );
     }
 
+    /// Un fallo de revm no es un rechazo: exportado como tal, coincidiría con el
+    /// nuestro sin que revm haya juzgado la tx.
+    #[test]
+    fn only_an_invalid_transaction_counts_as_a_revm_rejection() {
+        use revm::context::result::{InvalidHeader, InvalidTransaction};
+        type Error = EVMError<&'static str>;
+        assert!(matches!(
+            revm_failure(&Error::Transaction(
+                InvalidTransaction::CreateInitCodeSizeLimit
+            )),
+            EngineFailure::Rejected(_)
+        ));
+        for error in [
+            Error::Header(InvalidHeader::PrevrandaoNotSet),
+            Error::Database("caída"),
+            Error::Custom("precompile fatal".to_owned()),
+        ] {
+            assert!(
+                matches!(revm_failure(&error), EngineFailure::Internal(_)),
+                "{error:?}"
+            );
+        }
+    }
+
     fn empty_summary() -> Summary {
         Summary {
             status: Status::Success,
@@ -822,7 +870,7 @@ mod tests {
         ));
         // 3. Error INTERNO nuestro + fallo de revm: divergencia, no acuerdo.
         match verdict(
-            Err(OursFailure::Internal("bug del motor".to_owned())),
+            Err(EngineFailure::Internal("bug del motor".to_owned())),
             Err("revm tambien".to_owned()),
         ) {
             CaseOutcome::Diverged { differences } => assert!(
@@ -836,7 +884,7 @@ mod tests {
         //    caso que sí corrió.
         assert_eq!(
             verdict(
-                Err(OursFailure::Rejected("nonce".to_owned())),
+                Err(EngineFailure::Rejected("nonce".to_owned())),
                 Err("nonce".to_owned())
             ),
             CaseOutcome::BothRejectedTx {
@@ -846,7 +894,7 @@ mod tests {
         // 5. Rechazo de UN SOLO lado, en las dos direcciones.
         for outcome in [
             verdict(
-                Err(OursFailure::Rejected("nonce".to_owned())),
+                Err(EngineFailure::Rejected("nonce".to_owned())),
                 Ok(empty_summary()),
             ),
             verdict(Ok(empty_summary()), Err("nonce".to_owned())),

@@ -10,8 +10,8 @@
 #   [fork]            corre todos los casos del motor en ese fork (`Amsterdam`)
 #                     en vez del que declara cada uno.
 #
-# Sale con 0 solo si la spec corrió todos los casos y los dos motores coinciden
-# con ella en todos. No es parte de CI ni del build.
+# Sale con 0 solo si la spec corrió todos los casos, no menos que el piso medido,
+# y los dos motores coinciden con ella en todos. No es parte de CI ni del build.
 set -euo pipefail
 
 # --- pineo ---
@@ -26,10 +26,19 @@ if [[ $# -lt 1 || $# -gt 2 ]]; then
   echo "uso: $0 <dir-de-trabajo> [fork]" >&2
   exit 2
 fi
+FORK="${2:-}"
+case "${FORK}" in
+  "" | Paris | Shanghai | Cancun | Prague | Osaka | BPO1 | BPO2 | Amsterdam) ;;
+  *)
+    echo "ERROR: fork desconocido: ${FORK}" >&2
+    exit 2
+    ;;
+esac
+# El entorno del usuario no puede cambiar qué spec se importa.
+unset PYTHONPATH PYTHONHOME
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 mkdir -p "$1"
 WORK="$(cd "$1" && pwd)"
-FORK="${2:-}"
 SRC="${WORK}/src"
 VENV="${WORK}/venv"
 PYTHON="${PYTHON:-python3}"
@@ -38,11 +47,15 @@ if [[ ! -d "${SRC}/.git" ]]; then
   git clone --quiet --filter=blob:none --no-checkout "${SPEC_REPO}" "${SRC}"
 fi
 git -C "${SRC}" cat-file -e "${SPEC_COMMIT}^{commit}" 2>/dev/null ||
-  git -C "${SRC}" fetch --quiet origin "${SPEC_COMMIT}"
+  git -C "${SRC}" fetch --quiet --tags origin "${SPEC_COMMIT}"
+if [[ "$(git -C "${SRC}" rev-parse --verify --quiet "refs/tags/${SPEC_TAG}^{commit}")" != "${SPEC_COMMIT}" ]]; then
+  echo "ERROR: el tag ${SPEC_TAG} no apunta a ${SPEC_COMMIT} (fail-closed)" >&2
+  exit 1
+fi
 git -C "${SRC}" checkout --quiet --detach "${SPEC_COMMIT}"
-# Un clon con cambios locales no es la spec pineada.
-if [[ -n "$(git -C "${SRC}" status --porcelain --untracked-files=no)" ]]; then
-  echo "ERROR: ${SRC} tiene cambios sobre ${SPEC_COMMIT} (fail-closed)" >&2
+# Un clon con cambios o archivos de más no es la spec pineada.
+if [[ -n "$(git -C "${SRC}" status --porcelain --untracked-files=all)" ]]; then
+  echo "ERROR: ${SRC} tiene cambios o archivos sin trackear sobre ${SPEC_COMMIT} (fail-closed)" >&2
   exit 1
 fi
 
@@ -55,12 +68,23 @@ UV_CACHE_DIR="${WORK}/uv-cache" UV_PROJECT_ENVIRONMENT="${VENV}" \
   UV_PYTHON_DOWNLOADS=never "${WORK}/boot/bin/uv" sync --quiet --project "${SRC}" \
   --frozen --no-dev --package ethereum-execution-testing --python "${PYTHON}"
 
-CASES="${WORK}/cases${FORK:+-${FORK}}.jsonl"
-REPORT="${WORK}/report${FORK:+-${FORK}}.txt"
-# Sin esto, una exportación que falla dejaría juzgar los casos de otra corrida.
-rm -f "${CASES}" "${REPORT}"
-cargo run --quiet --release --manifest-path "${REPO_ROOT}/Cargo.toml" \
-  -p conformance --features diff-revm -- --spec-export "${CASES}" ${FORK:+"${FORK}"}
+run_python() { "${VENV}/bin/python" -I -B "$@"; }
+export_cases() {
+  # Sin el `rm`, una exportación que falla dejaría juzgar los casos de otra corrida.
+  rm -f "$1"
+  cargo run --quiet --release --manifest-path "${REPO_ROOT}/Cargo.toml" \
+    -p conformance --features diff-revm -- --spec-export "$@"
+}
 
+CASES="${WORK}/cases.jsonl"
+export_cases "${CASES}"
+run_python "${REPO_ROOT}/scripts/spec-oracle-check.py" "${CASES}"
+if [[ -n "${FORK}" ]]; then
+  CASES="${WORK}/cases-${FORK}.jsonl"
+  export_cases "${CASES}" "${FORK}"
+fi
+
+REPORT="${WORK}/report${FORK:+-${FORK}}.txt"
+rm -f "${REPORT}"
 echo "spec: ${SPEC_TAG} (${SPEC_COMMIT}); reporte: ${REPORT}"
-"${VENV}/bin/python" "${REPO_ROOT}/scripts/spec-oracle.py" "${CASES}" | tee "${REPORT}"
+run_python "${REPO_ROOT}/scripts/spec-oracle.py" "${CASES}" ${FORK:+"${FORK}"} | tee "${REPORT}"

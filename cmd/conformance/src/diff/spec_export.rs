@@ -19,7 +19,7 @@ use repo_b_common::transaction::{Transaction, TxType};
 use repo_b_evm::types::Spec;
 use serde_json::{Map, Value, json};
 
-use super::{OursFailure, revm_summary, summarize, tx_signature};
+use super::{EngineFailure, revm_execution, summarize, tx_signature};
 use crate::fixture::{FixtureAccount, PostCase, StateTest, parse_file, spec_for_fork};
 use crate::fuzz::regression::{
     HISTORICAL_DIFF_SETS, NON_ENGINE_DIFF_SETS, diff_root, directed_root,
@@ -119,22 +119,15 @@ fn engine_line(
         .transaction_for(&post)
         .map_err(|e| format!("{id}: {e}"))?;
 
-    let ours = match super::ours_execution(&test, &post, spec) {
-        Ok((result, state)) => {
-            // El root se toma ANTES de normalizar: es lo único que ve una
-            // cuenta vacía que sobra o falta.
-            let root = compute_state_root(&state);
-            let mut value = summary_json(&summarize(&result, normalize(state)));
-            value["stateRoot"] = json!(root);
-            value
-        }
-        Err(OursFailure::Rejected(e)) => json!({ "rejected": e }),
-        Err(OursFailure::Internal(e)) => json!({ "internal": e }),
-    };
-    let revm = match revm_summary(&test, &post, spec) {
-        Ok(summary) => summary_json(&summary),
-        Err(e) => json!({ "rejected": e }),
-    };
+    let ours = super::ours_execution(&test, &post, spec).map(|(result, state)| {
+        // El root se toma ANTES de normalizar: es lo único que ve una cuenta
+        // vacía que sobra o falta.
+        let root = compute_state_root(&state);
+        let mut value = summary_json(&summarize(&result, normalize(state)));
+        value["stateRoot"] = json!(root);
+        value
+    });
+    let revm = revm_execution(&test, &post, spec).map(|summary| summary_json(&summary));
     Ok(json!({
         "set": set,
         "id": id,
@@ -145,9 +138,19 @@ fn engine_line(
             "env": env_json(&test),
             "txs": [tx_json(&tx, test.chain_id)],
         },
-        "ours": ours,
-        "revm": revm,
+        "ours": outcome_json(ours),
+        "revm": outcome_json(revm),
     }))
+}
+
+/// El resultado de un motor. **Solo un rechazo de la tx es `rejected`**: un fallo
+/// va como `internal`, que el juez cuenta como falla y nunca como acuerdo.
+fn outcome_json(outcome: Result<Value, EngineFailure>) -> Value {
+    match outcome {
+        Ok(summary) => summary,
+        Err(EngineFailure::Rejected(e)) => json!({ "rejected": e }),
+        Err(EngineFailure::Internal(e)) => json!({ "internal": e }),
+    }
 }
 
 fn quantity(value: impl std::fmt::LowerHex) -> Value {
@@ -305,6 +308,14 @@ mod tests {
         let tx = &line["input"]["txs"][0];
         assert_eq!(tx["r"], identity(SENDER));
         assert_eq!(tx["s"], "0x1");
+    }
+
+    #[test]
+    fn an_engine_failure_is_not_exported_as_a_rejection() {
+        let failure = outcome_json(Err(EngineFailure::Internal("db".to_owned())));
+        assert_eq!(failure, json!({ "internal": "db" }));
+        let rejection = outcome_json(Err(EngineFailure::Rejected("nonce".to_owned())));
+        assert_eq!(rejection, json!({ "rejected": "nonce" }));
     }
 
     #[test]

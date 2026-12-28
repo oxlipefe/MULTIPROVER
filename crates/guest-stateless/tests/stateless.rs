@@ -1,8 +1,9 @@
-//! El guest con el formato de la EF, sobre cuatro bloques de su release.
+//! El guest con el formato de la EF, sobre cinco bloques de su release.
 //!
 //! Los vectores salen de `ethereum/execution-specs`, tag `tests-zkevm@v21.0.7`
 //! (`statelessInputBytes` y `statelessOutputBytes`): uno con blobs, uno con
-//! requests, uno con withdrawals y uno que lee un ancestro. El corpus entero lo
+//! requests, uno con withdrawals, uno que lee un ancestro y uno cuyo
+//! witness trae tres. El corpus entero lo
 //! corre el harness; acá está lo que se le hace a una entrada buena para que deje
 //! de serlo.
 
@@ -10,7 +11,10 @@
 
 use libssz::SszEncode;
 use libssz_types::{ProgressiveList, SszList};
-use repo_b_block::BlockError;
+use repo_b_block::validate::MAX_RLP_BLOCK_SIZE;
+use repo_b_block::{BlockError, Header, encode_block};
+use repo_b_common::primitives::Address;
+use repo_b_common::withdrawal::Withdrawal;
 use repo_b_guest::GuestError;
 use repo_b_guest_stateless::ssz::{
     MAX_BLOB_COMMITMENTS_PER_BLOCK, MAX_BYTES_PER_CODE, MAX_BYTES_PER_HEADER,
@@ -35,7 +39,8 @@ const BLOBS: Vector = vector!("blobs");
 const REQUESTS: Vector = vector!("requests");
 const WITHDRAWALS: Vector = vector!("withdrawals");
 const ANCESTORS: Vector = vector!("ancestors");
-const ALL: [Vector; 4] = [BLOBS, REQUESTS, WITHDRAWALS, ANCESTORS];
+const THREE_ANCESTORS: Vector = vector!("three_ancestors");
+const ALL: [Vector; 5] = [BLOBS, REQUESTS, WITHDRAWALS, ANCESTORS, THREE_ANCESTORS];
 
 fn open(vector: Vector) -> StatelessInput {
     StatelessInput::decode(&vector.0[2..]).expect("el vector decodifica")
@@ -75,7 +80,7 @@ fn assert_unreadable(input: &[u8]) {
 fn the_official_vectors_give_the_official_bytes() {
     for (input, output) in ALL {
         assert_eq!(run(input), output);
-        assert_eq!(output[32], 1, "los cuatro son bloques válidos");
+        assert_eq!(output[32], 1, "los cinco son bloques válidos");
     }
 }
 
@@ -131,15 +136,15 @@ fn no_prefix_of_an_input_validates() {
     }
 }
 
-/// Un byte cambiado en cualquier parte no hace abortar al guest.
+/// Ningún byte de la entrada, cambiado, hace abortar al guest: los hay en cada campo,
+/// en cada offset y en cada nodo del witness.
 #[test]
 fn a_flipped_byte_never_aborts() {
-    for (input, _) in ALL {
-        for at in (0..input.len()).step_by(31) {
-            let mut flipped = input.to_vec();
-            flipped[at] ^= 0xff;
-            assert_eq!(run(&flipped).len(), OUTPUT_LEN);
-        }
+    let (input, _) = WITHDRAWALS;
+    for at in 0..input.len() {
+        let mut flipped = input.to_vec();
+        flipped[at] ^= 0xff;
+        assert_eq!(run(&flipped).len(), OUTPUT_LEN, "byte {at}");
     }
 }
 
@@ -279,6 +284,10 @@ fn a_failed_validation_still_identifies_the_input() {
     // Otra cadena: las firmas no son de ella.
     let mut input = open(BLOBS);
     input.chain_id = 0x0102_0304_0506_0708;
+    let Err(Reject::Block(GuestError::Signature(reason))) = result(&input) else {
+        panic!("lo que falla es la cadena de la tx: {:?}", result(&input));
+    };
+    assert!(reason.contains("el chainId de la tx no es el del bloque"));
     let output = run(&encode(&input));
     assert_eq!(output[..32], valid[..32]);
     assert_eq!(output[32], 0);
@@ -307,6 +316,30 @@ fn the_witness_headers_are_the_ancestors_ending_in_the_parent() {
         result(&only_parent),
         Err(Reject::Block(GuestError::Vm { .. }))
     ));
+}
+
+/// Los headers encadenan uno con el siguiente: ni falta uno del medio ni están
+/// permutados, aunque el padre siga siendo el último.
+#[test]
+fn the_witness_headers_have_no_gap_and_no_other_order() {
+    let headers = open(THREE_ANCESTORS).witness.headers.into_inner();
+    let [oldest, middle, parent] = headers.as_slice() else {
+        panic!("el vector trae tres headers");
+    };
+    for (name, wrong) in [
+        ("falta el del medio", vec![oldest, parent]),
+        ("los dos ancestros permutados", vec![middle, oldest, parent]),
+        ("uno repetido", vec![oldest, middle, middle, parent]),
+    ] {
+        let mut input = open(THREE_ANCESTORS);
+        let wrong: Vec<_> = wrong.into_iter().cloned().collect();
+        input.witness.headers = wrong.try_into().unwrap();
+        assert!(
+            matches!(result(&input), Err(Reject::Block(GuestError::Chain(_)))),
+            "{name}: {:?}",
+            result(&input)
+        );
+    }
 }
 
 /// Un ancestro que encadena y no es un header se rechaza, lo lea el bloque o no.
@@ -343,7 +376,7 @@ fn an_ancestor_that_is_not_a_header_is_refused() {
 fn an_ancestor_of_an_older_fork_is_refused() {
     let mut input = open(ANCESTORS);
     let mut headers = input.witness.headers.into_inner();
-    let mut old = repo_b_block::Header::decode_exact(&headers[0]).unwrap();
+    let mut old = Header::decode_exact(&headers[0]).unwrap();
     old.slot_number = None;
     old.block_access_list_hash = None;
     let previous_fork = old.rlp();
@@ -477,4 +510,71 @@ fn a_tampered_witness_does_not_validate() {
         result(&input),
         Err(Reject::Block(GuestError::Vm { .. }))
     ));
+}
+
+fn too_large(len: usize) -> Result<(), Reject> {
+    Err(Reject::Block(GuestError::Block(
+        BlockError::BlockRlpTooLarge {
+            len,
+            max: MAX_RLP_BLOCK_SIZE,
+        },
+    )))
+}
+
+/// Un payload que no entra en el tope de EIP-7934 se corta antes de mirar nada más,
+/// y la salida lleva su root. Con el mínimo justo en el tope todavía no se corta.
+#[test]
+fn an_oversized_payload_is_cut_before_any_work() {
+    let sized = |transactions: &[usize]| {
+        let mut input = open(BLOBS);
+        // Sin padre: si algo se mirara antes del tamaño, sería eso.
+        input.witness.headers = SszList::new();
+        let transactions: Vec<ProgressiveList<u8>> = transactions
+            .iter()
+            .map(|len| vec![0xff; *len].into())
+            .collect();
+        input.new_payload_request.execution_payload.transactions = transactions.into();
+        input
+    };
+    assert_eq!(result(&sized(&[MAX_RLP_BLOCK_SIZE])), Err(Reject::NoParent));
+
+    let input = sized(&[MAX_RLP_BLOCK_SIZE, 1]);
+    assert_eq!(result(&input), too_large(MAX_RLP_BLOCK_SIZE + 1));
+    let output = run(&encode(&input));
+    assert_eq!(output[..32], input.new_payload_request.root());
+    assert_eq!(output[32], 0);
+    assert_eq!(output[33..41], input.chain_id.to_le_bytes());
+    assert_eq!(output[41..], SCHEMA_ID.to_le_bytes());
+}
+
+/// Lo que se cuenta por withdrawal es exactamente lo que ocupa el más chico: ni se
+/// rechaza uno que entraba ni se deja de contar.
+#[test]
+fn the_smallest_withdrawals_are_counted_exactly() {
+    let block_len = |count: usize| {
+        let header = Header::decode_exact(&open(BLOBS).witness.headers[0]).unwrap();
+        let smallest = Withdrawal {
+            index: 0,
+            validator_index: 0,
+            address: Address::ZERO,
+            amount: 0,
+        };
+        encode_block::<Vec<u8>>(&header, &[], Some(&vec![smallest; count])).len()
+    };
+    // Las cabeceras de las listas miden igual en los dos: queda lo del withdrawal.
+    let each = block_len(101) - block_len(100);
+
+    let sized = |count: usize| {
+        let mut input = open(WITHDRAWALS);
+        input.witness.headers = SszList::new();
+        let payload = &mut input.new_payload_request.execution_payload;
+        payload.transactions = ProgressiveList::new();
+        let mut withdrawal = payload.withdrawals[0].clone();
+        withdrawal.index = 0;
+        payload.withdrawals = vec![withdrawal; count].into();
+        input
+    };
+    let fits = MAX_RLP_BLOCK_SIZE / each;
+    assert_eq!(result(&sized(fits)), Err(Reject::NoParent));
+    assert_eq!(result(&sized(fits + 1)), too_large((fits + 1) * each));
 }

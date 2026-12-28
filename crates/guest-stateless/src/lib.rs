@@ -41,7 +41,7 @@ use repo_b_block::requests::{
 };
 use repo_b_block::roots::{transactions_root, withdrawals_root};
 use repo_b_block::validate::{EMPTY_OMMERS_HASH, POST_MERGE_NONCE};
-use repo_b_block::{BlockError, Header, encode_block};
+use repo_b_block::{BlockError, Header, check_block_rlp_size, encode_block};
 use repo_b_common::primitives::{Address, B256, Bytes, U256, keccak256};
 use repo_b_common::spec::Spec;
 use repo_b_common::withdrawal::Withdrawal;
@@ -138,9 +138,17 @@ impl Verdict {
 /// El punto de entrada: bytes de entrada, bytes de salida.
 ///
 /// Nada de lo que hace este crate aborta por el contenido de la entrada. Lo que hay
-/// debajo tiene una excepción conocida: un nodo de trie cuyo camino mide más que una
-/// clave, enlazado por hash desde el estado del padre, hace abortar al decoder de
-/// nodos. Ningún estado real lo contiene, y el aborto deja al bloque sin prueba.
+/// debajo aborta en un caso conocido: el witness trae, enlazado por hash desde el
+/// estado del padre, un camino de trie de más de 64 nibbles. Pasa en dos lugares:
+///
+/// - al **leer** una cuenta o un slot, si el camino está en un solo nodo: el decoder
+///   de `alloy-trie` afirma que un camino entra en 32 bytes;
+/// - al **recomputar el post-state root**, si cada camino entra y la suma no: borrar
+///   un hijo funde lo que queda del branch con el nodo de abajo, y `nybbles` afirma
+///   que la concatenación entra en su capacidad.
+///
+/// Ningún estado real contiene esos nodos: las claves miden 64 nibbles. El aborto
+/// deja al bloque sin prueba; no prueba nada falso.
 #[must_use]
 pub fn run(input: &[u8]) -> [u8; OUTPUT_LEN] {
     judge(input).encode()
@@ -153,7 +161,8 @@ pub fn judge(input: &[u8]) -> Verdict {
         Ok(decoded) => decoded,
         Err(error) => return Verdict::Unreadable(error),
     };
-    // El root es del payload recibido, valide o no.
+    // El root es del payload recibido, valide o no: se calcula aunque el payload no
+    // entre en el tope de tamaño.
     Verdict::Judged {
         request_root: decoded.new_payload_request.root(),
         chain_id: decoded.chain_id,
@@ -185,6 +194,7 @@ fn validate(input: StatelessInput) -> Result<(), Reject> {
         witness,
         chain_id,
     } = input;
+    check_size(&request.execution_payload)?;
     if witness.headers.is_empty() {
         return Err(Reject::NoParent);
     }
@@ -222,6 +232,28 @@ fn validate(input: StatelessInput) -> Result<(), Reject> {
     run_block_input(Mode::Full, &block_input)
         .map(|_| ())
         .map_err(Reject::Block)
+}
+
+/// Lo mínimo que ocupa un withdrawal en el RLP del bloque: la cabecera de su lista,
+/// un byte por cada entero y los 21 de la dirección.
+const MIN_WITHDRAWAL_RLP: usize = 1 + 3 + 21;
+
+/// Corta un payload que no puede entrar en el tope de EIP-7934 antes de calcular
+/// roots, decodificar txs o volver a armar el bloque.
+///
+/// Mide de menos a propósito: los bytes de cada tx, sin la cabecera que los envuelva,
+/// y el mínimo de cada withdrawal. Si ese mínimo pasa del tope, el RLP del bloque
+/// también, así que no se rechaza nada que la regla exacta acepte; ésa la aplica
+/// después el camino de bloque, sobre el RLP armado. La lista de accesos y los
+/// requests no cuentan: el bloque solo lleva su hash.
+fn check_size(payload: &ExecutionPayload) -> Result<(), Reject> {
+    let withdrawals = payload.withdrawals.len().saturating_mul(MIN_WITHDRAWAL_RLP);
+    let at_least = payload
+        .transactions
+        .iter()
+        .fold(withdrawals, |sum, tx| sum.saturating_add(tx.len()));
+    check_block_rlp_size(SCHEMA_FORK, at_least)
+        .map_err(|error| Reject::Block(GuestError::Block(error)))
 }
 
 /// Los pre-images en el tipo del witness del motor, sin copiarlos.

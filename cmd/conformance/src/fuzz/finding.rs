@@ -61,11 +61,9 @@ pub struct Finding {
     ///
     /// **Clasificar, nunca excusar**: el hallazgo se reporta y se
     /// cuenta igual, pero el lector tiene que poder ver de un vistazo que la
-    /// mutación no lo creó. Medido antes de escribir el generador: 55 de los
-    /// 39 025 casos de EEST ya divergen sin tocarlos, y son las dos
-    /// divergencias DELIBERADAS del inventario (EIP-7610 y los invariantes de
-    /// encoding de los tipos 3 y 4). Sin este campo, las primeras decenas de
-    /// "hallazgos" de este generador serían eso.
+    /// mutación no lo creó. EEST trae casos que ya divergen sin tocarlos —las
+    /// divergencias DELIBERADAS del inventario—, y sin este campo los primeros "hallazgos" de este
+    /// generador serían eso.
     pub seed_already_diverged: Option<bool>,
     /// El reproductor minimizado, embebido: el libro mayor no depende de que
     /// el directorio del trinquete siga existiendo.

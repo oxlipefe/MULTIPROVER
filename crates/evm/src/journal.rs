@@ -23,7 +23,7 @@ use alloc::vec::Vec;
 use repo_b_common::access_list::AccessList;
 use repo_b_common::account::AccountUpdate;
 use repo_b_common::authorization::{delegation_designator, delegation_target};
-use repo_b_common::primitives::{Address, B256, Bytes, EMPTY_ROOT_HASH, KECCAK256_EMPTY, U256};
+use repo_b_common::primitives::{Address, B256, Bytes, KECCAK256_EMPTY, U256};
 use repo_b_common::receipt::Log;
 use repo_b_interpreter::Bytecode;
 use repo_b_interpreter::call::CreateKind;
@@ -624,24 +624,12 @@ impl<'a> Journal<'a> {
         self.created.contains(&addr)
     }
 
-    /// ¿La dirección ya está ocupada? La colisión de CREATE tiene **tres**
-    /// condiciones: `nonce != 0`, código no vacío, **o storage no vacío**
-    /// (EIP-7610). El balance NO cuenta: se le puede mandar ETH a una dirección
-    /// futura.
-    ///
-    /// La tercera existe porque las dos clásicas dejan pasar la cuenta
-    /// fantasma —nonce 0, sin código, con slots vivos—, que es el residuo de un
-    /// SELFDESTRUCT pre-Cancun. Crear encima pisa storage ajeno y desvía el
-    /// root MPT.
-    ///
-    /// **Divergencia deliberada del oráculo:** revm 38.0.0 no implementa
-    /// EIP-7610 (tiene el `if` de dos condiciones). El juez de esta regla es
-    /// EEST, no el diferencial byte-a-byte, que es estructuralmente ciego a
-    /// ella.
+    /// ¿La dirección ya está ocupada? La colisión de CREATE mira **dos** cosas, en
+    /// todos los forks: `nonce != 0` o código no vacío. El balance no cuenta —se
+    /// le puede mandar ETH a una dirección futura— y el storage tampoco: si la
+    /// cuenta tenía, la creación lo borra (ver `slot` y `wipe_created`).
     pub fn is_create_collision(&mut self, addr: Address) -> bool {
-        self.nonce(addr) != 0
-            || self.code_hash_of(addr) != KECCAK256_EMPTY
-            || self.has_storage(addr)
+        self.nonce(addr) != 0 || self.code_hash_of(addr) != KECCAK256_EMPTY
     }
 
     /// Mete `addr` en el accessed set (EIP-2929) y devuelve si estaba fría.
@@ -702,13 +690,44 @@ impl<'a> Journal<'a> {
                 .or_insert_with(|| empty_update(addr))
                 .storage = storage;
         }
+        let mut wiped = self.wipe_created(&mut updates)?;
         for addr in &self.destroyed {
-            match self.destroyed_update(*addr)? {
-                Some(update) => updates.insert(*addr, update),
-                None => updates.remove(addr),
-            };
+            if self.destroyed_update(*addr, &mut updates)? {
+                wiped.insert(*addr);
+            }
         }
-        Ok(updates.into_values().collect())
+        let mut changes = Vec::with_capacity(updates.len().saturating_add(wiped.len()));
+        for (addr, update) in updates {
+            if wiped.contains(&addr) {
+                changes.push(removed_update(addr));
+            }
+            changes.push(update);
+        }
+        Ok(changes)
+    }
+
+    /// Las cuentas creadas en esta tx sobre una dirección que **ya existía**: la
+    /// creación borra el storage que hubiera, y el diff lo dice emitiendo primero
+    /// el borrado de la cuenta y después lo que quedó.
+    ///
+    /// No se mira si había storage: el `State` no lo contesta sin enumerar slots, y
+    /// borrar uno vacío es lo mismo que no borrarlo. Como el borrado se lleva la
+    /// cuenta entera, el segundo update lleva el balance aunque no haya cambiado; el
+    /// nonce cambió siempre, porque la creación exige que fuera cero y lo sube.
+    fn wipe_created(
+        &self,
+        updates: &mut BTreeMap<Address, AccountUpdate>,
+    ) -> Result<BTreeSet<Address>, StateError> {
+        let mut wiped = BTreeSet::new();
+        for addr in self.created.difference(&self.destroyed) {
+            let Some(info) = self.state_account(*addr)? else {
+                continue;
+            };
+            let update = updates.entry(*addr).or_insert_with(|| empty_update(*addr));
+            update.balance = Some(self.balances.get(addr).copied().unwrap_or(info.balance));
+            wiped.insert(*addr);
+        }
+        Ok(wiped)
     }
 
     /// El diff de una cuenta destruida en esta tx, que reemplaza a lo que hubieran
@@ -716,22 +735,35 @@ impl<'a> Journal<'a> {
     ///
     /// Hasta Osaka la cuenta se borra ENTERA. Desde Amsterdam (EIP-8246) pierde
     /// código, nonce y storage pero **conserva el saldo**, y solo se borra si es
-    /// cero (EIP-161). Emitir nada más que el saldo alcanza: solo se destruye lo
-    /// creado en la tx, y una creación exige que la cuenta no tuviera ninguna de
-    /// las otras tres cosas en el `State`.
-    fn destroyed_update(&self, addr: Address) -> Result<Option<AccountUpdate>, StateError> {
-        let (state_balance, _, _) = self.state_account_info(addr)?;
-        let balance = self.balances.get(&addr).copied().unwrap_or(state_balance);
+    /// cero (EIP-161).
+    ///
+    /// Devuelve si el saldo conservado va precedido del borrado de la cuenta: hace
+    /// falta cuando la dirección ya existía, que es cuando puede haber storage
+    /// anterior a la creación.
+    fn destroyed_update(
+        &self,
+        addr: Address,
+        updates: &mut BTreeMap<Address, AccountUpdate>,
+    ) -> Result<bool, StateError> {
+        let previous = self.state_account(addr)?;
+        let balance = self
+            .balances
+            .get(&addr)
+            .copied()
+            .or_else(|| previous.as_ref().map(|info| info.balance))
+            .unwrap_or_default();
         if !self.is_amsterdam() || balance.is_zero() {
-            return Ok(Some(AccountUpdate {
-                destroyed: true,
-                ..empty_update(addr)
-            }));
+            updates.insert(addr, removed_update(addr));
+            return Ok(false);
         }
-        Ok((balance != state_balance).then(|| AccountUpdate {
-            balance: Some(balance),
-            ..empty_update(addr)
-        }))
+        updates.insert(
+            addr,
+            AccountUpdate {
+                balance: Some(balance),
+                ..empty_update(addr)
+            },
+        );
+        Ok(previous.is_some())
     }
 
     /// El diff de storage de la tx: SOLO los slots cuyo valor final difiere
@@ -758,7 +790,32 @@ impl<'a> Journal<'a> {
         Accesses {
             accounts: self.accessed.clone(),
             slots: self.storage.keys().copied().collect(),
+            zeroed: self.zeroed_slots(),
         }
+    }
+
+    /// Los slots de cuentas creadas en esta tx que quedaron escritos en cero.
+    ///
+    /// Para el gas y para el diff no son un cambio —la cuenta arrancó vacía—, pero la
+    /// lista de accesos compara contra lo que el slot valía al abrir el índice, que
+    /// pudo no ser cero. Una escritura revertida ya no está en `entries`.
+    fn zeroed_slots(&self) -> BTreeSet<(Address, U256)> {
+        if self.created.is_empty() {
+            return BTreeSet::new();
+        }
+        self.entries
+            .iter()
+            .filter_map(|entry| match entry {
+                JournalEntry::SlotChanged { addr, key, .. } => Some((*addr, *key)),
+                _ => None,
+            })
+            .filter(|(addr, _)| self.created.contains(addr) && !self.destroyed.contains(addr))
+            .filter(|slot| {
+                self.storage
+                    .get(slot)
+                    .is_some_and(|slot| slot.current.is_zero())
+            })
+            .collect()
     }
 
     /// Consume el primer error del `State` ocurrido durante la ejecución.
@@ -882,10 +939,16 @@ impl<'a> Journal<'a> {
     /// Igual que `account_info` pero propagando el error: lo usa el diff, que
     /// SÍ puede devolver `Result` (y no debe tragarse un `State` roto).
     fn state_account_info(&self, addr: Address) -> Result<(U256, u64, B256), StateError> {
-        if let Some(account) = self.state_accounts.get(&addr) {
-            return Ok(account_fields(account.as_ref()));
+        Ok(account_fields(self.state_account(addr)?.as_ref()))
+    }
+
+    /// La cuenta como está en el `State`, sin overlays: la ya leída en esta tx o,
+    /// si nadie la leyó, una lectura que no se guarda.
+    fn state_account(&self, addr: Address) -> Result<Option<AccountInfo>, StateError> {
+        match self.state_accounts.get(&addr) {
+            Some(account) => Ok(account.clone()),
+            None => self.state.account(addr),
         }
-        Ok(account_fields(self.state.account(addr)?.as_ref()))
     }
 
     /// La cuenta del `State`, leída una sola vez por tx. Un error no se guarda.
@@ -930,15 +993,24 @@ impl<'a> Journal<'a> {
 
     /// Slot del overlay, leyendo del `State` la primera vez (read-through).
     /// Esa primera lectura fija el `original` de la tx.
+    ///
+    /// Una cuenta creada en esta tx arranca con el storage vacío aunque el `State`
+    /// tenga slots en su dirección: leen cero, y cero es también su `original`.
+    /// Nada de antes puede estar en el overlay: sus slots solo los toca su propio
+    /// código, y con código la creación hubiera colisionado.
     fn slot(&mut self, addr: Address, key: U256) -> SlotState {
         if let Some(slot) = self.storage.get(&(addr, key)) {
             return *slot;
         }
-        let original = match self.state.storage(addr, key) {
-            Ok(value) => value,
-            Err(err) => {
-                self.record_error(err);
-                U256::ZERO
+        let original = if self.created.contains(&addr) {
+            U256::ZERO
+        } else {
+            match self.state.storage(addr, key) {
+                Ok(value) => value,
+                Err(err) => {
+                    self.record_error(err);
+                    U256::ZERO
+                }
             }
         };
         let slot = SlotState {
@@ -947,50 +1019,6 @@ impl<'a> Journal<'a> {
         };
         self.storage.insert((addr, key), slot);
         slot
-    }
-
-    /// ¿La cuenta tiene storage no vacío **ahora mismo**, en esta tx?
-    ///
-    /// El seam contesta por el estado pre-tx, así que la respuesta cruda del
-    /// `State` no alcanza: la colisión se decide contra el estado VIVO, y los
-    /// overlays del journal mandan sobre él.
-    ///
-    /// 1. Cuenta destruida en esta tx ⇒ storage vacío, sin importar el root del
-    ///    `State`. Va PRIMERO porque `state_changes()` emite la cuenta
-    ///    destruida como borrado entero: nada escrito después es observable.
-    ///    Olvidarlo rompe casos que ya funcionan (`create2collisionStorage` y
-    ///    familia).
-    /// 2. Slot no-cero escrito en esta tx ⇒ storage no vacío, aunque el root
-    ///    del `State` esté vacío. Recorre SOLO el overlay del journal (los
-    ///    slots que esta tx tocó), no el trie.
-    /// 3. Recién ahí, el root del `State`.
-    ///
-    /// **Desvío conocido y aceptado:** el camino inverso —el único slot de la
-    /// cuenta puesto en CERO dentro de esta tx, dejando el storage vivo vacío
-    /// mientras el root del `State` sigue no-vacío— se resuelve como colisión y
-    /// es un desvío. Detectarlo pide enumerar slots (que es justo lo que este
-    /// diseño descarta) o recomputar el root (que el motor no hace).
-    ///
-    /// Fail-closed hacia "no colisiona" ante un `State` roto: el error queda
-    /// registrado y el caller lo convierte en `VmError` antes de aceptar nada.
-    fn has_storage(&mut self, addr: Address) -> bool {
-        if self.destroyed.contains(&addr) {
-            return false;
-        }
-        let touched_in_tx = self
-            .storage
-            .range((addr, U256::ZERO)..=(addr, U256::MAX))
-            .any(|(_, slot)| !slot.current.is_zero());
-        if touched_in_tx {
-            return true;
-        }
-        match self.state.storage_root(addr) {
-            Ok(root) => root != EMPTY_ROOT_HASH,
-            Err(err) => {
-                self.record_error(err);
-                false
-            }
-        }
     }
 
     /// Guarda el PRIMER error (el que causó la divergencia); los siguientes
@@ -1218,6 +1246,14 @@ fn transfer_log(from: Address, to: Address, amount: U256) -> Log {
             B256::left_padding_from(to.as_slice()),
         ],
         data: Bytes::copy_from_slice(&amount.to_be_bytes::<32>()),
+    }
+}
+
+/// El borrado de una cuenta entera, storage incluido.
+fn removed_update(address: Address) -> AccountUpdate {
+    AccountUpdate {
+        destroyed: true,
+        ..empty_update(address)
     }
 }
 

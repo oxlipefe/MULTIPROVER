@@ -7,6 +7,7 @@
 mod support;
 
 use repo_b_common::access_list::{AccessList, AccessListItem};
+use repo_b_common::account::AccountUpdate;
 use repo_b_common::primitives::{Address, B256, Bytes, KECCAK256_EMPTY, U256, keccak256};
 use repo_b_common::receipt::Log;
 use repo_b_evm::error::StateError;
@@ -620,80 +621,150 @@ fn selfdestructing_to_itself_burns_the_balance_before_cancun() {
     assert_eq!(journal.balance(CONTRACT), U256::ZERO, "el saldo se quema");
 }
 
-// ------------------------------------- colisión de CREATE (EIP-7610)
+// ------------------------- crear sobre una dirección que ya tenía algo
 
-/// EIP-7610: la colisión de CREATE tiene **tres** condiciones, no dos. Las dos
-/// clásicas (nonce ≠ 0, código no vacío) dejan pasar la cuenta fantasma: nonce
-/// 0, sin código y con storage no vacío — el residuo de un SELFDESTRUCT
-/// pre-Cancun. Crear encima de ella pisa slots vivos y desvía el root MPT.
-///
-/// **El oráculo no sirve acá:** revm 38.0.0 no implementa 7610, así que esta
-/// regla la gatean estos unit tests + EEST, nunca el diferencial.
-const GHOST: Address = Address::new([0x77; 20]);
+/// Sin nonce ni código, con saldo y dos slots vivos.
+const LEFTOVER: Address = Address::new([0x77; 20]);
+
+fn leftover_state() -> MemState {
+    MemState::new()
+        .with_eoa(LEFTOVER, 5, 0)
+        .with_slot(LEFTOVER, SLOT, 3)
+        .with_slot(LEFTOVER, OTHER_SLOT, 4)
+}
+
+/// Lo que hace la apertura de un frame de creación con la cuenta destino.
+fn create_over(journal: &mut Journal<'_>, addr: Address) {
+    assert!(!journal.is_create_collision(addr));
+    journal.set_nonce(addr, 1);
+    journal.mark_created(addr);
+}
+
+#[track_caller]
+fn changes_of(journal: &Journal<'_>, addr: Address) -> Vec<AccountUpdate> {
+    match journal.state_changes() {
+        Ok(changes) => changes.into_iter().filter(|u| u.address == addr).collect(),
+        Err(err) => panic!("el diff tenía que salir: {err}"),
+    }
+}
+
+fn wipe(address: Address) -> AccountUpdate {
+    AccountUpdate {
+        address,
+        destroyed: true,
+        ..AccountUpdate::default()
+    }
+}
 
 #[test]
 fn a_virgin_address_does_not_collide() {
     let state = MemState::new();
     let mut journal = Journal::new(&state, Spec::Osaka);
 
-    assert!(!journal.is_create_collision(GHOST));
+    assert!(!journal.is_create_collision(LEFTOVER));
 }
 
 #[test]
 fn a_nonzero_nonce_collides() {
-    let state = MemState::new().with_eoa(GHOST, 0, 1);
+    let state = MemState::new().with_eoa(LEFTOVER, 0, 1);
     let mut journal = Journal::new(&state, Spec::Osaka);
 
-    assert!(journal.is_create_collision(GHOST));
+    assert!(journal.is_create_collision(LEFTOVER));
 }
 
 #[test]
 fn non_empty_code_collides() {
-    let state = MemState::new().with_contract(GHOST, &[0x00], 0);
+    let state = MemState::new()
+        .with_contract(LEFTOVER, &[0x00], 0)
+        .with_nonce(LEFTOVER, 0);
     let mut journal = Journal::new(&state, Spec::Osaka);
 
-    assert!(journal.is_create_collision(GHOST));
+    assert!(journal.is_create_collision(LEFTOVER));
 }
 
-/// Balance solo NO colisiona: se le puede mandar ETH a una dirección futura.
+/// Ni el saldo ni el storage cuentan: la dirección se ocupa con un nonce o con
+/// código, en todos los forks.
 #[test]
-fn balance_alone_does_not_collide() {
-    let state = MemState::new().with_eoa(GHOST, 1_000, 0);
+fn neither_balance_nor_storage_collides() {
+    let state = leftover_state();
+    for spec in [
+        Spec::Paris,
+        Spec::Shanghai,
+        Spec::Cancun,
+        Spec::Prague,
+        Spec::Osaka,
+        Spec::Amsterdam,
+    ] {
+        let mut journal = Journal::new(&state, spec);
+        assert!(!journal.is_create_collision(LEFTOVER), "{spec:?}");
+    }
+}
+
+/// La creación arranca con el storage vacío: lo que había no se lee, y tampoco
+/// es el `original` que paga el gas de `SSTORE`.
+#[test]
+fn a_created_account_does_not_see_the_storage_that_was_there() {
+    let state = leftover_state();
     let mut journal = Journal::new(&state, Spec::Osaka);
+    create_over(&mut journal, LEFTOVER);
 
-    assert!(!journal.is_create_collision(GHOST));
+    assert_eq!(journal.sload(LEFTOVER, key(SLOT)).data, U256::ZERO);
+    let write = journal.sstore(LEFTOVER, key(OTHER_SLOT), val(4)).data;
+    assert_eq!((write.original, write.current), (U256::ZERO, U256::ZERO));
 }
 
-/// El caso de EIP-7610 propiamente dicho.
+/// Y el diff lo borra entero, incluidos los slots que nadie tocó. Lo que queda
+/// de la cuenta va completo: el borrado también se llevó el saldo.
 #[test]
-fn non_empty_storage_collides_with_zero_nonce_and_no_code() {
-    let state = MemState::new().with_slot(GHOST, SLOT, 3);
+fn the_diff_of_a_creation_erases_the_storage_that_was_there() {
+    let state = leftover_state();
     let mut journal = Journal::new(&state, Spec::Osaka);
+    create_over(&mut journal, LEFTOVER);
+    // El mismo valor que había: tiene que estar en el diff igual.
+    journal.sstore(LEFTOVER, key(OTHER_SLOT), val(4));
 
-    assert!(journal.is_create_collision(GHOST));
+    assert_eq!(
+        changes_of(&journal, LEFTOVER),
+        [
+            wipe(LEFTOVER),
+            AccountUpdate {
+                address: LEFTOVER,
+                balance: Some(val(5)),
+                nonce: Some(1),
+                storage: [(key(OTHER_SLOT), val(4))].into(),
+                ..AccountUpdate::default()
+            }
+        ]
+    );
 }
 
-/// El estado VIVO manda sobre el `State` crudo, ida: un slot
-/// no-cero escrito en ESTA tx colisiona aunque el root del `State` esté vacío.
+/// Una cuenta que no existía no tiene nada que borrar.
 #[test]
-fn a_slot_written_in_this_tx_collides_even_with_an_empty_state_root() {
+fn creating_a_new_account_erases_nothing() {
     let state = MemState::new();
     let mut journal = Journal::new(&state, Spec::Osaka);
-    journal.sstore(GHOST, key(SLOT), val(3));
+    create_over(&mut journal, LEFTOVER);
 
-    assert!(journal.is_create_collision(GHOST));
+    assert_eq!(
+        changes_of(&journal, LEFTOVER),
+        [AccountUpdate {
+            address: LEFTOVER,
+            nonce: Some(1),
+            ..AccountUpdate::default()
+        }]
+    );
 }
 
-/// …y vuelta: una cuenta destruida en ESTA tx tiene el storage vacío, aunque
-/// el root del `State` no lo esté. Es el caso que rompe los casos que HOY
-/// pasan si se lo olvida (`create2collisionStorage` y familia).
 #[test]
-fn an_account_destroyed_in_this_tx_does_not_collide_by_storage() {
-    let state = MemState::new().with_slot(GHOST, SLOT, 3);
-    let mut journal = Journal::new(&state, Spec::Shanghai);
-    journal.selfdestruct(GHOST, EXTERNAL);
+fn a_reverted_creation_leaves_the_storage_where_it_was() {
+    let state = leftover_state();
+    let mut journal = Journal::new(&state, Spec::Osaka);
+    let checkpoint = journal.checkpoint();
+    create_over(&mut journal, LEFTOVER);
+    journal.sstore(LEFTOVER, key(SLOT), val(8));
+    journal.revert_to(checkpoint);
 
-    assert!(!journal.is_create_collision(GHOST));
+    assert_eq!(changes_of(&journal, LEFTOVER), []);
 }
 
 /// **Sin diff con un error pendiente.** Una lectura que falla registra el error
@@ -816,9 +887,6 @@ impl State for CountingState {
     fn storage(&self, addr: Address, key: U256) -> Result<U256, StateError> {
         self.inner.storage(addr, key)
     }
-    fn storage_root(&self, addr: Address) -> Result<B256, StateError> {
-        self.inner.storage_root(addr)
-    }
     fn code(&self, code_hash: B256) -> Result<Bytes, StateError> {
         self.inner.code(code_hash)
     }
@@ -894,6 +962,35 @@ fn remembered_accounts_do_not_hide_what_the_tx_wrote() {
     assert_eq!(changes[0].nonce, Some(4));
     journal.revert_to(checkpoint);
     assert!(matches!(journal.state_changes(), Ok(changes) if changes.is_empty()));
+}
+
+/// La cuenta recordada es la de antes de la tx, y crear encima borra su storage
+/// igual: el borrado sale de haber creado, no de volver a mirar la cuenta. Armar
+/// el diff tampoco la lee otra vez.
+#[test]
+fn a_remembered_account_does_not_hide_the_erasure_of_its_storage() {
+    for destroyed in [false, true] {
+        let state = CountingState::new(leftover_state(), 0);
+        let mut journal = Journal::new(&state, Spec::Amsterdam);
+        assert_eq!(
+            journal.load_account(LEFTOVER).data.balance,
+            U256::from(5u64)
+        );
+        assert!(!journal.is_create_collision(LEFTOVER));
+        create_over(&mut journal, LEFTOVER);
+        assert_eq!(journal.sload(LEFTOVER, key(SLOT)).data, U256::ZERO);
+        if destroyed {
+            journal.selfdestruct(LEFTOVER, LEFTOVER);
+        }
+        let changes = changes_of(&journal, LEFTOVER);
+        assert_eq!(changes.first(), Some(&wipe(LEFTOVER)));
+        assert_eq!(
+            changes.get(1).map(|kept| (kept.balance, kept.nonce)),
+            Some((Some(U256::from(5u64)), (!destroyed).then_some(1)))
+        );
+        assert_eq!(changes.len(), 2);
+        assert_eq!(state.reads(), 1, "destroyed = {destroyed}");
+    }
 }
 
 /// EIP-7702: dos autorizaciones de la misma cuenta en una tx. EXTCODEHASH es el

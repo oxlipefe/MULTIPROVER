@@ -85,7 +85,7 @@ impl Scratch {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use repo_b_common::primitives::{Address, B256, Bytes, EMPTY_ROOT_HASH, U256};
+    use repo_b_common::primitives::{Address, B256, Bytes, U256};
     use repo_b_interpreter::interpreter::Interpreter;
     use repo_b_interpreter::{StateGas, gas::Gas};
 
@@ -114,9 +114,6 @@ mod tests {
         }
         fn storage(&self, _: Address, _: U256) -> Result<U256, StateError> {
             Ok(U256::ZERO)
-        }
-        fn storage_root(&self, _: Address) -> Result<B256, StateError> {
-            Ok(EMPTY_ROOT_HASH)
         }
         fn code(&self, _: B256) -> Result<Bytes, StateError> {
             Ok(Bytes::new())

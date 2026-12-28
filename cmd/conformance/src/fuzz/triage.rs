@@ -137,7 +137,7 @@ const KIND_PRIORITY: &[&str] = &[
 /// El conjunto completo sigue existiendo (`signature`) y se reporta como
 /// sub-firma; lo que no puede es ser la clave, porque el mismo bug produce
 /// conjuntos distintos según cuánto arrastre cada caso. Medido sobre una
-/// campaña: una sola causa (EIP-7610) generó **12** conjuntos distintos.
+/// campaña: una sola causa (una colisión de CREATE) generó **12** conjuntos distintos.
 pub fn primary_kind(differences: &[String]) -> &'static str {
     let kinds: Vec<&'static str> = differences.iter().map(|m| difference_kind(m)).collect();
     if kinds.is_empty() {

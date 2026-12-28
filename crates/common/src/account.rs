@@ -25,7 +25,10 @@ pub struct AccountUpdate {
     pub code: Option<Bytes>,
     /// Slots de storage modificados (key -> value). Determinista.
     pub storage: BTreeMap<U256, U256>,
-    /// La cuenta fue destruida (SELFDESTRUCT / drain EIP-161).
+    /// La cuenta se borra entera, storage incluido (SELFDESTRUCT, drain de EIP-161).
+    ///
+    /// Si después viene otro update de la misma dirección, se aplica sobre la cuenta
+    /// vacía: es la forma que toma una creación sobre una dirección que ya existía.
     pub destroyed: bool,
 }
 

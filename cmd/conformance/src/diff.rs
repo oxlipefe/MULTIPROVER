@@ -527,6 +527,12 @@ fn revm_summary(test: &StateTest, case: &PostCase, spec: Spec) -> Result<Summary
             code: Bytes::new(),
             storage: BTreeMap::new(),
         });
+        // Una cuenta creada en la tx arranca sin storage. revm no enumera los
+        // slots que borra: lo dice con esta marca, y quien aplica el estado los
+        // vacía (`CacheDB::commit`).
+        if account.is_created() {
+            entry.storage.clear();
+        }
         entry.balance = account.info.balance;
         entry.nonce = account.info.nonce;
         entry.code = account
@@ -769,6 +775,65 @@ mod tests {
                 .any(|spot| spot.what.contains("tx INVÁLIDA")),
             "la ceguera al motivo del rechazo está demostrada pero no inventariada"
         );
+    }
+
+    /// Crear sobre una dirección con storage, contra el post-state escrito a mano y en
+    /// los DOS motores: que coincidan no alcanza, porque revm no enumera los slots que
+    /// borra y el puente podría dejarlos igual que nosotros.
+    #[test]
+    fn a_creation_over_leftover_storage_ends_with_only_what_it_wrote() {
+        let raw = include_str!("../fixtures/diff/create-collision/leftover-storage.json");
+        let tests = match parse_file(raw) {
+            Ok(tests) => tests,
+            Err(e) => panic!("el set no parsea: {e}"),
+        };
+        assert_eq!(tests.len(), 5);
+        let slots = |pairs: &[(u64, u64)]| -> BTreeMap<U256, U256> {
+            pairs
+                .iter()
+                .map(|(key, value)| (U256::from(*key), U256::from(*value)))
+                .collect()
+        };
+        for test in &tests {
+            let Some((target, before)) = test.pre.iter().find(|(_, a)| !a.storage.is_empty())
+            else {
+                panic!("{}: nadie tiene storage previo", test.name);
+            };
+            assert_eq!(test.posts.len(), 6, "{}", test.name);
+            for case in &test.posts {
+                let Some(spec) = spec_for_fork(&case.fork) else {
+                    panic!("fork desconocido: {}", case.fork);
+                };
+                let expected = if test.name.contains("reverted") {
+                    Some(before.clone())
+                } else if test.name.contains("selfdestructs") {
+                    (spec == Spec::Amsterdam).then(|| FixtureAccount {
+                        storage: BTreeMap::new(),
+                        ..before.clone()
+                    })
+                } else {
+                    Some(FixtureAccount {
+                        nonce: 1,
+                        code: Bytes::from_static(&[0]),
+                        storage: slots(&[(2, 0x2b), (10, 1)]),
+                        ..before.clone()
+                    })
+                };
+                let ours = ours_summary(test, case, spec);
+                let Ok(ours) = ours else {
+                    panic!("{} [{}]: nuestro motor falló", test.name, case.fork);
+                };
+                let revm = match revm_summary(test, case, spec) {
+                    Ok(revm) => revm,
+                    Err(e) => panic!("{} [{}]: revm falló: {e}", test.name, case.fork),
+                };
+                for (engine, summary) in [("nuestro", ours), ("revm", revm)] {
+                    let label = format!("{} [{}] {engine}", test.name, case.fork);
+                    assert_eq!(summary.status, Status::Success, "{label}");
+                    assert_eq!(summary.post.get(target), expected.as_ref(), "{label}");
+                }
+            }
+        }
     }
 
     fn empty_summary() -> Summary {

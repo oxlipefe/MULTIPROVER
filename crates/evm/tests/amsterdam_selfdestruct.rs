@@ -74,13 +74,27 @@ fn change(
     state: &MemState,
     addr: Address,
 ) -> Option<AccountUpdate> {
+    let mut changes = changes(env, tx, state, addr);
+    assert!(changes.len() <= 1, "{changes:?}");
+    changes.pop()
+}
+
+/// Todos los cambios de `addr`, en orden.
+#[track_caller]
+fn changes(
+    env: &BlockEnv,
+    tx: &Transaction,
+    state: &MemState,
+    addr: Address,
+) -> Vec<AccountUpdate> {
     match OwnVm::new().execute_tx(tx, env, state) {
         Ok(outcome) => {
             assert!(outcome.result.is_success(), "{:?}", outcome.result);
             outcome
                 .state_changes
                 .into_iter()
-                .find(|update| update.address == addr)
+                .filter(|update| update.address == addr)
+                .collect()
         }
         Err(err) => panic!("la tx tenía que ser válida: {err}"),
     }
@@ -129,21 +143,22 @@ fn sweeping_to_another_account_leaves_no_account_behind() {
     }
 }
 
+/// La dirección ya tenía saldo y storage: queda el saldo, y el storage se borra
+/// aunque el saldo no cambie.
 #[test]
-fn a_prefunded_address_keeps_what_it_already_had() {
+fn a_prefunded_address_keeps_its_balance_and_loses_its_storage() {
     let created = SENDER.create(0);
-    let state = state().with_eoa(created, 5, 0);
-    let run = |value| {
-        change(
-            &env(Spec::Amsterdam),
-            &deploy(&to_self(), value),
-            &state,
-            created,
-        )
-    };
-    assert_eq!(run(7), Some(only_balance(created, 12)));
-    // El saldo quedó como estaba, y lo demás nunca existió: no hay cambio.
-    assert_eq!(run(0), None);
+    let state = state().with_eoa(created, 5, 0).with_slot(created, 9, 9);
+    let run = |spec, value| changes(&env(spec), &deploy(&to_self(), value), &state, created);
+    assert_eq!(
+        run(Spec::Amsterdam, 7),
+        [removed(created), only_balance(created, 12)]
+    );
+    assert_eq!(
+        run(Spec::Amsterdam, 0),
+        [removed(created), only_balance(created, 5)]
+    );
+    assert_eq!(run(Spec::Osaka, 7), [removed(created)]);
 }
 
 /// Lo que llega después del SELFDESTRUCT, en la misma tx, también se conserva.

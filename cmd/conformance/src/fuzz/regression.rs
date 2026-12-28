@@ -26,12 +26,13 @@
 //! ## Clasificar, nunca excusar
 //!
 //! El barrido no exige "cero divergencias": exige **cero divergencias NUEVAS**.
-//! Una divergencia deliberada del inventario (hoy: una tx set-code sin destino, que el
-//! corpus dirigido trae a propósito) se cuenta, se muestra y se etiqueta: excusar en vez
-//! de clasificar ya dejó pasar 2 545 casos con la razón equivocada.
+//! Una divergencia deliberada del inventario (hoy: una tx set-code sin destino y la
+//! delegación antes de Prague, que el corpus dirigido trae a propósito) se cuenta, se
+//! muestra y se etiqueta: excusar en vez de clasificar ya dejó pasar 2 545 casos con la
+//! razón equivocada.
 //!
-//! Que el corpus traiga **las dos clases desde el día uno** —338 casos que
-//! coinciden y 1 clasificado— no es casualidad afortunada: un barrido que solo
+//! Que el corpus traiga **las dos clases desde el día uno** —463 casos que
+//! coinciden y 33 clasificados— no es casualidad afortunada: un barrido que solo
 //! tuviera casos verdes no probaría que la clasificación funciona.
 
 use std::path::{Path, PathBuf};
@@ -81,14 +82,14 @@ pub const HISTORICAL_DIFF_SETS: &[&str] = &[
 /// listas es un error, no un descubrimiento.
 pub const NON_ENGINE_DIFF_SETS: &[&str] = &["tx-signature"];
 
-/// El piso de corridas del corpus de regresión: **417** del diferencial + **12**
+/// El piso de corridas del corpus de regresión: **417** del diferencial + **79**
 /// del corpus dirigido, los dos medidos.
 ///
 /// Es un piso y no una igualdad porque el trinquete solo crece. Que sea un piso
 /// **medido** es lo que le da sentido: sin él, "el corpus de regresión está
 /// sembrado" sería una afirmación que nadie puede falsificar, y un corpus vacío
 /// pasaría el barrido en 0 s con toda tranquilidad.
-pub const MIN_REGRESSION_CASES: usize = 429;
+pub const MIN_REGRESSION_CASES: usize = 496;
 
 /// Un caso del corpus de regresión, con **de dónde salió**. El origen no es
 /// adorno: cuando un caso vuelve a divergir, lo primero que hace falta saber es
@@ -312,6 +313,10 @@ pub fn sweep(corpus: &RegressionCorpus) -> RegressionReport {
 mod tests {
     use super::*;
 
+    /// Diez casos en tres forks y los dos de la tx de blob, que solo existe en Cancun.
+    #[cfg(feature = "diff-revm")]
+    const EARLY_DELEGATION_CASES: usize = 32;
+
     /// El corpus de regresión está SEMBRADO: los
     /// 22 sets históricos, el corpus dirigido y el trinquete, por encima del
     /// piso medido. Un loop de regresión con corpus vacío corre en 0 s, sale
@@ -356,6 +361,23 @@ mod tests {
              tiene que subir Y el piso `MIN_REGRESSION_CASES` con él",
             corpus.ratchet_cases
         );
+    }
+
+    /// Que revm siga apartándose es lo que dice que NOSOTROS no delegamos antes de Prague:
+    /// si volviéramos a hacerlo, los dos coincidirían y el barrido quedaría verde.
+    #[cfg(feature = "diff-revm")]
+    #[test]
+    fn the_early_delegations_of_the_corpus_still_diverge() {
+        let Ok(corpus) = load() else {
+            panic!("el corpus de regresión no carga");
+        };
+        let report = sweep(&corpus);
+        let early = report
+            .known
+            .iter()
+            .filter(|(_, _, _, rule)| rule.contains("antes de Prague"))
+            .count();
+        assert_eq!(early, EARLY_DELEGATION_CASES);
     }
 
     /// El orden del barrido es determinista: dos cargas dan el mismo corpus en

@@ -10,6 +10,7 @@
 use alloc::vec::Vec;
 
 use crate::primitives::{Address, Bytes, U256};
+use crate::spec::Spec;
 
 /// Prefijo del designator de delegación: `0xef01` (magic) + `0x00` (versión).
 /// Empieza con `0xEF` a propósito: EIP-3541 prohíbe desplegar código con ese
@@ -49,11 +50,16 @@ pub fn delegation_designator(address: Address) -> Bytes {
     Bytes::copy_from_slice(&code)
 }
 
-/// ¿Este código es un designator de delegación? Devuelve la dirección
+/// ¿Este código es un designator de delegación en `spec`? Devuelve la dirección
 /// delegada. Estricto en las DOS condiciones (largo exacto **y** prefijo):
 /// cualquier otra cosa es código común y se ejecuta literal.
-pub fn delegation_target(code: &[u8]) -> Option<Address> {
-    if code.len() != DELEGATION_DESIGNATOR_LEN {
+///
+/// **Antes de Prague ninguno lo es**: esos mismos 23 bytes son código que empieza
+/// con un opcode inválido, y su cuenta es un contrato como cualquier otro. El fork
+/// es un parámetro de la única función que reconoce el formato para que nadie pueda
+/// resolver una delegación sin decir en cuál.
+pub fn delegation_target(code: &[u8], spec: Spec) -> Option<Address> {
+    if !spec.is_enabled(Spec::Prague) || code.len() != DELEGATION_DESIGNATOR_LEN {
         return None;
     }
     let (prefix, target) = code.split_at(DELEGATION_PREFIX.len());
@@ -75,7 +81,19 @@ mod tests {
         let code = delegation_designator(TARGET);
         assert_eq!(code.len(), DELEGATION_DESIGNATOR_LEN);
         assert_eq!(&code[..3], &DELEGATION_PREFIX);
-        assert_eq!(delegation_target(&code), Some(TARGET));
+        assert_eq!(delegation_target(&code, Spec::Prague), Some(TARGET));
+    }
+
+    /// Los mismos 23 bytes, a cada lado de Prague.
+    #[test]
+    fn the_designator_only_exists_from_prague_on() {
+        let code = delegation_designator(TARGET);
+        for spec in [Spec::Paris, Spec::Shanghai, Spec::Cancun] {
+            assert_eq!(delegation_target(&code, spec), None, "{spec:?}");
+        }
+        for spec in [Spec::Prague, Spec::Osaka, Spec::Bpo2, Spec::Amsterdam] {
+            assert_eq!(delegation_target(&code, spec), Some(TARGET), "{spec:?}");
+        }
     }
 
     /// Fail-closed: nada que no sea EXACTAMENTE 23 bytes con el prefijo exacto
@@ -84,17 +102,17 @@ mod tests {
     #[test]
     fn anything_that_is_not_the_exact_designator_is_regular_code() {
         let valid = delegation_designator(TARGET);
-        assert_eq!(delegation_target(&[]), None);
-        assert_eq!(delegation_target(&valid[..22]), None);
+        assert_eq!(delegation_target(&[], Spec::Prague), None);
+        assert_eq!(delegation_target(&valid[..22], Spec::Prague), None);
 
         let mut too_long = valid.to_vec();
         too_long.push(0x00);
-        assert_eq!(delegation_target(&too_long), None);
+        assert_eq!(delegation_target(&too_long, Spec::Prague), None);
 
         for (index, byte) in [(0u8, 0xefu8), (1, 0x01), (2, 0x00)] {
             let mut wrong = valid.to_vec();
             wrong[usize::from(index)] = byte.wrapping_add(1);
-            assert_eq!(delegation_target(&wrong), None);
+            assert_eq!(delegation_target(&wrong, Spec::Prague), None);
         }
     }
 }

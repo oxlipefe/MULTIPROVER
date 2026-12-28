@@ -31,6 +31,7 @@ use revm::state::{AccountInfo as RevmAccountInfo, Bytecode};
 use revm::{Context, ExecuteEvm, MainBuilder, MainContext};
 
 use crate::fixture::{FixtureAccount, PostCase, StateTest, parse_file, spec_for_fork};
+use crate::fuzz::themes::delegation_target;
 use crate::oracle::{
     LogRecord, PostState, Status, Summary, VERDICT_ORACLE_INTERNAL, VERDICT_OURS_INTERNAL,
     VERDICT_TX_VALIDITY, compare, normalize,
@@ -109,6 +110,29 @@ pub fn run_case(test: &StateTest, case: &PostCase) -> CaseOutcome {
     verdict(
         ours_summary(test, case, spec),
         revm_summary(test, case, spec),
+    )
+}
+
+/// ¿Lo ÚNICO que separa a los dos motores es que revm resuelve una delegación de
+/// EIP-7702 en un fork que no la tiene?
+///
+/// No alcanza con que el caso tenga esa forma: otro bug en el mismo caso divergiría
+/// igual. Se vuelve a correr revm con esos 23 bytes como código común, y solo si así
+/// coincide con nosotros **en todo** la causa es esa.
+pub(crate) fn only_an_early_delegation_differs(test: &StateTest, case: &PostCase) -> bool {
+    let Some(spec) = spec_for_fork(&case.fork) else {
+        return false;
+    };
+    let has_the_shape = |account: &FixtureAccount| delegation_target(&account.code).is_some();
+    if spec.is_enabled(Spec::Prague) || !test.pre.values().any(has_the_shape) {
+        return false;
+    }
+    matches!(
+        verdict(
+            ours_summary(test, case, spec),
+            revm_summary_decoding(test, case, spec, Bytecode::new_legacy),
+        ),
+        CaseOutcome::Same | CaseOutcome::BothRejectedTx { .. }
     )
 }
 
@@ -372,13 +396,14 @@ fn spec_id(spec: Spec) -> SpecId {
 fn revm_db(
     pre: &BTreeMap<Address, FixtureAccount>,
     block_hashes: &BTreeMap<u64, B256>,
+    decode: fn(Bytes) -> Bytecode,
 ) -> Result<CacheDB<EmptyDB>, String> {
     let mut db = CacheDB::new(EmptyDB::default());
     for (number, hash) in block_hashes {
         db.cache.block_hashes.insert(U256::from(*number), *hash);
     }
     for (address, account) in pre {
-        let bytecode = revm_bytecode(account.code.clone());
+        let bytecode = decode(account.code.clone());
         db.insert_account_info(
             *address,
             RevmAccountInfo {
@@ -518,11 +543,20 @@ fn revm_failure<DbError: std::fmt::Debug>(error: &EVMError<DbError>) -> EngineFa
 }
 
 fn revm_summary(test: &StateTest, case: &PostCase, spec: Spec) -> Result<Summary, EngineFailure> {
+    revm_summary_decoding(test, case, spec, revm_bytecode)
+}
+
+fn revm_summary_decoding(
+    test: &StateTest,
+    case: &PostCase,
+    spec: Spec,
+    decode: fn(Bytes) -> Bytecode,
+) -> Result<Summary, EngineFailure> {
     let tx = test
         .transaction_for(case)
         .map_err(EngineFailure::Internal)?;
     let env = test.block_env(spec);
-    let db = revm_db(&test.pre, &test.env.block_hashes).map_err(EngineFailure::Internal)?;
+    let db = revm_db(&test.pre, &test.env.block_hashes, decode).map_err(EngineFailure::Internal)?;
     let revm_tx = revm_tx(&tx, &env).map_err(EngineFailure::Internal)?;
 
     let mut evm = Context::mainnet()

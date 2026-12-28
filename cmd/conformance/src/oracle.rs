@@ -89,6 +89,16 @@ pub const DELIBERATE_DIVERGENCES: &[DeliberateDivergence] = &[
                     lados del borde: con 2^32 declara `GAS_LIMIT_EXCEEDS_MAXIMUM`, \
                     con 2^32 - 1 la tx se ejecuta",
     },
+    DeliberateDivergence {
+        rule: "delegación de EIP-7702 antes de Prague: 23 bytes `0xef0100 || dirección` \
+               son código común, y su cuenta un contrato",
+        revm_behaviour: "revm (43.0.3) reconoce la delegación por la forma del código y \
+                         no mira el fork: ejecuta el del delegado, cobra su acceso y \
+                         deja que esa cuenta origine una tx",
+        judged_by: "la spec ejecutable de Paris, Shanghai y Cancun \
+                    (`scripts/spec-oracle.sh`): ejecuta `0xEF`, haltea, y rechaza a todo \
+                    remitente con código. EEST no lo cubre en esos forks",
+    },
 ];
 
 /// Lo que el diferencial no puede ver, con quién lo cubre.
@@ -153,13 +163,14 @@ pub struct KnownCluster {
 }
 
 /// Los clusters ya explicados. La tabla se **derivó midiendo**: `--fuzz
-/// --seed-scan` pasa los casos del corpus semilla de EEST por el oráculo
-/// SIN mutar y los agrupa con la misma clave que usa la campaña. Nada acá se
+/// --seed-scan` pasa los casos del corpus semilla de EEST (y `--regression`, los del
+/// corpus dirigido) por el oráculo SIN mutar y los agrupa con la misma clave que usa la campaña. Nada acá se
 /// escribió a mano antes de verlo.
 ///
 /// Tres son los invariantes de encoding de los tipos 3 y 4, uno por invariante: 12
 /// casos de tope de blobs, 3 de `to == None` en tipo 4, 4 en tipo 3. El cuarto es el
-/// tope del gas total de Amsterdam: 5 casos, uno por tipo de tx.
+/// tope del gas total de Amsterdam: 5 casos, uno por tipo de tx. Los dos últimos
+/// son la misma causa, la delegación antes de Prague, vista en una llamada y en el remitente.
 ///
 /// **Una entrada se va cuando se va su divergencia.** Ninguna de estas claves nombra
 /// un opcode: una que dijera `gas_used@op:CREATE` etiquetaría de conocido cualquier
@@ -202,6 +213,21 @@ pub const KNOWN_CLUSTERS: &[KnownCluster] = &[
         rule: "tope del gas TOTAL de una tx desde Amsterdam: un `gas_limit` de 2^32 \
                o más es inválido (EIP-8037)",
         evidence: "barrido del corpus semilla SIN mutar: 5 casos",
+    },
+    // --- La delegación antes de Prague. El sitio no describe el síntoma sino la causa,
+    // y `fuzz::site` lo pone solo si revm, con esos bytes como código común, coincide
+    // con nosotros en todo: otro bug en un caso así conserva su propio cluster.
+    KnownCluster {
+        key: "gas_used@revm-delega-antes-de-Prague",
+        rule: "delegación de EIP-7702 antes de Prague: 23 bytes `0xef0100 || dirección` \
+               son código común, y su cuenta un contrato",
+        evidence: "barrido del corpus dirigido SIN mutar: 29 casos",
+    },
+    KnownCluster {
+        key: "tx.validity@revm-delega-antes-de-Prague",
+        rule: "delegación de EIP-7702 antes de Prague: 23 bytes `0xef0100 || dirección` \
+               son código común, y su cuenta un contrato",
+        evidence: "barrido del corpus dirigido SIN mutar: 3 casos",
     },
 ];
 

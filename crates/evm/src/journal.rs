@@ -510,11 +510,12 @@ impl<'a> Journal<'a> {
 
     // ------------------------------------------------- delegación 7702
 
-    /// EIP-7702: dirección delegada de `addr`, si su código es un designator.
+    /// EIP-7702: dirección delegada de `addr`, si su código es un designator en el
+    /// fork de la ejecución.
     /// **No toca el accessed set** (el warm lo decide `load_delegated_account`,
     /// que es quien reporta el cold/warm que el intérprete cobra).
     pub fn delegation_of(&mut self, addr: Address) -> Option<Address> {
-        delegation_target(&self.code_of(addr))
+        delegation_target(&self.code_of(addr), self.spec)
     }
 
     /// El bytecode que un frame sobre `addr` tiene que EJECUTAR: el código de
@@ -589,7 +590,7 @@ impl<'a> Journal<'a> {
             return false;
         }
         match self.state.code(code_hash) {
-            Ok(code) => delegation_target(&code).is_some(),
+            Ok(code) => delegation_target(&code, self.spec).is_some(),
             Err(err) => {
                 self.record_error(err);
                 false

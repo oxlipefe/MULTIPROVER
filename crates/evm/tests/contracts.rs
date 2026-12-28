@@ -676,3 +676,22 @@ fn a_gas_limit_exactly_at_the_floor_boundary_is_valid_both_sides() {
         })
     ));
 }
+
+// -------------------------------------------------- EIP-3607 y la delegación
+
+/// Un remitente con código no puede originar una tx (EIP-3607). La excepción de una
+/// cuenta delegada empieza donde empieza la delegación, en Prague.
+#[test]
+fn a_sender_with_a_designator_is_only_an_eoa_from_prague_on() {
+    let designator = repo_b_common::authorization::delegation_designator(Address::ZERO);
+    let state = base_state(&[0x00]).with_contract(SENDER, &designator, SENDER_BALANCE);
+    let mut tx = tx_to_contract(&[], 0);
+    tx.nonce = 1;
+    for spec in [Spec::Paris, Spec::Shanghai, Spec::Cancun] {
+        let err = must_fail(OwnVm::new().execute_tx(&tx, &env(spec), &state));
+        assert!(err.to_string().contains("EIP-3607"), "{spec:?}: {err}");
+    }
+    for spec in [Spec::Prague, Spec::Osaka, Spec::Amsterdam] {
+        must_execute(OwnVm::new().execute_tx(&tx, &env(spec), &state));
+    }
+}

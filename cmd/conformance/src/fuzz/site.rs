@@ -37,7 +37,7 @@ use repo_b_evm::result::ExecutionResult;
 use repo_b_evm::types::Spec;
 use repo_b_evm::vm::Vm;
 
-use crate::diff::trace_source;
+use crate::diff::{only_an_early_delegation_differs, trace_source};
 use crate::fixture::{PostCase, StateTest, spec_for_fork};
 use crate::runner::MemoryState;
 use crate::trace_diff::{Culprit, culprit as first_divergence_culprit};
@@ -77,6 +77,10 @@ fn exceeds_total_gas_cap(test: &StateTest, case: &PostCase, differences: &[Strin
             .is_some_and(|gas_limit| *gas_limit >= FIRST_GAS_LIMIT_OVER_TOTAL_CAP)
 }
 
+/// El sitio de un caso que diverge solo porque revm resuelve la delegación en un fork
+/// anterior a Prague ([`only_an_early_delegation_differs`]).
+const EARLY_DELEGATION_SITE: &str = "revm-delega-antes-de-Prague";
+
 /// El sitio, ya renderizado. `String` y no un enum: se usa como clave, se
 /// imprime y se persiste, y no hay lógica que despache sobre él.
 ///
@@ -84,6 +88,9 @@ fn exceeds_total_gas_cap(test: &StateTest, case: &PostCase, differences: &[Strin
 /// **nombrado** (`sin-traza`), porque un hallazgo sin cluster se caería del
 /// reporte y eso es exactamente lo que el triage tiene que impedir.
 pub fn site_of(test: &StateTest, case: &PostCase, differences: &[String]) -> String {
+    if only_an_early_delegation_differs(test, case) {
+        return EARLY_DELEGATION_SITE.to_owned();
+    }
     // Una divergencia de VEREDICTO no tiene sitio en la traza: uno de los dos
     // motores no debería estar ejecutando. Se resuelve del veredicto, y de paso
     // sale gratis — no traza nada.
@@ -158,8 +165,11 @@ fn our_verdict_label(test: &StateTest, case: &PostCase, spec: Spec) -> String {
 mod tests {
     use super::*;
     use crate::diff::{CaseOutcome, run_case};
+    use crate::fixture::FixtureAccount;
     use crate::fuzz::triage::cluster_key;
     use crate::oracle::{VERDICT_TX_VALIDITY, known_cluster};
+    use repo_b_common::authorization::delegation_designator;
+    use repo_b_common::primitives::{Address, B256, U256};
 
     const CAP: u64 = 4_294_967_295;
 
@@ -219,5 +229,98 @@ mod tests {
         ] {
             assert_eq!(known_rule("Amsterdam", CAP + 1, reason), None, "{reason}");
         }
+    }
+
+    /// Un remitente cuyo código es `code`, en `fork`, con el resto de la tx válido.
+    fn sender_with_code(fork: &str, code: &[u8]) -> (StateTest, PostCase) {
+        let (mut test, post) = case_with(fork, 100_000);
+        let sender = test.tx.sender;
+        let Some(account) = test.pre.get_mut(&sender) else {
+            panic!("el sintético no trae a su remitente");
+        };
+        account.code = code.to_vec().into();
+        (test, post)
+    }
+
+    fn rule_of(test: &StateTest, post: &PostCase, differences: &[String]) -> Option<&'static str> {
+        known_cluster(&cluster_key(differences, &site_of(test, post, differences)))
+            .map(|known| known.rule)
+    }
+
+    /// Con los dos motores, en los forks de los dos lados del borde y con el código
+    /// de los dos lados de la forma exacta.
+    #[test]
+    fn only_a_delegation_before_prague_is_a_known_divergence() {
+        let designator = delegation_designator(Address::repeat_byte(0x44)).to_vec();
+        for fork in ["Paris", "Shanghai", "Cancun"] {
+            let (test, post) = sender_with_code(fork, &designator);
+            let CaseOutcome::Diverged { differences } = run_case(&test, &post) else {
+                panic!("{fork}: revm acepta a ese remitente: tenía que divergir");
+            };
+            assert!(rule_of(&test, &post, &differences).is_some(), "{fork}");
+        }
+        let longer = [designator.as_slice(), &[0]].concat();
+        let other_version = [&[0xEF, 0x01, 0x01], &designator[3..]].concat();
+        for (fork, code) in [
+            ("Prague", &designator),
+            ("Osaka", &designator),
+            ("Cancun", &longer),
+            ("Cancun", &other_version),
+        ] {
+            let (test, post) = sender_with_code(fork, code);
+            let outcome = run_case(&test, &post);
+            assert!(!matches!(outcome, CaseOutcome::Diverged { .. }), "{fork}");
+            // Si uno de esos divergiera, sería nuevo.
+            let rejection = vec![format!(
+                "{VERDICT_TX_VALIDITY}: nuestro la RECHAZA (consensus error: invalid \
+                 transaction: el sender tiene código (EIP-3607)) y revm la ejecuta"
+            )];
+            assert_eq!(rule_of(&test, &post, &rejection), None, "{fork}");
+        }
+    }
+
+    /// Desde Prague una delegación que no se aplica es un bug, aunque revm con el código
+    /// literal coincida: acá nadie la toca y coincide siempre.
+    #[test]
+    fn from_prague_on_the_shape_excuses_nothing() {
+        for fork in ["Prague", "Osaka", "Amsterdam"] {
+            let (mut test, post) = case_with(fork, 100_000);
+            test.pre
+                .insert(Address::repeat_byte(0x55), delegated_account());
+            let differences = vec!["gas_used: nuestro 1 vs revm 2 (delta -1)".to_owned()];
+            assert_eq!(rule_of(&test, &post, &differences), None, "{fork}");
+        }
+    }
+
+    fn delegated_account() -> FixtureAccount {
+        FixtureAccount {
+            balance: U256::ZERO,
+            nonce: 1,
+            code: delegation_designator(Address::repeat_byte(0x44)),
+            storage: std::collections::BTreeMap::new(),
+        }
+    }
+
+    /// Un caso con esa forma y OTRA causa conserva el cluster de la otra. Acá, una
+    /// delegación que nadie toca y una tx que pasa el tope de blobs de Cancun.
+    #[test]
+    fn an_early_delegation_does_not_cover_another_cause() {
+        let (mut test, post) = case_with("Cancun", 100_000);
+        test.env.excess_blob_gas = Some(0);
+        test.tx.gas_price = None;
+        test.tx.max_fee_per_gas = Some(1_000);
+        test.tx.max_priority_fee_per_gas = Some(0);
+        test.tx.max_fee_per_blob_gas = Some(1);
+        test.tx.blob_versioned_hashes = Some(vec![B256::repeat_byte(0x01); 7]);
+        test.pre
+            .insert(Address::repeat_byte(0x55), delegated_account());
+        let CaseOutcome::Diverged { differences } = run_case(&test, &post) else {
+            panic!("revm no mira el tope de blobs: tenía que divergir");
+        };
+        let rule = rule_of(&test, &post, &differences);
+        assert!(
+            rule.is_some_and(|rule| rule.contains("tope de blobs")),
+            "{rule:?}"
+        );
     }
 }

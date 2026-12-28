@@ -25,7 +25,7 @@ use crate::fixture::{PostCase, StateTest};
 use crate::runner::MemoryState;
 use crate::trace_diff::StepRecord;
 
-use super::{apply_block_env, revm_db, revm_tx, spec_id};
+use super::{apply_block_env, revm_bytecode, revm_db, revm_tx, spec_id};
 
 /// EIP-3155 numera los frames desde 1; el `CallContext` desde 0.
 const EIP3155_DEPTH_BASE: usize = 1;
@@ -142,7 +142,7 @@ pub fn revm_capped(
 ) -> Result<Vec<StepRecord>, String> {
     let tx = test.transaction_for(case)?;
     let env = test.block_env(spec);
-    let db = revm_db(&test.pre, &test.env.block_hashes)?;
+    let db = revm_db(&test.pre, &test.env.block_hashes, revm_bytecode)?;
     let buffer = SharedBuffer::with_cap(max_steps.saturating_mul(MAX_TRACE_LINE_BYTES));
 
     let mut evm = Context::mainnet()

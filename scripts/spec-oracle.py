@@ -87,7 +87,7 @@ SEEDS_SET = "fuzz-seeds"
 SIGNATURE_SET = "tx-signature"
 # Casos corridos por origen, medidos con `tests@v21.0.3`. El corpus solo crece:
 # menos es haber dejado de medir algo.
-FLOORS = {"diff": 417, "seeds": 12, "signature": 100}
+FLOORS = {"diff": 417, "seeds": 79, "signature": 100}
 
 outputs = []
 

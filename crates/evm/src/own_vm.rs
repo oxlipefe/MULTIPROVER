@@ -748,7 +748,7 @@ fn validate_and_execute(
     // 7702 —una EOA delegada que manda una tx— se rechazaría entero.
     if sender_account.code_hash != KECCAK256_EMPTY {
         let code = state.code(sender_account.code_hash)?;
-        if delegation_target(&code).is_none() {
+        if delegation_target(&code, env.spec).is_none() {
             return Err(invalid_tx("el sender tiene código (EIP-3607)"));
         }
     }

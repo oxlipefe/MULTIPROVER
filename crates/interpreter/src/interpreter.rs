@@ -19,6 +19,7 @@ use repo_b_common::spec::Spec;
 use crate::CALL_DEPTH_LIMIT;
 use crate::amsterdam;
 use crate::arithmetic;
+use crate::buffers::FrameBuffers;
 use crate::bytecode::Bytecode;
 use crate::call::{
     CallInputs, CallKind, CreateInputs, CreateKind, CreateOutcome, InterpreterAction,
@@ -27,7 +28,7 @@ use crate::call::{
 use crate::context::CallContext;
 use crate::gas::{Gas, cost, max_forwardable, refund};
 use crate::host::{AccountLoad, Host, SStoreResult, SelfDestructResult};
-use crate::memory::{Memory, MemoryWindow};
+use crate::memory::{Memory, lend};
 use crate::opcode;
 use crate::result::{Halt, InterpreterOutcome};
 use crate::schedule::{AccessCosts, exceeds_initcode_limit};
@@ -121,12 +122,25 @@ impl Interpreter {
     /// Como [`Self::new`], con las dos dimensiones de gas ya abiertas: el frame
     /// raíz de una tx de Amsterdam arranca con parte del gas gastada.
     pub fn with_meter(context: CallContext, gas: Gas, state_gas: StateGas, spec: Spec) -> Self {
+        Self::with_buffers(context, gas, state_gas, spec, FrameBuffers::default())
+    }
+
+    /// Como [`Self::with_meter`], sobre la pila y la memoria que dejó otro frame.
+    /// Se vacían acá, vengan de donde vengan: un frame nunca ve bytes de otro.
+    pub fn with_buffers(
+        context: CallContext,
+        gas: Gas,
+        state_gas: StateGas,
+        spec: Spec,
+        buffers: FrameBuffers,
+    ) -> Self {
+        let (stack, memory) = buffers.into_empty();
         Self {
             context,
             spec,
             costs: AccessCosts::for_spec(spec),
-            stack: Stack::new(),
-            memory: Memory::new(),
+            stack,
+            memory,
             lent_memory: None,
             gas,
             state_gas,
@@ -142,6 +156,17 @@ impl Interpreter {
     /// contexto de call — tests de opcodes puros y el arranque de una tx simple.
     pub fn for_code(code: Bytes, gas_limit: u64, spec: Spec) -> Self {
         Self::new(CallContext::for_code(code), gas_limit, spec)
+    }
+
+    /// Cierra el frame y entrega su pila y su memoria para que otro las reuse.
+    /// Una memoria todavía prestada vuelve solo si nadie más la está mirando.
+    #[must_use]
+    pub fn into_buffers(self) -> FrameBuffers {
+        let memory = match self.lent_memory {
+            Some(lent) => Arc::into_inner(lent).unwrap_or_default(),
+            None => self.memory,
+        };
+        FrameBuffers::new(self.stack, memory)
     }
 
     /// Profundidad de este frame en la pila de calls (raíz = 0).
@@ -250,11 +275,10 @@ impl Interpreter {
         if len == 0 {
             return Ok(Bytes::new());
         }
-        // Antes de prestarla: si el rango no fuera válido, la memoria se queda.
-        self.memory.slice(offset, len)?;
         let lent = Arc::new(core::mem::take(&mut self.memory));
-        self.lent_memory = Some(Arc::clone(&lent));
-        Ok(MemoryWindow::new(lent, offset, len)?.into_bytes())
+        let input = lend(&lent, offset, len);
+        self.lent_memory = Some(lent);
+        input
     }
 
     /// Recupera la memoria prestada. Sin nadie más mirándola vuelve la misma, sin

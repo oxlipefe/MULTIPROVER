@@ -24,6 +24,7 @@ mod ratchet;
 mod record;
 mod revision;
 mod runner;
+mod stateless;
 mod trace_diff;
 mod witness_build;
 mod witness_eest;
@@ -78,6 +79,12 @@ fn main() -> ExitCode {
         .any(|arg| arg == "--eest-blockchain")
     {
         return run_eest_blockchain();
+    }
+    if std::env::args()
+        .skip(1)
+        .any(|arg| arg == "--eest-stateless")
+    {
+        return run_eest_stateless();
     }
     if std::env::args().skip(1).any(|arg| arg == "--eest") {
         return run_eest();
@@ -727,6 +734,40 @@ fn run_eest_blockchain() -> ExitCode {
         return ExitCode::FAILURE;
     }
     match blockchain::eest::check_ratchet(&report) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("[FAIL] {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `--eest-stateless [--only <parte de la ruta>]`: el guest con el formato de la EF.
+/// Con `--only` corre una parte y no se compara con el baseline: sirve para iterar,
+/// y lo dice.
+fn run_eest_stateless() -> ExitCode {
+    let only = flag_tail("--only").and_then(|rest| rest.into_iter().next());
+    let report = match stateless::run(only.as_deref()) {
+        Ok(report) => report,
+        Err(e) => {
+            eprintln!("[FAIL] {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    stateless::print_report(&report);
+    if let Err(e) = eest::write_failures(&report.failure_lines()) {
+        eprintln!("[FAIL] {e}");
+        return ExitCode::FAILURE;
+    }
+    if let Some(only) = only {
+        eprintln!("[PARCIAL] solo `{only}`: no se compara con el baseline.");
+        return if report.is_clean() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        };
+    }
+    match stateless::check_ratchet(&report) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("[FAIL] {e}");

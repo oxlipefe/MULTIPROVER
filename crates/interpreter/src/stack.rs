@@ -27,6 +27,15 @@ impl Stack {
         self.data.is_empty()
     }
 
+    /// Lo vacía sin soltar lo reservado.
+    pub(crate) fn clear(&mut self) {
+        self.data.clear();
+    }
+
+    pub(crate) fn capacity(&self) -> usize {
+        self.data.capacity()
+    }
+
     /// Apila `value`; `Halt::StackOverflow` si ya hay `STACK_LIMIT` elementos.
     pub fn push(&mut self, value: U256) -> Result<(), Halt> {
         if self.data.len() >= STACK_LIMIT {

@@ -1,0 +1,37 @@
+[package]
+name = "repo-b-guest-stateless"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+repo-b-common.workspace = true
+# El proveedor de SHA-256: los roots SSZ pasan por el mismo seam que el resto de
+# la criptografía del motor.
+repo-b-evm.workspace = true
+repo-b-block.workspace = true
+# El camino de validación y ejecución de un bloque. Este crate traduce el formato
+# de la EF a ese input y no valida nada por segunda vez.
+repo-b-guest.workspace = true
+# SSZ. Se eligió por tres cosas que el formato exige a la vez: es `no_std`, trae
+# los tipos progresivos (EIP-7916 y EIP-7495) y recibe el hasher por parámetro,
+# así que SHA-256 sigue entrando por el seam `Crypto`. Sin `default` ni
+# `sha2-backend`: su hasher propio no se compila.
+libssz = { version = "=0.3.0", default-features = false, features = ["alloc"] }
+libssz-merkle = { version = "=0.3.0", default-features = false, features = ["alloc"] }
+libssz-types = { version = "=0.3.0", default-features = false, features = ["alloc"] }
+libssz-derive = "=0.3.0"
+
+[dev-dependencies]
+# Los tests corren en host y necesitan un provider con nombre: el crate, como
+# toda librería, no elige uno.
+repo-b-evm = { workspace = true, features = ["crypto-reference"] }
+
+[features]
+default = []
+# El provider criptográfico se REENVÍA, no se elige acá.
+crypto-reference = ["repo-b-evm/crypto-reference", "repo-b-block/crypto-reference", "repo-b-guest/crypto-reference"]
+crypto-openvm = ["repo-b-evm/crypto-openvm", "repo-b-block/crypto-openvm", "repo-b-guest/crypto-openvm"]
+
+[lints]
+workspace = true

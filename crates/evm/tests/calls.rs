@@ -558,3 +558,80 @@ fn a_reentrant_call_leaves_the_memory_of_the_outer_frame_alone() {
     assert_eq!(slot(changes, CONTRACT, 0), Some(U256::from(0x12u64)));
     assert_eq!(slot(changes, CONTRACT, 1), Some(U256::from(0x77u64)));
 }
+
+const MSIZE: u8 = 0x59;
+
+/// Corre `main` en `CONTRACT` con `increment` en `CALLEE` y da los slots 0..4.
+fn slots_after(main: &[u8]) -> [Option<U256>; 4] {
+    let state = MemState::new()
+        .with_eoa(SENDER, SENDER_BALANCE, 0)
+        .with_contract(CONTRACT, main, 0)
+        .with_contract(CALLEE, &increment(RETURN), 0);
+    let outcome = run(&state, 0);
+    assert!(outcome.result.is_success());
+    [0, 1, 2, 3].map(|key| slot(&outcome.state_changes, CONTRACT, key))
+}
+
+/// La ventana de salida cae más allá de todo lo que había: la memoria crece
+/// antes de prestarse, el hueco se lee en cero y el input queda como estaba.
+#[test]
+fn an_output_window_past_the_input_expands_the_memory_first() {
+    let main = concat(&[
+        &mstore_const(0, 0x10),
+        &call_with_windows(CALL, CALLEE, (0, 32), (96, 32)),
+        &[MSIZE, PUSH1, 0x00, SSTORE],
+        &store_memory(1, 96),
+        &store_memory(2, 0),
+        // `64 + 1`: un cero no aparecería en el diff.
+        &[PUSH1, 0x40, MLOAD, PUSH1, 0x01, ADD, PUSH1, 0x03, SSTORE],
+    ]);
+    assert_eq!(
+        slots_after(&main),
+        [128u64, 0x11, 0x10, 1].map(|word| Some(U256::from(word)))
+    );
+}
+
+/// El input y la salida terminan justo donde termina la memoria.
+#[test]
+fn windows_may_end_exactly_where_the_memory_ends() {
+    let main = concat(&[
+        &mstore_const(0, 0x77),
+        &mstore_const(32, 0x10),
+        &call_with_windows(CALL, CALLEE, (32, 32), (32, 32)),
+        &[MSIZE, PUSH1, 0x00, SSTORE],
+        &store_memory(1, 32),
+        &store_memory(2, 0),
+    ]);
+    let [size, output, neighbour, _] = slots_after(&main);
+    assert_eq!(size, Some(U256::from(64u64)));
+    assert_eq!(output, Some(U256::from(0x11u64)));
+    assert_eq!(neighbour, Some(U256::from(0x77u64)));
+}
+
+/// Con largo cero el offset no significa nada: ni se paga, ni expande, ni falla,
+/// y el hijo recibe un input vacío.
+#[test]
+fn zero_length_windows_ignore_a_huge_offset() {
+    let huge = [&[0x7F][..], &[0xFF; 32]].concat();
+    let main = concat(&[
+        &mstore_const(0, 0x77),
+        &[PUSH1, 0x00],
+        &huge,
+        &[PUSH1, 0x00],
+        &huge,
+        &[PUSH1, 0x00, PUSH20],
+        CALLEE.as_slice(),
+        &[PUSH3],
+        &BOUNDED_GAS,
+        &[CALL, PUSH1, 0x00, SSTORE],
+        &[MSIZE, PUSH1, 0x01, SSTORE],
+        // La returndata: CALLDATALOAD de un input vacío da 0, más uno.
+        &[PUSH1, 0x20, PUSH1, 0x00, PUSH1, 0x20, 0x3E],
+        &store_memory(2, 32),
+        &store_memory(3, 0),
+    ]);
+    assert_eq!(
+        slots_after(&main),
+        [1u64, 32, 1, 0x77].map(|word| Some(U256::from(word)))
+    );
+}

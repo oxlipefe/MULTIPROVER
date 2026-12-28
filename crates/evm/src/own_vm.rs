@@ -27,10 +27,10 @@ use repo_b_interpreter::schedule::initcode_size_limit;
 
 use crate::access_recorder::AccessRecorder;
 use crate::block::BlockState;
-use crate::code_cache::CodeCache;
 use crate::error::{ConsensusError, InternalError, VmError};
 use crate::execution;
 use crate::result::{ExecutionOutcome, ExecutionResult, StateChanges};
+use crate::scratch::Scratch;
 use crate::state::State;
 use crate::tx_gas::{BlockGas, IntrinsicGas};
 use crate::types::{AccountInfo, BlockEnv, CallRequest, Spec, StateOverrides};
@@ -99,8 +99,8 @@ struct BlockContext {
     cumulative_gas_used: u64,
     /// EIP-7928. `None` antes de Amsterdam: no hay lista que armar.
     recorder: Option<AccessRecorder>,
-    /// Los códigos que ya analizaron las txs y system calls anteriores.
-    code_cache: CodeCache,
+    /// Lo que dejaron para reusar las txs y system calls anteriores.
+    scratch: Scratch,
 }
 
 impl BlockContext {
@@ -192,7 +192,7 @@ impl OwnVm {
                 .spec
                 .is_enabled(Spec::Amsterdam)
                 .then(AccessRecorder::default),
-            code_cache: CodeCache::default(),
+            scratch: Scratch::default(),
         });
         Ok(())
     }
@@ -702,7 +702,7 @@ fn validate_and_execute(
     tx: &Transaction,
     env: &BlockEnv,
     state: &dyn State,
-    code_cache: &mut CodeCache,
+    scratch: &mut Scratch,
 ) -> Result<execution::TxOutcome, VmError> {
     let sender = tx.sender;
     let is_create = tx.to.is_none();
@@ -844,7 +844,7 @@ fn validate_and_execute(
         floor_gas: intrinsic.floor,
         blob_gas_used: blob.as_ref().map_or(0, |charge| charge.gas_used),
     };
-    execution::execute_tx(&request, code_cache)
+    execution::execute_tx(&request, scratch)
 }
 
 /// Lo que el seam `Vm` expone de una tx ejecutada.
@@ -863,7 +863,7 @@ impl Vm for OwnVm {
         env: &BlockEnv,
         state: &dyn State,
     ) -> Result<ExecutionOutcome, VmError> {
-        validate_and_execute(tx, env, state, &mut CodeCache::default()).map(into_outcome)
+        validate_and_execute(tx, env, state, &mut Scratch::default()).map(into_outcome)
     }
 
     /// System call SUELTA (sin bloque abierto). Mismo camino que la variante
@@ -875,13 +875,8 @@ impl Vm for OwnVm {
         env: &BlockEnv,
         state: &dyn State,
     ) -> Result<ExecutionOutcome, VmError> {
-        let outcome = crate::system_call::execute_system_call(
-            env,
-            state,
-            to,
-            data,
-            &mut CodeCache::default(),
-        )?;
+        let outcome =
+            crate::system_call::execute_system_call(env, state, to, data, &mut Scratch::default())?;
         Ok(ExecutionOutcome {
             result: outcome.result,
             state_changes: outcome.state_changes,
@@ -927,8 +922,8 @@ impl Vm for OwnVm {
             self.block = Some(block);
             return Err(err);
         }
-        let executed = validate_and_execute(tx, &block.env, &block.state, &mut block.code_cache);
-        block.code_cache.trim();
+        let executed = validate_and_execute(tx, &block.env, &block.state, &mut block.scratch);
+        block.scratch.trim();
         let outcome = match executed {
             Ok(outcome) => outcome,
             Err(err) => {
@@ -995,9 +990,9 @@ impl Vm for OwnVm {
             &block.state,
             to,
             data,
-            &mut block.code_cache,
+            &mut block.scratch,
         );
-        block.code_cache.trim();
+        block.scratch.trim();
         let outcome = match executed {
             Ok(outcome) => outcome,
             Err(err) => {
@@ -2030,10 +2025,17 @@ mod tests {
         let state = state_with_sender(u64::MAX)
             .with_code(RECEIVER, Bytes::from(caller))
             .with_code(CALLEE, Bytes::copy_from_slice(&jump));
-        let analyses = |vm: &OwnVm| vm.block.as_ref().map(|b| b.code_cache.analyses);
+        let analyses = |vm: &OwnVm| vm.block.as_ref().map(|b| b.scratch.code.analyses);
+        // Dos niveles de profundidad en todo el bloque: dos juegos de buffers.
+        let buffers = |vm: &OwnVm| {
+            let block = vm.block.as_ref()?;
+            Some((block.scratch.buffers.misses, block.scratch.buffers.len()))
+        };
 
         let mut vm = OwnVm::new();
         assert!(vm.begin_block(&env(), &state).is_ok());
+        assert!(vm.system_call_in_block(CALLEE, Bytes::new()).is_ok());
+        assert_eq!(buffers(&vm), Some((1, 1)));
         for nonce in 0..3 {
             let tx = Transaction {
                 nonce,
@@ -2042,9 +2044,11 @@ mod tests {
             let outcome = must_execute(vm.transact_in_block(&tx, SENDER));
             assert!(outcome.result.is_success());
             assert_eq!(analyses(&vm), Some(2));
+            assert_eq!(buffers(&vm), Some((2, 2)));
             // Nonce ya usado: el bloque la rechaza.
             assert!(vm.transact_in_block(&tx, SENDER).is_err());
             assert_eq!(analyses(&vm), Some(2));
+            assert_eq!(buffers(&vm), Some((2, 2)));
         }
     }
 }

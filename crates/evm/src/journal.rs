@@ -33,9 +33,10 @@ use repo_b_interpreter::host::{
 };
 
 use crate::access_recorder::Accesses;
-use crate::code_cache::{CodeCache, DepositedCode};
+use crate::code_cache::DepositedCode;
 use crate::error::{InternalError, StateError, VmError};
 use crate::result::StateChanges;
+use crate::scratch::Scratch;
 use crate::state::State;
 use crate::types::{AccountInfo, BlockEnv, SYSTEM_ADDRESS, Spec};
 
@@ -186,9 +187,10 @@ pub struct Journal<'a> {
     /// también sus destinos de salto, y volver a crear en la misma dirección
     /// estrena los suyos.
     code: BTreeMap<Address, DepositedCode>,
-    /// Los códigos del `State` ya analizados. Los trae y se los lleva el dueño
-    /// del bloque; un journal suelto arranca con la suya vacía.
-    code_cache: CodeCache,
+    /// Lo que se reusa entre txs: códigos analizados y buffers de frames. Lo trae
+    /// y se lo lleva el dueño del bloque; un journal suelto arranca con el suyo
+    /// vacío.
+    pub(crate) scratch: Scratch,
     /// Direcciones creadas en ESTA tx (EIP-6780): es lo único que le permite a
     /// SELFDESTRUCT destruir la cuenta de verdad. Journaled: el revert de un
     /// frame de creación borra la marca.
@@ -218,7 +220,7 @@ impl<'a> Journal<'a> {
             balances: BTreeMap::new(),
             nonces: BTreeMap::new(),
             code: BTreeMap::new(),
-            code_cache: CodeCache::default(),
+            scratch: Scratch::default(),
             created: BTreeSet::new(),
             destroyed: BTreeSet::new(),
         }
@@ -234,16 +236,16 @@ impl<'a> Journal<'a> {
         self
     }
 
-    /// Arranca con los códigos que ya analizaron las txs anteriores del bloque.
+    /// Arranca con lo que dejaron las txs anteriores del bloque.
     #[must_use]
-    pub(crate) fn with_code_cache(mut self, code_cache: CodeCache) -> Self {
-        self.code_cache = code_cache;
+    pub(crate) fn with_scratch(mut self, scratch: Scratch) -> Self {
+        self.scratch = scratch;
         self
     }
 
-    /// Devuelve los códigos analizados, para la tx que sigue.
-    pub(crate) fn take_code_cache(&mut self) -> CodeCache {
-        core::mem::take(&mut self.code_cache)
+    /// Lo devuelve, para la tx que sigue.
+    pub(crate) fn take_scratch(&mut self) -> Scratch {
+        core::mem::take(&mut self.scratch)
     }
 
     fn is_amsterdam(&self) -> bool {
@@ -502,7 +504,7 @@ impl<'a> Journal<'a> {
     fn bytecode_of(&mut self, addr: Address) -> Bytecode {
         match self.load_code(addr) {
             LoadedCode::Overlay(bytecode) => bytecode,
-            LoadedCode::State { code_hash, code } => self.code_cache.analyzed(code_hash, code),
+            LoadedCode::State { code_hash, code } => self.scratch.code.analyzed(code_hash, code),
         }
     }
 

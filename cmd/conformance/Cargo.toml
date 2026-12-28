@@ -18,6 +18,10 @@ repo-b-block.workspace = true
 # El harness codifica el input del guest y el guest lo decodifica: son dos
 # implementaciones que tienen que coincidir, y el gate es correrlas juntas.
 repo-b-guest = { workspace = true, features = ["crypto-reference"] }
+# El guest con el formato de la EF. Va por ruta y no por la raíz: el manifiesto raíz
+# entra en el digest de los ELF de los otros guests, y este crate no se enlaza en
+# ninguno. Una dependencia por ruta adentro del workspace ya es miembro.
+repo-b-guest-stateless = { path = "../../crates/guest-stateless", features = ["crypto-reference"] }
 # El seam `Prover` y el backend por Docker: el nivel 3 corre el corte ADENTRO
 # del emulador. La cuarentena no se toca — el que importa un backend sigue
 # siendo un binario de `cmd/`, nunca un crate del motor.

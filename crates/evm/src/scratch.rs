@@ -10,9 +10,14 @@ use crate::code_cache::CodeCache;
 /// Lo que los buffers libres retienen como mucho de una tx a la siguiente.
 ///
 /// Hay a lo sumo uno por nivel de profundidad, y cada uno crece solo hasta lo
-/// que un frame de ese nivel pagó. Una tx de 2^24 de gas no llega a este tope;
-/// un bloque que la repite variando la profundidad, o una tx sin tope de gas, sí
-/// podría pasarlo.
+/// que un frame de ese nivel pagó. Con txs de 2^24 de gas no se llega: doce que
+/// expanden la memoria cada una en niveles distintos, para que nada se reuse,
+/// retienen 62 MB. Sí podría una tx sin tope de gas.
+///
+/// Soltarlos solo ayuda donde liberar devuelve la memoria. En un guest cuyo
+/// allocator nunca libera es peor que retener: lo soltado no vuelve, y la tx
+/// siguiente reserva otra vez lo mismo. Ahí esto no acota nada; lo que acota es el
+/// gas.
 const MAX_RETAINED_BYTES: usize = 256 * 1024 * 1024;
 
 /// Las pilas y memorias de los frames que ya terminaron.

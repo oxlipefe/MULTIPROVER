@@ -12,6 +12,9 @@ repo-b-evm.workspace = true
 # usa el harness para computar roots — no una segunda que pueda discrepar.
 alloy-trie = { workspace = true }
 alloy-rlp.workspace = true
+# Lo que el estado recuerda detrás de `&self` sin un lock. `race` usa solo atómicos, como
+# `Arc`, y el motor ya la arrastra.
+once_cell = { version = "1.21", default-features = false, features = ["alloc", "race"] }
 
 [dev-dependencies]
 # Los tests corren en host y necesitan un provider con nombre (como en

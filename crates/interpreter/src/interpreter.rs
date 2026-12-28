@@ -9,6 +9,7 @@
 //!   restante al caller (reflejado en `gas_used`).
 
 use alloc::boxed::Box;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use repo_b_common::primitives::{Address, B256, Bytes, KECCAK256_EMPTY, U256, keccak256};
@@ -26,7 +27,7 @@ use crate::call::{
 use crate::context::CallContext;
 use crate::gas::{Gas, cost, max_forwardable, refund};
 use crate::host::{AccountLoad, Host, SStoreResult, SelfDestructResult};
-use crate::memory::Memory;
+use crate::memory::{Memory, MemoryWindow};
 use crate::opcode;
 use crate::result::{Halt, InterpreterOutcome};
 use crate::schedule::{AccessCosts, exceeds_initcode_limit};
@@ -88,6 +89,9 @@ pub struct Interpreter {
     costs: &'static AccessCosts,
     stack: Stack,
     memory: Memory,
+    /// La memoria mientras un sub-frame lee su input de ella. Este frame está
+    /// suspendido y no la toca; el `resume` la devuelve a `memory`.
+    lent_memory: Option<Arc<Memory>>,
     gas: Gas,
     /// EIP-8037: la dimensión de estado de este frame. En cero antes de Amsterdam.
     state_gas: StateGas,
@@ -123,6 +127,7 @@ impl Interpreter {
             costs: AccessCosts::for_spec(spec),
             stack: Stack::new(),
             memory: Memory::new(),
+            lent_memory: None,
             gas,
             state_gas,
             paid_new_account: false,
@@ -237,7 +242,33 @@ impl Interpreter {
         }
     }
 
+    /// El input de un sub-frame: una ventana sobre la memoria de este frame, sin
+    /// copiarla. El protocolo cobra expandir la memoria una vez y después cada
+    /// call cuesta lo mismo sea cual sea el largo del input, así que copiarlo
+    /// sería trabajo que nadie paga.
+    fn lend_input(&mut self, offset: u64, len: u64) -> Result<Bytes, Halt> {
+        if len == 0 {
+            return Ok(Bytes::new());
+        }
+        // Antes de prestarla: si el rango no fuera válido, la memoria se queda.
+        self.memory.slice(offset, len)?;
+        let lent = Arc::new(core::mem::take(&mut self.memory));
+        self.lent_memory = Some(Arc::clone(&lent));
+        Ok(MemoryWindow::new(lent, offset, len)?.into_bytes())
+    }
+
+    /// Recupera la memoria prestada. Sin nadie más mirándola vuelve la misma, sin
+    /// copia; si algo retuvo el input, este frame sigue sobre un clon y lo
+    /// retenido no cambia. Que el executor suelte el sub-frame antes del `resume`
+    /// es entonces una cuestión de costo, nunca de resultado.
+    fn reclaim_memory(&mut self) {
+        if let Some(lent) = self.lent_memory.take() {
+            self.memory = Arc::unwrap_or_clone(lent);
+        }
+    }
+
     fn apply_subcall(&mut self, outcome: SubcallOutcome) -> Result<(), Halt> {
+        self.reclaim_memory();
         let SubcallOutcome {
             success,
             output,
@@ -1129,11 +1160,6 @@ impl Interpreter {
                 host.load_account(delegated.data);
             }
         }
-        let input = if in_len == 0 {
-            Bytes::new()
-        } else {
-            Bytes::copy_from_slice(self.memory.slice(in_offset, in_len)?)
-        };
         if creates_account && is_amsterdam {
             self.charge_new_account()?;
         }
@@ -1146,6 +1172,7 @@ impl Interpreter {
         let stipend = if moves_value { cost::CALL_STIPEND } else { 0 };
         let gas_limit = forwarded.saturating_add(stipend);
 
+        let input = self.lend_input(in_offset, in_len)?;
         self.return_window = (out_offset, out_len);
         self.return_data = Bytes::new();
         let state_gas = self.state_gas.drain();

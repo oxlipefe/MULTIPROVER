@@ -388,3 +388,173 @@ fn a_call_to_an_account_without_code_succeeds_without_running_anything() {
     // EIP-161: un touch de value cero NO crea la cuenta.
     assert_eq!(update_for(&outcome.state_changes, DEAD), None);
 }
+
+// ----------------------------------------- lo que el hijo ve y lo que el padre conserva
+
+const MLOAD: u8 = 0x51;
+const MSTORE: u8 = 0x52;
+const CALLDATALOAD: u8 = 0x35;
+const CALLCODE: u8 = 0xF2;
+const RETURN: u8 = 0xF3;
+const IDENTITY: Address = {
+    let mut bytes = [0u8; 20];
+    bytes[19] = 0x04;
+    Address::new(bytes)
+};
+
+fn mstore_const(offset: u8, value: u8) -> Vec<u8> {
+    vec![PUSH1, value, PUSH1, offset, MSTORE]
+}
+
+/// `SSTORE(slot, MLOAD(offset))`.
+fn store_memory(slot: u8, offset: u8) -> Vec<u8> {
+    vec![PUSH1, offset, MLOAD, PUSH1, slot, SSTORE]
+}
+
+/// `op` hacia `target` con las ventanas `(offset, len)` dadas, y POP del status.
+fn call_with_windows(op: u8, target: Address, input: (u8, u8), output: (u8, u8)) -> Vec<u8> {
+    let mut code = vec![
+        PUSH1, output.1, PUSH1, output.0, PUSH1, input.1, PUSH1, input.0,
+    ];
+    if matches!(op, CALL | CALLCODE) {
+        push1(&mut code, 0);
+    }
+    code.push(PUSH20);
+    code.extend_from_slice(target.as_slice());
+    code.push(PUSH3);
+    code.extend(BOUNDED_GAS);
+    code.extend([op, POP]);
+    code
+}
+
+/// Ensucia su propia memoria ANTES de leer el input y termina (con RETURN o
+/// REVERT) devolviendo el input más uno.
+fn increment(end: u8) -> Vec<u8> {
+    concat(&[
+        &mstore_const(0, 0xEE),
+        &mstore_const(32, 0xEE),
+        &[PUSH1, 0x01, PUSH1, 0x00, CALLDATALOAD, ADD],
+        &[PUSH1, 0x00, MSTORE, PUSH1, 0x20, PUSH1, 0x00, end],
+    ])
+}
+
+/// Tres calls con la salida encima del input. Cada hijo tiene que ver lo que
+/// dejó el anterior, y la palabra vecina no se toca. En un frame de mensaje y
+/// adentro de un initcode.
+#[test]
+fn an_output_written_over_the_input_feeds_the_next_call() {
+    for end in [RETURN, REVERT] {
+        for op in [CALL, CALLCODE, DELEGATECALL, STATICCALL] {
+            let again = call_with_windows(op, CALLEE, (0, 32), (0, 32));
+            let main = concat(&[
+                &mstore_const(0, 0x10),
+                &mstore_const(32, 0x77),
+                &again,
+                &again,
+                &again,
+                &store_memory(0, 0),
+                &store_memory(1, 32),
+                &[STOP],
+            ]);
+            let state = MemState::new()
+                .with_eoa(SENDER, SENDER_BALANCE, 0)
+                .with_contract(CONTRACT, &main, 0)
+                .with_contract(CALLEE, &increment(end), 0);
+            let creation = Transaction {
+                to: None,
+                input: Bytes::from(main),
+                ..tx(0)
+            };
+            for (tx, account) in [(tx(0), CONTRACT), (creation, SENDER.create(0))] {
+                let outcome =
+                    must_execute(OwnVm::new().execute_tx(&tx, &env(Spec::Prague), &state));
+                let changes = &outcome.state_changes;
+                assert_eq!(slot(changes, account, 0), Some(U256::from(0x13u64)));
+                assert_eq!(slot(changes, account, 1), Some(U256::from(0x77u64)));
+            }
+        }
+    }
+}
+
+/// La salida de una precompile corrida 16 bytes sobre su propio input: es una
+/// copia del input como era al llamar, no de lo que se va pisando.
+#[test]
+fn a_precompile_output_may_overlap_its_input() {
+    let main = concat(&[
+        &[0x7F],
+        &[0xAB; 16],
+        &[0xCD; 16],
+        &[PUSH1, 0x00, MSTORE],
+        &mstore_const(32, 0),
+        &call_with_windows(CALL, IDENTITY, (0, 32), (16, 32)),
+        &store_memory(0, 0),
+        &store_memory(1, 16),
+    ]);
+    let state = MemState::new()
+        .with_eoa(SENDER, SENDER_BALANCE, 0)
+        .with_contract(CONTRACT, &main, 0);
+
+    let outcome = run(&state, 0);
+
+    let mut original = [0xAB; 32];
+    original[16..].fill(0xCD);
+    assert_eq!(
+        slot(&outcome.state_changes, CONTRACT, 0),
+        Some(U256::from_be_bytes([0xAB; 32]))
+    );
+    assert_eq!(
+        slot(&outcome.state_changes, CONTRACT, 1),
+        Some(U256::from_be_bytes(original))
+    );
+}
+
+/// Dos niveles y reentrada: `CONTRACT` llama a `CALLEE`, que le devuelve la
+/// llamada a `CONTRACT` con su propia memoria como input. Con input,
+/// `CONTRACT` solo suma uno.
+#[test]
+fn a_reentrant_call_leaves_the_memory_of_the_outer_frame_alone() {
+    const JUMPI: u8 = 0x57;
+    const JUMPDEST: u8 = 0x5B;
+    const CALLDATASIZE: u8 = 0x36;
+    let outer = concat(&[
+        &mstore_const(0, 0x10),
+        &mstore_const(32, 0x77),
+        &call_with_windows(CALL, CALLEE, (0, 32), (0, 32)),
+        &store_memory(0, 0),
+        &store_memory(1, 32),
+        &[STOP],
+    ]);
+    let entry = u8::try_from(4 + outer.len()).unwrap_or(0);
+    let main = concat(&[
+        &[CALLDATASIZE, PUSH1, entry, JUMPI],
+        &outer,
+        &[JUMPDEST],
+        &increment(RETURN),
+    ]);
+    // Suma uno, reentra con el resultado y devuelve lo que le contesten.
+    let middle = concat(&[
+        &[
+            PUSH1,
+            0x01,
+            PUSH1,
+            0x00,
+            CALLDATALOAD,
+            ADD,
+            PUSH1,
+            0x40,
+            MSTORE,
+        ],
+        &call_with_windows(CALL, CONTRACT, (0x40, 32), (0x40, 32)),
+        &[PUSH1, 0x20, PUSH1, 0x40, RETURN],
+    ]);
+    let state = MemState::new()
+        .with_eoa(SENDER, SENDER_BALANCE, 0)
+        .with_contract(CONTRACT, &main, 0)
+        .with_contract(CALLEE, &middle, 0);
+
+    let outcome = run(&state, 0);
+
+    let changes = &outcome.state_changes;
+    assert_eq!(slot(changes, CONTRACT, 0), Some(U256::from(0x12u64)));
+    assert_eq!(slot(changes, CONTRACT, 1), Some(U256::from(0x77u64)));
+}

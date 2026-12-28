@@ -63,16 +63,13 @@ use serde_json::Value;
 /// guarda como árbol (los strings hex) y además decodificado (la mitad), así
 /// que el pico ronda dos a tres veces el archivo.
 ///
-/// **Es una estimación, no una medición**: el peso de un witness real de
-/// mainnet no se midió todavía. La cuenta: en hex cada byte pesa dos, y un
-/// bloque de 60 M de gas con la actividad de los de hoy toca del orden de
-/// decenas de miles de nodos y unos cientos de contratos, lo que da unos pocos
-/// MB de witness; 64 MiB deja un orden de magnitud de holgura. El peor caso
-/// adversarial no entra y no tiene por qué: un `EXTCODESIZE` frío cuesta 2 600
-/// de gas y obliga a traer hasta 24 576 bytes de código, ~9,5 bytes por gas, así
-/// que 60 M de gas pueden pedir ~570 MB de código. Ese bloque se rechaza acá
-/// (fail-closed); el tope se revisa con el primer witness real.
-pub const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
+/// El witness del bloque de mainnet 26 235 156 (5,44 M de gas) pesa 3 409 098
+/// bytes, ~0,63 por gas. A 200 M de gas eso da ~125 MB (extrapolado); 256 MiB
+/// deja el doble. El peor caso adversarial no entra y no tiene por qué: un
+/// `EXTCODESIZE` frío cuesta 2 600 de gas y obliga a traer hasta 24 576 bytes
+/// de código (65 536 desde Amsterdam), ~9,5 bytes por gas, así que 60 M de gas
+/// pueden pedir ~570 MB de código. Ese bloque se rechaza acá (fail-closed).
+pub const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Las claves de una respuesta JSON-RPC exitosa: ninguna más.
 const RPC_FIELDS: [&str; 3] = ["jsonrpc", "id", "result"];

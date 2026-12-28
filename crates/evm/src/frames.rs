@@ -155,17 +155,20 @@ pub(crate) fn run(
                     FrameOpening::NotExecuted => {
                         // La call NO se ejecutó (depth excedido o sin fondos):
                         // push 0 y el gas reenviado vuelve entero. NO es halt.
+                        let outcome =
+                            SubcallOutcome::not_executed(inputs.gas_limit, inputs.state_gas);
+                        // El input es memoria prestada del caller: se suelta
+                        // antes de reanudarlo, para que la recupere sin copiarla.
+                        drop(inputs);
                         let frame = frames
                             .last_mut()
                             .ok_or_else(|| internal("call sin frame activo (bug del executor)"))?;
-                        frame.interpreter.resume(SubcallOutcome::not_executed(
-                            inputs.gas_limit,
-                            inputs.state_gas,
-                        ));
+                        frame.interpreter.resume(outcome);
                     }
                     FrameOpening::Resolved(outcome) => {
                         // Un precompile implementado corrió síncronamente: push
                         // directo al caller, sin pasar por el loop de frames.
+                        drop(inputs);
                         let frame = frames
                             .last_mut()
                             .ok_or_else(|| internal("call sin frame activo (bug del executor)"))?;
@@ -215,14 +218,15 @@ pub(crate) fn run(
                             journal.revert_to(finished.checkpoint);
                         }
                         let state_gas = finished.interpreter.state_gas();
+                        let gas_limit = finished.gas_limit;
+                        // Su calldata es memoria prestada del caller: ídem arriba.
+                        drop(finished);
                         let Some(parent) = frames.last_mut() else {
                             return Ok((outcome, state_gas));
                         };
-                        parent.interpreter.resume(subcall_outcome(
-                            &outcome,
-                            finished.gas_limit,
-                            state_gas,
-                        ));
+                        parent
+                            .interpreter
+                            .resume(subcall_outcome(&outcome, gas_limit, state_gas));
                     }
                     FrameKind::Create { address } => {
                         let (outcome, deployed) = finish_create(
@@ -946,5 +950,51 @@ mod tests {
         assert!(!create_opened(&mut journal, 1, &create_inputs(0)));
 
         assert_eq!(journal.nonce(CALLER), 1);
+    }
+
+    /// Anota desde dónde se presta el input de cada call.
+    #[derive(Default)]
+    struct InputAddresses(Vec<*const u8>);
+
+    impl FrameRunner for InputAddresses {
+        fn run(
+            &mut self,
+            interpreter: &mut Interpreter,
+            journal: &mut Journal<'_>,
+        ) -> InterpreterAction {
+            let action = interpreter.run(journal);
+            if let InterpreterAction::Call(inputs) = &action {
+                self.0.push(inputs.input.as_ptr());
+            }
+            action
+        }
+    }
+
+    /// Termine como termine la call —un frame, una precompile o ni siquiera
+    /// ejecutada—, el caller recupera su memoria sin copiarla. Con una copia por
+    /// call, 100 de gas pagarían mover toda la memoria del caller.
+    #[test]
+    fn the_caller_gets_its_memory_back_whatever_the_call_did() {
+        let state = BalancesOnly::default();
+        for (target, value) in [(TARGET, 0), (identity_precompile(), 0), (TARGET, 1)] {
+            let mut code = alloc::vec![0x60, 0x01, 0x60, 0x40, 0x52]; // MSTORE(64, 1)
+            for _ in 0..3 {
+                // CALL(gas, target, value, 0, 96, 0, 0) y POP.
+                code.extend([0x5F, 0x5F, 0x60, 0x60, 0x5F, 0x60, value, 0x73]);
+                code.extend(target.as_slice());
+                code.extend([0x61, 0x10, 0x00, 0xF1, 0x50]);
+            }
+            let mut journal = Journal::new(&state, TEST_SPEC);
+            let checkpoint = journal.checkpoint();
+            let gas = 1_000_000;
+            let interpreter = Interpreter::for_code(Bytes::from(code), gas, TEST_SPEC);
+            let mut addresses = InputAddresses::default();
+            let root = Frame::call(interpreter, gas, checkpoint);
+            let ran = run(&mut journal, &mut addresses, root, TEST_SPEC);
+            assert!(matches!(ran, Ok((outcome, _)) if outcome.is_success()));
+            let InputAddresses(addresses) = addresses;
+            assert_eq!(addresses.len(), 3);
+            assert!(addresses.iter().all(|a| Some(a) == addresses.first()));
+        }
     }
 }

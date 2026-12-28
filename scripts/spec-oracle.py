@@ -26,6 +26,14 @@ Lo que este juez NO mira:
   sin cuentas vacías, así que una de más o de menos ahí no se ve;
 - el output antes de Prague: la spec no lo expone;
 - el motivo de un rechazo: se imprime, y el resumen los cuenta aparte.
+
+Dos cosas más para leer un resultado:
+
+- con un fork forzado, `--spec-export` fabrica lo que el caso no declara:
+  `excess_blob_gas = 0`, y en Amsterdam `slot_number` = el número del bloque.
+  Los tres lados reciben lo mismo, pero el bloque ya no es el del caso;
+- `spec-oracle.sh` exige el clon sin cambios ni archivos sin trackear, pero no ve
+  los que ignora el `.gitignore` de la spec (`__pycache__`, por ejemplo).
 """
 
 import importlib
@@ -79,7 +87,7 @@ SEEDS_SET = "fuzz-seeds"
 SIGNATURE_SET = "tx-signature"
 # Casos corridos por origen, medidos con `tests@v21.0.3`. El corpus solo crece:
 # menos es haber dejado de medir algo.
-FLOORS = {"diff": 387, "seeds": 12, "signature": 100}
+FLOORS = {"diff": 417, "seeds": 12, "signature": 100}
 
 outputs = []
 

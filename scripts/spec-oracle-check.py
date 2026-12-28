@@ -34,6 +34,25 @@ def expect(name, condition):
     print(f"[control] {name}")
 
 
+def other_post(post):
+    """El mismo post-state con un wei más en una cuenta."""
+    address, account = next(iter(post.items()))
+    balance = hex(int(account["balance"], 16) + 1)
+    return {**post, address: {**account, "balance": balance}}
+
+
+# Cada campo que se compara, cambiado solo.
+EXTRA_LOG = {"address": "0x" + "11" * 20, "topics": [], "data": "0x"}
+CHANGES = {
+    "status": lambda status: "Halt" if status != "Halt" else "Success",
+    "gasUsed": lambda gas: gas + 1,
+    "output": lambda output: output + "00",
+    "logs": lambda logs: [*logs, EXTRA_LOG],
+    "post": other_post,
+    "stateRoot": lambda root: "0x" + "00" * 32,
+}
+
+
 def rejects_layout(name, **change):
     """`check_layout` lanza si la tabla no describe la spec."""
     fork = importlib.import_module(f"ethereum.forks.{name}.fork")
@@ -66,10 +85,21 @@ def main(path):
     )
     verdicts, _ = quiet(oracle.judge, [executed])
     expect("un caso de Prague coincide", verdicts == {"SAME": 1})
-    executed = copy.deepcopy(executed)
-    executed["ours"]["output"] += "00"
-    verdicts, _ = quiet(oracle.judge, [executed])
-    expect("un output distinto se ve", verdicts == {"ours!=spec": 1})
+    for side in ("ours", "revm"):
+        for field, change in CHANGES.items():
+            if field not in executed[side]:
+                expect(f"solo falta el root de revm ({side}.{field})", field == "stateRoot")
+                continue
+            broken = copy.deepcopy(executed)
+            broken[side][field] = change(broken[side][field])
+            verdicts, _ = quiet(oracle.judge, [broken])
+            expect(f"{side}: se ve otro {field}", verdicts == {f"{side}!=spec": 1})
+        broken = dict(executed, **{side: {"rejected": "nonce"}})
+        verdicts, _ = quiet(oracle.judge, [broken])
+        expect(f"se ve que solo {side} rechaza", verdicts == {f"{side}!=spec": 1})
+        broken = dict(rejected, **{side: executed[side]})
+        verdicts, _ = quiet(oracle.judge, [broken])
+        expect(f"se ve que solo {side} ejecuta", verdicts == {f"{side}!=spec": 1})
     expect("falta el output donde se lo espera", rejects_layout("cancun", has_output=True))
     expect("hay output donde no se lo espera", rejects_layout("prague", has_output=False))
     expect(

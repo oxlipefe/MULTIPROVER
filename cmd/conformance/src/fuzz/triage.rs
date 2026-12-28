@@ -469,7 +469,10 @@ mod tests {
             );
             // Sin sitio propio se iría a trazar, y un motor que falló no tiene
             // una traza que comparar.
-            assert!(verdict_site(std::slice::from_ref(&message)).is_some(), "{message}");
+            assert!(
+                verdict_site(std::slice::from_ref(&message)).is_some(),
+                "{message}"
+            );
         }
     }
 

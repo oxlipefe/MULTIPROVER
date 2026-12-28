@@ -14,6 +14,7 @@ extern crate alloc;
 
 pub mod amsterdam;
 pub mod arithmetic;
+pub mod buffers;
 pub mod bytecode;
 pub mod call;
 pub mod context;

@@ -45,6 +45,15 @@ impl Memory {
         self.data.is_empty()
     }
 
+    /// Lo vacía sin soltar lo reservado.
+    pub(crate) fn clear(&mut self) {
+        self.data.clear();
+    }
+
+    pub(crate) fn capacity(&self) -> usize {
+        self.data.capacity()
+    }
+
     /// Garantiza que `[offset, offset+len)` es direccionable, cobrando el
     /// costo de expansión ANTES de redimensionar. Con `len == 0` no expande
     /// ni cobra (semántica de la spec: el rango vacío no toca memoria).

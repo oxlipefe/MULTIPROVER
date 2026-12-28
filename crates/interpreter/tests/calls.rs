@@ -14,7 +14,7 @@
 use repo_b_common::primitives::{Address, Bytes, KECCAK256_EMPTY, U256};
 use repo_b_common::spec::Spec;
 use repo_b_interpreter::call::{CallInputs, CallKind, InterpreterAction, SubcallOutcome};
-use repo_b_interpreter::gas::cost;
+use repo_b_interpreter::gas::{Gas, cost};
 use repo_b_interpreter::opcode::{
     CALL, CALLCODE, DELEGATECALL, MLOAD, MSTORE, POP, PUSH1, RETURN, RETURNDATACOPY,
     RETURNDATASIZE, SSTORE, STATICCALL,
@@ -848,4 +848,34 @@ fn a_retained_input_never_sees_what_the_caller_writes_later() {
     assert_eq!(output.get(..32), Some(&[0xBB; 32][..]));
     // Lo que está fuera de la ventana sobrevive al préstamo.
     assert_eq!(output.get(32..), Some(&[0x22; 32][..]));
+}
+
+/// Un frame que se cierra con su memoria prestada no la entrega mientras alguien
+/// la mire: el que sigue escribiría debajo de quien la está leyendo.
+#[test]
+fn lent_memory_is_not_handed_over_while_someone_reads_it() {
+    for retained in [true, false] {
+        let mut host = host_with_live_target();
+        let (interpreter, inputs) = run_until_call(
+            caller_context(&code_calling_twice_over_its_own_input()),
+            &mut host,
+        );
+        let held = retained.then(|| inputs.input.clone());
+        drop(inputs);
+        let buffers = interpreter.into_buffers();
+        // MSTORE(0, ~0) sobre lo que haya vuelto.
+        let code = [0x5F, 0x19, 0x5F, 0x52, 0x00];
+        let mut next = Interpreter::with_buffers(
+            caller_context(&code),
+            Gas::new(GAS),
+            StateGas::default(),
+            Spec::Prague,
+            buffers,
+        );
+        let outcome = run_to_end(&mut next, &mut host);
+        assert!(matches!(outcome, InterpreterOutcome::Success { .. }));
+        if let Some(held) = held {
+            assert_eq!(held.as_ref(), [0x11; 32]);
+        }
+    }
 }

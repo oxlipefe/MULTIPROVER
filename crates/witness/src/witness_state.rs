@@ -32,6 +32,7 @@ use repo_b_evm::result::StateChanges;
 use repo_b_evm::state::State;
 use repo_b_evm::types::{AccountInfo, CodeMetadata};
 
+use crate::node::{self, Reached};
 use crate::sparse::Update;
 
 /// Resultado de caminar el trie: el valor, o su ausencia probada.
@@ -117,9 +118,14 @@ impl WitnessState {
             None => return missing(&format!("nodo {root} del trie")),
         };
         let mut offset = 0usize;
+        let mut reached = Reached::ByHash;
+        let mut below_extension = false;
         loop {
-            let node = TrieNode::decode(&mut raw.as_ref())
-                .map_err(|e| StateError::Database(format!("nodo de trie ilegible: {e}")))?;
+            let node = node::decode(raw.as_ref(), offset, reached)?;
+            if below_extension {
+                node::require_branch(&node)?;
+            }
+            below_extension = matches!(node, TrieNode::Extension(_));
             let next = match node {
                 TrieNode::EmptyRoot => return Ok(None),
                 TrieNode::Leaf(leaf) => {
@@ -159,12 +165,12 @@ impl WitnessState {
             };
             // Un hijo puede venir por hash (se busca en el witness) o embebido
             // (los nodos de menos de 32 bytes viajan dentro del padre).
-            raw = match next.as_hash() {
+            (raw, reached) = match next.as_hash() {
                 Some(hash) => match self.nodes.get(&hash) {
-                    Some(node) => node.clone(),
+                    Some(node) => (node.clone(), Reached::ByHash),
                     None => return missing(&format!("nodo {hash} del trie")),
                 },
-                None => Bytes::copy_from_slice(next.as_ref()),
+                None => (Bytes::copy_from_slice(next.as_ref()), Reached::Embedded),
             };
         }
     }

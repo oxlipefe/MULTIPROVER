@@ -30,11 +30,12 @@ use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::vec::Vec;
 
-use alloy_rlp::Decodable;
 use alloy_trie::nodes::{BranchNode, ExtensionNode, LeafNode, RlpNode, TrieNode};
 use alloy_trie::{EMPTY_ROOT_HASH, Nibbles, TrieMask};
 use repo_b_common::primitives::{B256, Bytes, keccak256};
 use repo_b_evm::error::StateError;
+
+use crate::node::{self, Reached};
 
 /// Una actualización: el camino completo (64 nibbles) y el valor RLP nuevo, o
 /// `None` para borrar.
@@ -133,19 +134,15 @@ impl Sparse<'_> {
     /// alcanza, saber a qué altura del trie se cortó es la diferencia entre un
     /// diagnóstico y una adivinanza.
     fn resolve_at(&self, r: &RlpNode, depth: usize) -> Result<TrieNode, StateError> {
-        let raw = match r.as_hash() {
+        match r.as_hash() {
             Some(hash) => match self.nodes.get(&hash) {
-                Some(node) => node.clone(),
-                None => {
-                    return Err(StateError::Database(format!(
-                        "el witness no tiene el nodo {hash} (profundidad {depth}), y hace falta para recomputar el root"
-                    )));
-                }
+                Some(raw) => node::decode(raw, depth, Reached::ByHash),
+                None => Err(StateError::Database(format!(
+                    "el witness no tiene el nodo {hash} (profundidad {depth}), y hace falta para recomputar el root"
+                ))),
             },
-            None => Bytes::copy_from_slice(r.as_ref()),
-        };
-        TrieNode::decode(&mut raw.as_ref())
-            .map_err(|e| StateError::Database(format!("nodo de trie ilegible: {e}")))
+            None => node::decode(r.as_ref(), depth, Reached::Embedded),
+        }
     }
 
     /// El corazón: reconstruye el subárbol colgado de `child` a profundidad
@@ -196,7 +193,9 @@ impl Sparse<'_> {
 
         if ups.iter().all(|(p, _)| comparte(p)) {
             // Todo cae adentro del hijo: solo se recursa y se vuelve a armar.
-            let nuevo = self.build(Built::Ref(e.child.clone()), fin, ups)?;
+            let hijo = self.resolve_at(&e.child, fin)?;
+            node::require_branch(&hijo)?;
+            let nuevo = self.build(Built::Node(hijo), fin, ups)?;
             return Ok(self.prepend(&e.key, nuevo));
         }
 
@@ -289,7 +288,7 @@ impl Sparse<'_> {
                 let nodo = match unico {
                     Built::Empty => return Ok(Built::Empty),
                     Built::Node(n) => n,
-                    Built::Ref(r) => self.resolve_at(&r, depth)?,
+                    Built::Ref(r) => self.resolve_at(&r, depth.saturating_add(1))?,
                 };
                 Ok(Built::Node(match nodo {
                     TrieNode::Leaf(l) => {

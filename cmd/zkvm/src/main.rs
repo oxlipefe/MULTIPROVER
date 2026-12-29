@@ -519,9 +519,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     eprintln!("[zkvm] backend: {}", backend.kind().name());
 
-    // El bloque: el caso congelado, o un input importado con el hash que lo
+    // El bloque: un caso congelado, o un input importado con el hash que lo
     // nombra. La fila va al log para que la receta la contraste con lo que pidió.
-    if let Err(e) = entrada::de_args(val("--input"), val("--expect-block-hash"))
+    if args.iter().filter(|a| a.as_str() == "--caso").count() > 1 {
+        eprintln!("[zkvm] --caso aparece más de una vez.");
+        std::process::exit(2);
+    }
+    // El flag sin valor no cae en el caso por default: lo rechaza `de_args`.
+    let caso = has("--caso").then(|| val("--caso").unwrap_or_default());
+    if let Err(e) = entrada::de_args(val("--input"), val("--expect-block-hash"), caso)
         .map_err(Into::into)
         .and_then(entrada::elegir)
     {
@@ -529,6 +535,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::process::exit(2);
     }
     println!("{}", entrada::describir());
+
+    // Un bloque que la política va a rechazar por su calendario o por su
+    // journal se rechaza ANTES de probar: la política corre al final, y una
+    // prueba tarda horas.
+    if matches!(
+        args.first().map(String::as_str),
+        Some("prove" | "multiproof")
+    ) && val("--mode").is_none_or(|m| m == "0")
+    {
+        entrada::esperado(&repo_root())?;
+    }
 
     // El segmento solo lo lee OpenVM, y `multiproof` lo levanta siempre.
     if backend == Backend::OpenVm || args.first().map(String::as_str) == Some("multiproof") {
@@ -769,6 +786,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
             eprintln!(
                 "     run, prove y multiproof: [--input <importado.bin> --expect-block-hash 0x…] (bloque de mainnet)"
+            );
+            eprintln!(
+                "     run, prove y multiproof: [--caso <directorio del repo>] (otro caso congelado, juzgado por su journal)"
             );
             std::process::exit(2);
         }

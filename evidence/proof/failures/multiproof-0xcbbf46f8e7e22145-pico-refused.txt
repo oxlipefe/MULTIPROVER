@@ -1,0 +1,28 @@
+# Lines 115-140 of the recipe's log for this run (sha256 1cbcd3ef0c58be25a73800af81e7294f3e548f2e6ed9aa33b21cb8b16bbf2327),
+# verbatim: everything the driver printed about pico.
+  BACKEND pico — target/guest-pico.elf — modo Full
+════════════════════════════════════════════════════════════════
+[zkvm] levantando el zkVM…
+recurso|pico|cpu
+[zkvm] arriba en 12.278068365s — pico v3.1.5
+memoria|pico|arranque|2433413120|0|acumulado desde que nació el contenedor|incluye anónima, shmem y page cache
+
+=== execute ===
+memoria|pico|execute|5155332096|1994924032|de la fase|incluye anónima, shmem y page cache
+modo Full: ejecutado en 29.258799984s — 171 bytes públicos
+
+=== execute_estimated_cost (otra corrida) ===
+memoria|pico|estimación|5297721344|2769522688|de la fase|incluye anónima, shmem y page cache
+costo estimado: 1663790726 celdas de pico (rv64 + precompile + system)
+  precompile                0
+  rv64             1601706872
+  system             62083854
+
+=== prove ===
+memoria|pico|prove|6265724928|3349372928|de la fase|incluye anónima, shmem y page cache
+
+[zkvm] `prove` falló en el modo Full.
+Para pico no hay techo medido todavía: ningún número de memoria de
+otro backend vale para éste.
+
+[pico] NO PRODUJO UN JOURNAL: prove falló: zkVM method error: Pico proving failed: chunk 1 selects the catch-all whitelist shape (m = 31), which is too large to prove; natural heights: Add=2566039 Addw=37 Bitwise=1115106 Cpu=8388083 DivRem=1 Ecall=2 Global=8207 LessThan=789008 MemoryLocal=1805 MemoryReadWrite=1391371 MemoryUnaligned=0 Mul=1427071 RiscvKoalaBearPoseidon2=2052 ShiftLeft=448766 ShiftRight=506686 Sub=80254 Subw=1 SyscallRiscv=0

@@ -1,0 +1,207 @@
+#!/usr/bin/env bash
+# La evidencia de proving versionada, contra los ELF pineados y contra sí misma.
+#
+#   bash scripts/check-proof-evidence.sh
+#
+# No prueba nada ni levanta contenedores: lee `evidence/proof/`. Exige que
+#   1. los pines de `prove-block.sh` y de `level3.rs` sean los mismos;
+#   2. cada log vigente cite solo ELF pineados, y ningún log viejo los cite todos;
+#   3. los journals de un mismo bloque sean idénticos entre backends y entre
+#      logs, e iguales al caso congelado cuando lo hay;
+#   4. los logs verdes pasen `--verificar-log`, y dejen de pasar con un nibble del
+#      journal cambiado; los rojos no pasen y digan ROJO;
+#   5. cada prueba de un log verde verifique, y no verifique con el journal alterado;
+#   6. un bloque de Amsterdam diga que la política de mainnet lo rechaza;
+#   7. cada prueba tenga su sha256 y ningún archivo quede sin declarar acá.
+set -euo pipefail
+
+ROOT=$(cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$ROOT"
+DIR=evidence/proof
+FX=cmd/conformance/fixtures
+LARGO_JOURNAL=342
+TODOS=sp1,openvm,zisk,pico
+
+# log | verde o rojo | bloque | alcance | los que publican una prueba (- = nadie)
+# El bloque es `congelado`, `mainnet:<hash>` o `caso:<ruta que cita el log>=<fixture>`:
+# los casos de Amsterdam corrieron desde otra ruta que la versionada.
+VIGENTES="
+multiproof.txt|verde|congelado|$TODOS|$TODOS
+multiproof-gpu.txt|verde|congelado|sp1,zisk|sp1,zisk
+multiproof-0xa953374498688824-gpu.txt|verde|mainnet:0xa9533744986888244d786721fc0506984585de242dc3d4e0db6d8337abe75bc4|sp1,zisk|sp1,zisk
+multiproof-0x07cddb3b33def263-gpu.txt|verde|mainnet:0x07cddb3b33def263e86256977358a0313899e16a31aaae2e3444368e68da60c9|sp1,zisk|sp1,zisk
+multiproof-0x07cddb3b33def263-execute.txt|verde|mainnet:0x07cddb3b33def263e86256977358a0313899e16a31aaae2e3444368e68da60c9|$TODOS|-
+multiproof-0x774719ff2206a369.txt|verde|caso:blk/ams-1tx=guest-amsterdam-1tx|$TODOS|$TODOS
+multiproof-0xcbbf46f8e7e22145-gpu.txt|verde|caso:$FX/guest-amsterdam=guest-amsterdam|sp1,zisk|sp1,zisk
+multiproof-0xcbbf46f8e7e22145-pico-refused.txt|rojo|caso:$FX/guest-amsterdam=guest-amsterdam|sp1,zisk,pico|sp1,zisk
+multiproof-0x28878d4c8626267d-gpu.txt|verde|caso:blk/ams-medio=guest-amsterdam-medio|sp1,zisk|sp1,zisk
+multiproof-0x8478160a9dc1ba67-gpu-zisk-oom.txt|rojo|caso:blk/ams-cargado=guest-amsterdam-cargado|sp1,zisk|sp1
+multiproof-0x8478160a9dc1ba67-execute.txt|verde|caso:blk/ams-cargado=guest-amsterdam-cargado|sp1,openvm,zisk|-
+"
+# Los que quedan de guests anteriores.
+VIEJOS="
+multiproof-0x07cddb3b33def263-pico-oom.txt
+multiproof-0xa953374498688824.txt
+multiproof-sp1-openvm.txt
+sp1-memoria.txt
+sp1.txt
+"
+
+MAL=0
+bien() { echo "  ok   $*"; }
+malo() { echo "  FAIL $*"; MAL=1; }
+sha_() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | awk '{print $1}'; }
+journals() { awk '$1 == "journal" && $2 ~ /^[0-9a-f]+$/ { print $2 }' "$1"; }
+declarado() { grep -qxF -- "$2" <<< "$1"; }
+
+echo "== los pines =="
+pin() { sed -n "s/^$1=\([0-9a-f]\{64\}\)$/\1/p" scripts/prove-block.sh; }
+pin_rs() { grep -A1 "^pub const $1: &str" cmd/conformance/src/level3.rs | grep -oE '[0-9a-f]{64}' || true; }
+PINES=""
+for par in \
+  sp1:ELF_SHA256_ESPERADO:ELF_CON_PATCH_SHA256 \
+  openvm:ELF_OPENVM_SHA256_ESPERADO:ELF_OPENVM_SHA256 \
+  zisk:ELF_ZISK_SHA256_ESPERADO:ELF_ZISK_SHA256 \
+  pico:ELF_PICO_SHA256_ESPERADO:ELF_PICO_SHA256; do
+  IFS=: read -r b sh rs <<< "$par"
+  a=$(pin "$sh"); c=$(pin_rs "$rs")
+  if [[ ${#a} -eq 64 && "$a" == "$c" ]]; then bien "$b $a"; else malo "$b: receta '$a', level3 '$c'"; fi
+  PINES="$PINES $b=$a"
+done
+
+# La receta contrasta el caso por la ruta que el log cita, así que corre sobre
+# una copia mínima del árbol con los casos en esa ruta.
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/evidencia.XXXXXX")
+trap 'rm -rf "${TMP:?}"' EXIT
+mkdir -p "$TMP/$DIR" "$TMP/blk" "$TMP/$FX"
+cp -R scripts "$TMP/scripts"
+cp -R "$FX"/guest* "$TMP/$FX/"
+for x in 1tx medio cargado; do cp -R "$FX/guest-amsterdam-$x" "$TMP/blk/ams-$x"; done
+receta() { (cd "$TMP" && bash scripts/prove-block.sh --verificar-log "$@") > "$TMP/salida" 2>&1; }
+
+VISTOS="" # hash=journal, para cruzar los logs de un mismo bloque
+while IFS='|' read -r f color bloque alcance prueban; do
+  [[ -n "$f" ]] || continue
+  log="$DIR/$f"
+  echo "== $f ($color) =="
+  [[ -f "$log" ]] || { malo "falta"; continue; }
+  n=$(tr ',' '\n' <<< "$alcance" | grep -c .)
+  np=0; [[ "$prueban" == - ]] || np=$(tr ',' '\n' <<< "$prueban" | grep -c .)
+
+  malos=0; filas=0
+  while read -r b sha; do
+    filas=$((filas + 1))
+    [[ " $PINES " == *" $b=$sha "* ]] || malos=$((malos + 1))
+  done < <(awk '$1 == "backend" { b = $2 } $1 == "elf" { s = $NF; sub(/\)$/, "", s); print b, s }' "$log")
+  if [[ $filas -eq $n && $malos -eq 0 ]]; then bien "$n ELF, los pineados"; else malo "ELF: $filas filas, $malos sin pin, se esperaban $n"; fi
+
+  # Un backend que falló no publica journal: en un log rojo son los que probaron.
+  nj=$n; [[ "$color" == verde ]] || nj=$np
+  j=$(journals "$log" | sort -u); k=$(journals "$log" | grep -c . || true)
+  if [[ ${#j} -eq $LARGO_JOURNAL && $k -eq $nj ]]; then bien "$k journals idénticos"; else malo "journals: $k, se esperaban $nj iguales"; j=""; fi
+
+  ident=(); fixture=""
+  case "$bloque" in
+    congelado) fixture=guest ;;
+    mainnet:*) h=${bloque#mainnet:}; ident=(--expect-block-hash "$h") ;;
+    caso:*) c=${bloque#caso:}; ident=(--caso "${c%%=*}"); fixture=${c##*=} ;;
+  esac
+  if [[ -n "$fixture" ]]; then
+    h=$(awk '$1 == "block_hash" { print $2 }' "$FX/$fixture/block-journal.txt")
+    if grep -qF "sha256 $(sha_ "$FX/$fixture/block-input.bin"))" "$log" || [[ "$bloque" == congelado ]]; then
+      bien "el input es el de $fixture"
+    else
+      malo "el input no es el de $fixture"
+    fi
+    campos=$(awk '$1 ~ /^(block_hash|parent_hash|pre_state_root|post_state_root|output_digest)$/ { printf "%s", substr($2, 3) }' "$FX/$fixture/block-journal.txt")
+    if [[ -n "$j" && "${j:22}" == "$campos" ]]; then bien "journal = $fixture"; else malo "el journal no es el de $fixture"; fi
+  fi
+  if [[ -n "$j" ]]; then
+    [[ "0x${j:22:64}" == "$h" ]] || malo "el journal nombra otro bloque que $h"
+    [[ "$bloque" == congelado || "$f" == "multiproof-${h:0:18}"[.-]* ]] || malo "el nombre del archivo no es el del bloque"
+    previo=$(sed -n "s/^$h=//p" <<< "$VISTOS" | head -1)
+    if [[ -z "$previo" ]]; then
+      VISTOS="$VISTOS"$'\n'"$h=$j"
+    elif [[ "$previo" == "$j" ]]; then
+      bien "mismo journal que el otro log de este bloque"
+    else
+      malo "otro journal que el otro log de este bloque"
+    fi
+    # El byte 10 del journal es el fork; 08 = Amsterdam.
+    frase=0; grep -q '^NO AFIRMA que mainnet acepte este bloque: .* mainnet lo RECHAZA\.$' "$log" && frase=1
+    if [[ "${j:20:2}" == 08 && $frase -eq 1 ]]; then bien "Amsterdam, y dice que mainnet lo rechaza"
+    elif [[ "${j:20:2}" == 08 ]]; then malo "Amsterdam, y no dice que mainnet lo rechaza"
+    elif [[ $frase -eq 1 ]]; then malo "dice que mainnet lo rechaza y no es de Amsterdam"; fi
+  fi
+
+  cp "$log" "$TMP/log"
+  rc=0; receta "$TMP/log" --backends "$alcance" ${ident[@]+"${ident[@]}"} || rc=$?
+  if [[ "$color" == verde ]]; then
+    if [[ $rc -eq 0 ]]; then bien "--verificar-log lo acepta"; else malo "--verificar-log rc=$rc: $(grep -m1 -E 'FAIL|error' "$TMP/salida" || true)"; fi
+    otro=0; [[ "${j: -1}" == 0 ]] && otro=1
+    sed "s/$j/${j%?}$otro/" "$log" > "$TMP/log"
+    rc=0; receta "$TMP/log" --backends "$alcance" ${ident[@]+"${ident[@]}"} || rc=$?
+    if [[ $rc -ne 0 ]] && grep -q 'FAIL output_digest' "$TMP/salida"; then bien "con el journal cambiado lo rechaza"; else malo "acepta un journal cambiado (rc=$rc)"; fi
+  elif [[ $rc -ne 0 ]] && grep -q '^VEREDICTO: ROJO' "$log" && [[ -s "$DIR/failures/$f" ]]; then
+    bien "rojo declarado, con su causa en failures/"
+  else
+    malo "rojo mal declarado (rc=$rc)"
+  fi
+
+  if [[ "$prueban" != - ]]; then
+    v="$DIR/verify/$f"
+    for b in ${prueban//,/ }; do
+      s=$(grep -cE "^[0-9a-f]{64}  ${f%.txt}/proof-$b\.bin$" "$DIR/proofs.sha256" || true)
+      [[ $s -eq 1 ]] || malo "$b: la prueba no tiene su sha256"
+      if [[ "$color" == rojo ]]; then
+        [[ ! -e "$v" ]] || malo "un log rojo no tiene re-verificación"
+        continue
+      fi
+      sec() { awk -v s="==> $1 <==" '/^==> / { on = ($0 == s); next } on' "$v"; }
+      # El proceso entero se lee antes de buscar: con pipefail, un `grep -q` que
+      # corta la tubería da falso.
+      limpia=$(sec "verify-$b.txt"); mutada=$(sec "verify-$b-mutada.txt")
+      if [[ "$limpia" == *"la prueba intacta verifica"* && "$limpia" == *"journal $j"* && "$limpia" != *FAIL* ]]; then
+        bien "$b: la prueba verifica y publica ese journal"
+      else
+        malo "$b: la prueba no verifica o publica otro journal"
+      fi
+      if [[ "$mutada" == *"se invierte un bit de su post_state_root"* && "$mutada" == *"ok   la prueba con el journal alterado NO verifica: "* && "$mutada" != *FAIL* ]]; then
+        bien "$b: alterada, se rechaza"
+      else
+        malo "$b: no consta el rechazo de la alterada"
+      fi
+    done
+  fi
+done <<< "$VIGENTES"
+
+echo "== los archivos =="
+nombres=$(cut -d'|' -f1 <<< "$VIGENTES")
+for p in "$DIR"/*.txt "$DIR"/verify/*.txt "$DIR"/failures/*.txt; do
+  f=$(basename "$p")
+  if declarado "$nombres" "$f"; then
+    grep -qF "\`$f\`" "$DIR/README.md" || malo "$f no está en el README"
+  elif [[ "$p" == "$DIR/$f" ]] && declarado "$VIEJOS" "$f"; then
+    grep -qF "\`$f\`" "$DIR/README.md" || malo "$f no está en el README"
+    for par in $PINES; do
+      ! grep -qF "${par#*=}" "$p" || malo "$f está declarado viejo y cita un ELF pineado"
+    done
+  else
+    malo "$p no está declarado"
+  fi
+done
+esperadas=$(awk -F'|' '$5 != "" && $5 != "-" { n += split($5, x, ",") } END { print n + 0 }' <<< "$VIGENTES")
+if [[ $(grep -cE '^[0-9a-f]{64}  ' "$DIR/proofs.sha256") -eq $esperadas ]]; then
+  bien "$esperadas pruebas con sha256"
+else
+  malo "proofs.sha256 no trae exactamente $esperadas pruebas"
+fi
+# Nada que identifique a la máquina o a quien la corrió.
+if grep -rnE '/Users/|/home/|\.internal|[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[a-z]{2,}|(^|[^0-9.])10\.[0-9]+\.[0-9]+\.[0-9]+' "$DIR"; then
+  malo "las líneas de arriba traen una ruta personal, un host o un correo"
+else
+  bien "sin rutas personales, hosts ni correos"
+fi
+
+echo
+if [[ $MAL -eq 0 ]]; then echo "RESULTADO: la evidencia es coherente."; else echo "RESULTADO: ROJO."; exit 1; fi

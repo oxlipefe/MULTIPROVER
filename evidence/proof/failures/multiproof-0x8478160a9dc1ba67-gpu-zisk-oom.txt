@@ -1,0 +1,36 @@
+# Lines 69-102 of the recipe's log for this run (sha256 4dadaa0eecbc8679c25efee1a33a39e8bf357e933daabdd50842a5d995a4ab98),
+# verbatim: everything the driver printed about zisk.
+  BACKEND zisk — target/guest-zisk.elf — modo Full
+════════════════════════════════════════════════════════════════
+[zkvm] levantando el zkVM…
+recurso|zisk|gpu
+[zkvm] arriba en 4.880150111s — zisk v1.4.0-alpha
+memoria|zisk|arranque|2682638336|0|acumulado desde que nació el contenedor|incluye anónima, shmem y page cache
+
+=== execute ===
+memoria|zisk|execute|1160798208|564690944|de la fase|incluye anónima, shmem y page cache
+modo Full: ejecutado en 10.003667681s — 256 bytes públicos
+
+=== execute_estimated_cost (otra corrida) ===
+memoria|zisk|estimación|1219137536|1142153216|de la fase|incluye anónima, shmem y page cache
+costo estimado: 294823375193 celdas de traza de zisk (filas × ancho, por tabla)
+  base              285212672
+  main           203777314622
+  memory          19226194594
+  opcode          65521550636
+  precompile       6013102669
+
+=== prove ===
+ Proving Key /root/.zisk/provingKey
+   SNARK Key /root/.zisk/provingKeySnark
+
+[mops] arena 15501 MB: fixed 2369 MB, 10572 MB shared by the ops pool and the retained RAM accesses
+[mops-pool] enabled (4 stream workers, device 0)
+CountAndPlan: the retained RAM accesses meet the ops pool at chunk 4392 (461940152 accesses so far); no device RAM witness for this block
+memoria|zisk|prove|no medido: memory.peak: No such device (os error 19)
+
+[zkvm] `prove` falló en el modo Full.
+Para zisk no hay techo medido todavía: ningún número de memoria de
+otro backend vale para éste.
+
+[zisk] NO PRODUJO UN JOURNAL: prove falló: Server container 'f357f70f3f615bea37f8cdd44f1ff87461ac03c5f3466330c552b0d8c56e55b3' exited: exit code 137, OOM killed

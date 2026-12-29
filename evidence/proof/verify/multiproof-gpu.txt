@@ -1,0 +1,55 @@
+==> chequeos.txt <==
+ok   2 journals = el nativo
+ok   la evidencia pasa el chequeo
+ok   la evidencia mutada se rechaza por su journal
+ok   sp1 verify limpia
+ok   sp1 verify --mutar-journal
+ok   sp1 la prueba publica el journal nativo
+ok   zisk verify limpia
+ok   zisk verify --mutar-journal
+ok   zisk la prueba publica el journal nativo
+
+==> verify-sp1-mutada.txt <==
+[zkvm] camino de Docker: imágenes de ghcr.io/eth-act/ere (amd64, nativas acá)
+driver|commit|9b13d0f
+[zkvm] backend: sp1
+entrada|congelada|cmd/conformance/fixtures/guest
+[zkvm] levantando el zkVM…
+[zkvm] arriba — sp1 v6.9.0
+  ok   la prueba intacta verifica en 69.780204ms (1272739 B de prueba, 171 B públicos)
+  ok   journal 0200000000000000000105f1ad69caeed521738796cdcb77684ea4a4260a88311063d8b51214fb6fd7f3cb918cfdae457bfd10a67b9b68d7038208a7e1309e587af77c4149c9f1e282ecbc0bee3fa98b27d42a1d448916de3168567779028cc7284bb792d50ca8ba73e43b7b99f69c48aab7be36394352add332fdfa83d9d7578481e9455b648babf09692cda148ae26d6f7a9680ff088c185b17a9daf2dc33145cf66aeccb687d0de4b4c
+  --   el journal aparece 1 vez en la prueba como los bytes públicos en claro; se invierte un bit de su post_state_root
+  ok   la prueba con el journal alterado NO verifica: zkVM method error: Failed to verify: given public values do not match the commitment in the proof
+
+==> verify-sp1.txt <==
+[zkvm] camino de Docker: imágenes de ghcr.io/eth-act/ere (amd64, nativas acá)
+driver|commit|9b13d0f
+[zkvm] backend: sp1
+entrada|congelada|cmd/conformance/fixtures/guest
+[zkvm] levantando el zkVM…
+[zkvm] arriba — sp1 v6.9.0
+  ok   la prueba intacta verifica en 68.138208ms (1272739 B de prueba, 171 B públicos)
+  ok   journal 0200000000000000000105f1ad69caeed521738796cdcb77684ea4a4260a88311063d8b51214fb6fd7f3cb918cfdae457bfd10a67b9b68d7038208a7e1309e587af77c4149c9f1e282ecbc0bee3fa98b27d42a1d448916de3168567779028cc7284bb792d50ca8ba73e43b7b99f69c48aab7be36394352add332fdfa83d9d7578481e9455b648babf09692cda148ae26d6f7a9680ff088c185b17a9daf2dc33145cf66aeccb687d0de4b4c
+
+==> verify-zisk-mutada.txt <==
+[zkvm] camino de Docker: imágenes de ghcr.io/eth-act/ere (amd64, nativas acá)
+driver|commit|9b13d0f
+[zkvm] backend: zisk
+entrada|congelada|cmd/conformance/fixtures/guest
+[zkvm] levantando el zkVM…
+[zkvm] arriba — zisk v1.4.0-alpha
+  ok   la prueba intacta verifica en 6.80775ms (251543 B de prueba, 256 B públicos)
+  ok   journal 0200000000000000000105f1ad69caeed521738796cdcb77684ea4a4260a88311063d8b51214fb6fd7f3cb918cfdae457bfd10a67b9b68d7038208a7e1309e587af77c4149c9f1e282ecbc0bee3fa98b27d42a1d448916de3168567779028cc7284bb792d50ca8ba73e43b7b99f69c48aab7be36394352add332fdfa83d9d7578481e9455b648babf09692cda148ae26d6f7a9680ff088c185b17a9daf2dc33145cf66aeccb687d0de4b4c
+  --   el journal aparece 1 vez en la prueba como palabras u32 como u64 (ZisK); se invierte un bit de su post_state_root
+  ok   la prueba con el journal alterado NO verifica: zkVM method error: Invalid proof
+
+==> verify-zisk.txt <==
+[zkvm] camino de Docker: imágenes de ghcr.io/eth-act/ere (amd64, nativas acá)
+driver|commit|9b13d0f
+[zkvm] backend: zisk
+entrada|congelada|cmd/conformance/fixtures/guest
+[zkvm] levantando el zkVM…
+[zkvm] arriba — zisk v1.4.0-alpha
+  ok   la prueba intacta verifica en 6.931507ms (251543 B de prueba, 256 B públicos)
+  ok   journal 0200000000000000000105f1ad69caeed521738796cdcb77684ea4a4260a88311063d8b51214fb6fd7f3cb918cfdae457bfd10a67b9b68d7038208a7e1309e587af77c4149c9f1e282ecbc0bee3fa98b27d42a1d448916de3168567779028cc7284bb792d50ca8ba73e43b7b99f69c48aab7be36394352add332fdfa83d9d7578481e9455b648babf09692cda148ae26d6f7a9680ff088c185b17a9daf2dc33145cf66aeccb687d0de4b4c
+

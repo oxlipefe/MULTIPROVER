@@ -1,0 +1,143 @@
+CONTRASTE ENTRE BACKENDS — el journal de cada uno contra el del primero
+=======================================================================
+
+Generado por `scripts/prove-block.sh --multiproof`.
+
+LO QUE ESTE ARCHIVO AFIRMA, Y LO QUE NO
+---------------------------------------
+
+AFIRMA: 2 backends distintos (sp1, zisk) corren el MISMO
+programa y publican el MISMO journal de 171 bytes, contrastado como bytes y
+campo por campo; y cada uno coincide además con su PROPIO oráculo. Las dos
+mitades hacen falta: los backends pueden coincidir entre sí y estar todos
+equivocados — medido, con dos ELFs de un commit anterior que daban el mismo
+digest y no el del árbol.
+
+AFIRMA además, con el peldaño `Full` (el bloque entero): que el journal de
+cada backend pasa la política del consumidor (`require_full_block`):
+versión, modo, cadena, fork, block_hash y parent_hash recomputados del input,
+roots y digest no nulos. La fila `politica` de cada backend lo dice.
+
+NO AFIRMA que mainnet acepte este bloque: es un caso de red de pruebas y la política de mainnet lo RECHAZA.
+Lo aceptado es el bloque de blk/ams-medio: la cadena y el fork que exige la
+política son los que el caso declara, no los de un calendario ajeno a él.
+
+NO AFIRMA nada sobre el COSTO de OpenVM. Su guest se compila bajo la
+cuarentena que su `Cargo.toml` documenta (`opt-level = 0`), así que sus
+números son los de un binario inflado a propósito; compararlos contra los de
+los otros —que corren optimizados— sería comparar dos cosas distintas.
+
+NO AFIRMA nada comparando el COSTO entre backends. Cada uno estima el costo
+de probar una corrida en SU unidad —sp1 pesa `3·área de traza + complejidad`,
+openvm cuenta celdas de traza y zisk celdas de SUS tablas—, así que las
+columnas no se restan ni se dividen. La unidad viaja pegada al número.
+
+NO AFIRMA nada de openvm pico: quedó afuera del alcance de esta corrida,
+declarado con `--backends`. El motivo está en la fila `excluido`.
+
+NO AFIRMA que una prueba de zisk sea un ancla de confianza: con advisories de
+soundness abiertos upstream, es un voto del multiproof.
+
+NO AFIRMA que los backends sean independientes: que sus proof systems no
+compartan componentes (pico, sp1 y openvm vienen del ecosistema Plonky3) no
+lo mide esta receta.
+
+CÓMO SE LEEN LAS FILAS `memoria`: el pico de lo cargado al cgroup del
+contenedor del backend (anónima, shmem y page cache), leído de `memory.peak`
+del kernel —no de un muestreador—. "de la fase" es el máximo entre el
+reinicio antes de la fase y la lectura después, por el mismo descriptor;
+"acumulado desde que nació el contenedor" es el máximo desde entonces: el
+de `arranque` siempre (su fase empezó antes que el cgroup), y el de
+cualquier fase cuando el kernel no admitió el reinicio. Cada fila lo
+repite: el pico incluye anónima, shmem y page cache. `base` es lo cargado al empezar la
+fase. No es el piso con el que la corrida todavía termina, ni incluye al
+proceso del driver, que vive afuera del contenedor.
+
+CÓMO SE LEEN LOS TIEMPOS: son de (programa, caja). La fila `entorno` trae el
+segmento de OpenVM y el techo observado de cada contenedor.
+
+CÓMO SE LEEN LA VRAM Y LA UTILIZACIÓN: `nvidia-smi` muestreado cada 2 s sobre las
+GPUs visibles mientras vivía el contenedor del backend (VRAM sumada, utilización
+la máxima entre GPUs). No se atribuyen por proceso. Son COTAS INFERIORES del pico,
+no el pico. La base de cada backend es la última muestra sin ningún contenedor
+vivo antes del suyo. Las muestras fallidas se cuentan y no se usan.
+
+fecha         : 2026-12-29
+commit        : 9b13d0f (del binario zkvm, embebido al compilar)
+árbol         : 9b13d0f
+máquina       : Linux x86_64, 12 cpus, 83 GiB de RAM
+memoria docker: 83.5 GiB (el techo que ve el prover, no el del host)
+kernel        : 7.0.0-1022-gcp
+imágenes      : ghcr.io/eth-act/ere
+ere           : imágenes 4d21321 · ERE_DOCKER_MEMORY=80530636800 (75.00 GiB) · ERE_DOCKER_MEMORY_SWAP=80530636800 (sin swap)
+toolchain     : rustc 1.92.0 (ded5c06cf 2025-12-08)
+peldaño       : modo 0
+entrada       : congelada blk/ams-medio
+input         : blk/ams-medio/block-input.bin (27296 B, sha256 fda1e352b2e7f5a9798ad171fb4052c441f1e353e281646f614d50f2f024c23f)
+backends      : sp1 zisk
+excluido      : openvm — alcance declarado de esta corrida: solo sp1,zisk
+excluido      : pico — alcance declarado de esta corrida: solo sp1,zisk
+corrida       : sp1 → execute+prove+verify · zisk → execute+prove+verify
+recurso       : gpu
+gpus          : 1 × NVIDIA A100-SXM4-40GB · 40960 MiB en total · ERE_GPU_DEVICES=all
+receta entera : 220s (incluye levantar los zkVM)
+
+POR BACKEND
+-----------
+
+  backend   sp1
+  sdk       sp1 v6.9.0
+  entorno   segmento: no aplica (es palanca de OpenVM) · memoria del contenedor: 75.00 GiB = 80530636800 B (observado)
+  imagen    ere-server-sp1:4d21321-cuda = id sha256:c0400acdd24fd37a92b58c1e516c4b81021be097aee177dbd0ab68d564c97a24 · base sha256:c0400acdd24fd37a92b58c1e516c4b81021be097aee177dbd0ab68d564c97a24
+  recurso   gpu · VRAM muestreada máx 26258 MiB sobre base 0 MiB · utilización muestreada máx 93 % · muestras 38 válidas, 0 fallidas (cota inferior: muestreo cada 2 s de las GPUs visibles mientras vivía el contenedor, no atribuido por proceso)
+  contenedor imagen sha256:c0400acdd24fd37a92b58c1e516c4b81021be097aee177dbd0ab68d564c97a24
+  corrida   execute+prove+verify
+  elf       target/guest-sp1.elf (1699816 B, sha256 1928d89961205ea0935c554a6bdbb0a9bd055167832cb1ac9bb76fe62581d72c)
+  execute   832.053044ms · 30057083569 unidades de sp1 (3·área de traza + complejidad) · 171 bytes públicos
+  prove     50.595470686s · 1272739 bytes de prueba
+  verify    67.416398ms
+  puntas    ok — los mismos bytes en las tres puntas
+  oraculo   ok — el journal es el que este modo debe producir
+  politica  ok — require_full_block acepta el journal
+  memoria   arranque   pico 11.20 GiB (incluye anónima, shmem y page cache) · base 0.00 GiB · acumulado desde que nació el contenedor
+  memoria   execute    pico 11.29 GiB (incluye anónima, shmem y page cache) · base 11.04 GiB · de la fase
+  memoria   estimación pico 12.24 GiB (incluye anónima, shmem y page cache) · base 11.29 GiB · de la fase
+  memoria   prove      pico 22.85 GiB (incluye anónima, shmem y page cache) · base 11.30 GiB · de la fase
+  memoria   verify     pico 12.37 GiB (incluye anónima, shmem y page cache) · base 12.37 GiB · de la fase
+  journal   020000000000000000010828878d4c8626267d12283fce4ce96284983a6af17de8f37f2ede6e6cecbe675853cb192117b23c5c7433f81d6b8f978d473d8bcd5c4de49b99fa639225db4bbdecee02f3da976a94e655adbb3c9de628590a0798abc536967968bf81b87cb9d625443d74608853d2b4d9c65d88a24d4aaf9fe605fbdf5ad98c4cad0e2676aff4970c1bbab925c398f579abd1af0ca47409cae416337e5e50699f173585f8f12d
+
+  backend   zisk
+  sdk       zisk v1.4.0-alpha
+  entorno   segmento: no aplica (es palanca de OpenVM) · palancas de zisk: ERE_ZISK_MAX_STREAMS=default · ERE_ZISK_MAX_RECURSIVE_STREAMS=default · ERE_ZISK_NUMBER_THREADS_WITNESS=default · PROOFMAN_SETTLE_TIMEOUT_S=3600 (de la imagen ghcr.io/eth-act/ere/ere-server-zisk:4d21321-cuda, id sha256:b16d6e25601101edd7c604280fcc4ed91f8728f47fdb0d568e12c8a062e656a0) · memoria del contenedor: 75.00 GiB = 80530636800 B (observado)
+  imagen    ghcr.io/eth-act/ere/ere-server-zisk:4d21321-cuda = id sha256:b16d6e25601101edd7c604280fcc4ed91f8728f47fdb0d568e12c8a062e656a0 · derivada multiprover/ere-server-zisk:4d21321-cuda-settle3600 (id sha256:b16d6e25601101edd7c604280fcc4ed91f8728f47fdb0d568e12c8a062e656a0) · base sha256:561745b7974a0b7abc86bf10c3f45e8095ee037478811032e9aff4b7b8ad18c7 (RepoDigests: ghcr.io/eth-act/ere/ere-server-zisk@sha256:561745b7974a0b7abc86bf10c3f45e8095ee037478811032e9aff4b7b8ad18c7) · PROOFMAN_SETTLE_TIMEOUT_S=3600
+  recurso   gpu · VRAM muestreada máx 34386 MiB sobre base 0 MiB · utilización muestreada máx 100 % · muestras 66 válidas, 0 fallidas (cota inferior: muestreo cada 2 s de las GPUs visibles mientras vivía el contenedor, no atribuido por proceso)
+  contenedor imagen sha256:b16d6e25601101edd7c604280fcc4ed91f8728f47fdb0d568e12c8a062e656a0
+  corrida   execute+prove+verify
+  elf       target/guest-zisk.elf (1579032 B, sha256 6f75a2d708ee61a90cf4a43f1fcffd8b3488892aa315e4618ba8748c7ddb237e)
+  execute   7.390951968s · 7842760791 celdas de traza de zisk (filas × ancho, por tabla) · 256 bytes públicos
+  prove     110.91189894s · 251159 bytes de prueba
+  verify    7.413593ms
+  puntas    ok — los mismos bytes en las tres puntas
+  oraculo   ok — el journal es el que este modo debe producir
+  politica  ok — require_full_block acepta el journal
+  memoria   arranque   pico 2.57 GiB (incluye anónima, shmem y page cache) · base 0.00 GiB · acumulado desde que nació el contenedor
+  memoria   execute    pico 1.15 GiB (incluye anónima, shmem y page cache) · base 0.59 GiB · de la fase
+  memoria   estimación pico 1.13 GiB (incluye anónima, shmem y page cache) · base 1.12 GiB · de la fase
+  memoria   prove      pico 45.04 GiB (incluye anónima, shmem y page cache) · base 1.12 GiB · de la fase
+  memoria   verify     pico 45.02 GiB (incluye anónima, shmem y page cache) · base 45.02 GiB · de la fase
+  journal   020000000000000000010828878d4c8626267d12283fce4ce96284983a6af17de8f37f2ede6e6cecbe675853cb192117b23c5c7433f81d6b8f978d473d8bcd5c4de49b99fa639225db4bbdecee02f3da976a94e655adbb3c9de628590a0798abc536967968bf81b87cb9d625443d74608853d2b4d9c65d88a24d4aaf9fe605fbdf5ad98c4cad0e2676aff4970c1bbab925c398f579abd1af0ca47409cae416337e5e50699f173585f8f12d
+
+EL CRUCE
+--------
+  par sp1 vs zisk
+  ok   mode             Full
+  ok   chain_id         1
+  ok   fork             8
+  ok   block_hash       0x28878d4c8626267d12283fce4ce96284983a6af17de8f37f2ede6e6cecbe6758
+  ok   parent_hash      0x53cb192117b23c5c7433f81d6b8f978d473d8bcd5c4de49b99fa639225db4bbd
+  ok   pre_state_root   0xecee02f3da976a94e655adbb3c9de628590a0798abc536967968bf81b87cb9d6
+  ok   post_state_root  0x25443d74608853d2b4d9c65d88a24d4aaf9fe605fbdf5ad98c4cad0e2676aff4
+  ok   output_digest    0x970c1bbab925c398f579abd1af0ca47409cae416337e5e50699f173585f8f12d
+  ok   los 171 bytes    los mismos 171 bytes
+
+VEREDICTO: el cruce es verde — 2 backends (sp1, zisk), el mismo programa, el mismo journal.

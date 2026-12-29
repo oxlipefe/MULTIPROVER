@@ -1,0 +1,187 @@
+CONTRASTE ENTRE BACKENDS — el journal de cada uno contra el del primero
+=======================================================================
+
+Generado por `scripts/prove-block.sh --multiproof`.
+
+LO QUE ESTE ARCHIVO AFIRMA, Y LO QUE NO
+---------------------------------------
+
+AFIRMA: 4 backends distintos (sp1, openvm, zisk, pico) corren el MISMO
+programa y publican el MISMO journal de 171 bytes, contrastado como bytes y
+campo por campo; y cada uno coincide además con su PROPIO oráculo. Las dos
+mitades hacen falta: los backends pueden coincidir entre sí y estar todos
+equivocados — medido, con dos ELFs de un commit anterior que daban el mismo
+digest y no el del árbol.
+
+AFIRMA además, con el peldaño `Full` (el bloque entero): que el journal de
+cada backend pasa la política del consumidor (`require_full_block`):
+versión, modo, cadena, fork, block_hash y parent_hash recomputados del input,
+roots y digest no nulos. La fila `politica` de cada backend lo dice.
+
+AFIRMA, con un bloque importado: el bloque es el que nombra el operador
+(0x07cddb3b33def263e86256977358a0313899e16a31aaae2e3444368e68da60c9), y la cadena y el fork que exige la política son los del
+calendario de mainnet, no los que declara el input. El oráculo de cada campo
+es la corrida NATIVA del mismo input: de este bloque no hay journal congelado.
+
+NO AFIRMA nada sobre el COSTO de OpenVM. Su guest se compila bajo la
+cuarentena que su `Cargo.toml` documenta (`opt-level = 0`), así que sus
+números son los de un binario inflado a propósito; compararlos contra los de
+los otros —que corren optimizados— sería comparar dos cosas distintas.
+
+NO AFIRMA nada comparando el COSTO entre backends. Cada uno estima el costo
+de probar una corrida en SU unidad —sp1 pesa `3·área de traza + complejidad`,
+openvm cuenta celdas de traza y zisk celdas de SUS tablas—, así que las
+columnas no se restan ni se dividen. La unidad viaja pegada al número.
+
+NO AFIRMA que una prueba de zisk sea un ancla de confianza: con advisories de
+soundness abiertos upstream, es un voto del multiproof.
+
+NO AFIRMA que los backends sean independientes: que sus proof systems no
+compartan componentes (pico, sp1 y openvm vienen del ecosistema Plonky3) no
+lo mide esta receta.
+
+CÓMO SE LEEN LAS FILAS `memoria`: el pico de lo cargado al cgroup del
+contenedor del backend (anónima, shmem y page cache), leído de `memory.peak`
+del kernel —no de un muestreador—. "de la fase" es el máximo entre el
+reinicio antes de la fase y la lectura después, por el mismo descriptor;
+"acumulado desde que nació el contenedor" es el máximo desde entonces: el
+de `arranque` siempre (su fase empezó antes que el cgroup), y el de
+cualquier fase cuando el kernel no admitió el reinicio. Cada fila lo
+repite: el pico incluye anónima, shmem y page cache. `base` es lo cargado al empezar la
+fase. No es el piso con el que la corrida todavía termina, ni incluye al
+proceso del driver, que vive afuera del contenedor.
+
+CÓMO SE LEEN LOS TIEMPOS: son de (programa, caja). La fila `entorno` trae el
+segmento de OpenVM y el techo observado de cada contenedor.
+
+NO AFIRMA que los backends PRUEBEN este peldaño. Esta corrida es solo
+`execute`: lo que se cruza es lo que EJECUTAN. Que publiquen el mismo
+journal DENTRO de una prueba verificada es una afirmación más fuerte.
+
+fecha         : 2026-12-29
+commit        : 9b13d0f (del binario zkvm, embebido al compilar)
+árbol         : 9b13d0f
+máquina       : Linux x86_64, 32 cpus, 251 GiB de RAM
+memoria docker: 251.9 GiB (el techo que ve el prover, no el del host)
+kernel        : 7.0.0-1022-gcp
+imágenes      : ghcr.io/eth-act/ere
+ere           : imágenes 4d21321 · ERE_DOCKER_MEMORY=260919263232 (243.00 GiB) · ERE_DOCKER_MEMORY_SWAP=260919263232 (sin swap)
+toolchain     : rustc 1.92.0 (ded5c06cf 2025-12-08)
+peldaño       : modo 0
+entrada       : importada blk/26235168/input.bin 0x07cddb3b33def263e86256977358a0313899e16a31aaae2e3444368e68da60c9
+input         : blk/26235168/input.bin (7221822 B, sha256 233391f8304527d80870d3c50cd20656a0e3d9b6ea4ca81e9d818f578adee420)
+backends      : sp1 openvm zisk pico
+corrida       : sp1 → solo execute · openvm → solo execute · zisk → solo execute · pico → solo execute
+recurso       : cpu
+receta entera : 1719s (incluye levantar los zkVM)
+
+POR BACKEND
+-----------
+
+  backend   sp1
+  sdk       sp1 v6.9.0
+  entorno   segmento: no aplica (es palanca de OpenVM) · memoria del contenedor: 243.00 GiB = 260919263232 B (observado)
+  recurso   cpu
+  contenedor imagen sha256:714eb8e44fbdb251b1c9404a982b182dfbd0975097f60f283309496a454e301b
+  corrida   solo execute
+  elf       target/guest-sp1.elf (1699816 B, sha256 1928d89961205ea0935c554a6bdbb0a9bd055167832cb1ac9bb76fe62581d72c)
+  execute   3.641838864s · 359206706689 unidades de sp1 (3·área de traza + complejidad) · 171 bytes públicos
+  prove     no se corrió (--sin-prueba)
+  verify    no se corrió (--sin-prueba)
+  puntas    no se corrieron (--sin-prueba)
+  oraculo   ok — el journal es el que este modo debe producir
+  politica  ok — require_full_block acepta el journal
+  memoria   arranque   pico 7.04 GiB (incluye anónima, shmem y page cache) · base 0.00 GiB · acumulado desde que nació el contenedor
+  memoria   execute    pico 7.09 GiB (incluye anónima, shmem y page cache) · base 6.48 GiB · de la fase
+  memoria   estimación pico 9.19 GiB (incluye anónima, shmem y page cache) · base 7.09 GiB · de la fase
+  journal   020000000000000000010707cddb3b33def263e86256977358a0313899e16a31aaae2e3444368e68da60c9a8a24471ef773e1e18803b155983f2973dc1539e574f2ec6545c16b315a73529b7bdc6aaee7004b98b69e6dd4968b0251669d59e665fcc5b0c3869da04b0f6380b56d4b87d0bcfa8f1664153d911dc7573d3b4998fdb2e078266bb22a9741c33c729348313c017190c8ca2663f445bed3b7178042cafc49fd7fbc92474bdd62d
+
+  backend   openvm
+  sdk       openvm v2.1.0-preview
+  entorno   segmento: 4294967296 B (4.00 GiB, ERE_OPENVM_SEGMENT_MEMORY) · memoria del contenedor: 243.00 GiB = 260919263232 B (observado)
+  recurso   cpu
+  contenedor imagen sha256:0aad4c9cdecadd42e2f13d8f481c5b007f73da16f5f2e1eec726ec8b9a27dfa5
+  corrida   solo execute
+  elf       target/guest-openvm.elf (9226760 B, sha256 b4b0270ca53ba03a4a06fb25d38801c8b61a64601a153e33ba8c83426affd542)
+  execute   232.561921004s · 5773027410220 celdas de traza · 256 bytes públicos
+  prove     no se corrió (--sin-prueba)
+  verify    no se corrió (--sin-prueba)
+  puntas    no se corrieron (--sin-prueba)
+  oraculo   ok — el journal es el que este modo debe producir
+  politica  ok — require_full_block acepta el journal
+  memoria   arranque   pico 2.27 GiB (incluye anónima, shmem y page cache) · base 0.00 GiB · acumulado desde que nació el contenedor
+  memoria   execute    pico 9.23 GiB (incluye anónima, shmem y page cache) · base 0.50 GiB · de la fase
+  memoria   estimación pico 11.23 GiB (incluye anónima, shmem y page cache) · base 1.31 GiB · de la fase
+  journal   020000000000000000010707cddb3b33def263e86256977358a0313899e16a31aaae2e3444368e68da60c9a8a24471ef773e1e18803b155983f2973dc1539e574f2ec6545c16b315a73529b7bdc6aaee7004b98b69e6dd4968b0251669d59e665fcc5b0c3869da04b0f6380b56d4b87d0bcfa8f1664153d911dc7573d3b4998fdb2e078266bb22a9741c33c729348313c017190c8ca2663f445bed3b7178042cafc49fd7fbc92474bdd62d
+
+  backend   zisk
+  sdk       zisk v1.4.0-alpha
+  entorno   segmento: no aplica (es palanca de OpenVM) · palancas de zisk: ERE_ZISK_MAX_STREAMS=default · ERE_ZISK_MAX_RECURSIVE_STREAMS=default · ERE_ZISK_NUMBER_THREADS_WITNESS=default · PROOFMAN_SETTLE_TIMEOUT_S=3600 (de la imagen ghcr.io/eth-act/ere/ere-server-zisk:4d21321, id sha256:ddae2db3a6a8c245c983405312d8d37dcca17f9e825d54e5333d5c47230c5f56) · memoria del contenedor: 243.00 GiB = 260919263232 B (observado)
+  imagen    ghcr.io/eth-act/ere/ere-server-zisk:4d21321 = id sha256:ddae2db3a6a8c245c983405312d8d37dcca17f9e825d54e5333d5c47230c5f56 · derivada multiprover/ere-server-zisk:4d21321-settle3600 (id sha256:ddae2db3a6a8c245c983405312d8d37dcca17f9e825d54e5333d5c47230c5f56) · base sha256:7fac72f2f14a2096e05cd52b3503acb6b564c6b9434a5c203832da86d5d3fdb7 (RepoDigests: ghcr.io/eth-act/ere/ere-server-zisk@sha256:7fac72f2f14a2096e05cd52b3503acb6b564c6b9434a5c203832da86d5d3fdb7) · PROOFMAN_SETTLE_TIMEOUT_S=3600
+  recurso   cpu
+  contenedor imagen sha256:ddae2db3a6a8c245c983405312d8d37dcca17f9e825d54e5333d5c47230c5f56
+  corrida   solo execute
+  elf       target/guest-zisk.elf (1579032 B, sha256 6f75a2d708ee61a90cf4a43f1fcffd8b3488892aa315e4618ba8748c7ddb237e)
+  execute   5.870671212s · 158052225669 celdas de traza de zisk (filas × ancho, por tabla) · 256 bytes públicos
+  prove     no se corrió (--sin-prueba)
+  verify    no se corrió (--sin-prueba)
+  puntas    no se corrieron (--sin-prueba)
+  oraculo   ok — el journal es el que este modo debe producir
+  politica  ok — require_full_block acepta el journal
+  memoria   arranque   pico 2.52 GiB (incluye anónima, shmem y page cache) · base 0.00 GiB · acumulado desde que nació el contenedor
+  memoria   execute    pico 1.13 GiB (incluye anónima, shmem y page cache) · base 0.54 GiB · de la fase
+  memoria   estimación pico 1.12 GiB (incluye anónima, shmem y page cache) · base 1.09 GiB · de la fase
+  journal   020000000000000000010707cddb3b33def263e86256977358a0313899e16a31aaae2e3444368e68da60c9a8a24471ef773e1e18803b155983f2973dc1539e574f2ec6545c16b315a73529b7bdc6aaee7004b98b69e6dd4968b0251669d59e665fcc5b0c3869da04b0f6380b56d4b87d0bcfa8f1664153d911dc7573d3b4998fdb2e078266bb22a9741c33c729348313c017190c8ca2663f445bed3b7178042cafc49fd7fbc92474bdd62d
+
+  backend   pico
+  sdk       pico v3.1.5
+  entorno   segmento: no aplica (es palanca de OpenVM) · palancas de pico: PICO_HOST_MEM=default · ERE_PICO_PURE_CACHE_VOLUME=ninguno · ERE_PICO_CACHE_VOLUME=ninguno · imagen ere-server-pico:4d21321 · memoria del contenedor: 243.00 GiB = 260919263232 B (observado)
+  recurso   cpu
+  contenedor imagen sha256:05342e310f7824cad379cd6fe2898f41d9ea76417c78ccc684e7d46079dda00c
+  corrida   solo execute
+  elf       target/guest-pico.elf (1610696 B, sha256 06c8037f8e25d2ff47e9d925b6ac12d8d6f68ee890d4150ef1014124fdf45e16)
+  execute   32.943637065s · 195366827005 celdas de pico (rv64 + precompile + system) · 171 bytes públicos
+  prove     no se corrió (--sin-prueba)
+  verify    no se corrió (--sin-prueba)
+  puntas    no se corrieron (--sin-prueba)
+  oraculo   ok — el journal es el que este modo debe producir
+  politica  ok — require_full_block acepta el journal
+  memoria   arranque   pico 2.27 GiB (incluye anónima, shmem y page cache) · base 0.00 GiB · acumulado desde que nació el contenedor
+  memoria   execute    pico 4.59 GiB (incluye anónima, shmem y page cache) · base 1.86 GiB · de la fase
+  memoria   estimación pico 151.88 GiB (incluye anónima, shmem y page cache) · base 2.61 GiB · de la fase
+  journal   020000000000000000010707cddb3b33def263e86256977358a0313899e16a31aaae2e3444368e68da60c9a8a24471ef773e1e18803b155983f2973dc1539e574f2ec6545c16b315a73529b7bdc6aaee7004b98b69e6dd4968b0251669d59e665fcc5b0c3869da04b0f6380b56d4b87d0bcfa8f1664153d911dc7573d3b4998fdb2e078266bb22a9741c33c729348313c017190c8ca2663f445bed3b7178042cafc49fd7fbc92474bdd62d
+
+EL CRUCE
+--------
+  par sp1 vs openvm
+  ok   mode             Full
+  ok   chain_id         1
+  ok   fork             7
+  ok   block_hash       0x07cddb3b33def263e86256977358a0313899e16a31aaae2e3444368e68da60c9
+  ok   parent_hash      0xa8a24471ef773e1e18803b155983f2973dc1539e574f2ec6545c16b315a73529
+  ok   pre_state_root   0xb7bdc6aaee7004b98b69e6dd4968b0251669d59e665fcc5b0c3869da04b0f638
+  ok   post_state_root  0x0b56d4b87d0bcfa8f1664153d911dc7573d3b4998fdb2e078266bb22a9741c33
+  ok   output_digest    0xc729348313c017190c8ca2663f445bed3b7178042cafc49fd7fbc92474bdd62d
+  ok   los 171 bytes    los mismos 171 bytes
+  par sp1 vs zisk
+  ok   mode             Full
+  ok   chain_id         1
+  ok   fork             7
+  ok   block_hash       0x07cddb3b33def263e86256977358a0313899e16a31aaae2e3444368e68da60c9
+  ok   parent_hash      0xa8a24471ef773e1e18803b155983f2973dc1539e574f2ec6545c16b315a73529
+  ok   pre_state_root   0xb7bdc6aaee7004b98b69e6dd4968b0251669d59e665fcc5b0c3869da04b0f638
+  ok   post_state_root  0x0b56d4b87d0bcfa8f1664153d911dc7573d3b4998fdb2e078266bb22a9741c33
+  ok   output_digest    0xc729348313c017190c8ca2663f445bed3b7178042cafc49fd7fbc92474bdd62d
+  ok   los 171 bytes    los mismos 171 bytes
+  par sp1 vs pico
+  ok   mode             Full
+  ok   chain_id         1
+  ok   fork             7
+  ok   block_hash       0x07cddb3b33def263e86256977358a0313899e16a31aaae2e3444368e68da60c9
+  ok   parent_hash      0xa8a24471ef773e1e18803b155983f2973dc1539e574f2ec6545c16b315a73529
+  ok   pre_state_root   0xb7bdc6aaee7004b98b69e6dd4968b0251669d59e665fcc5b0c3869da04b0f638
+  ok   post_state_root  0x0b56d4b87d0bcfa8f1664153d911dc7573d3b4998fdb2e078266bb22a9741c33
+  ok   output_digest    0xc729348313c017190c8ca2663f445bed3b7178042cafc49fd7fbc92474bdd62d
+  ok   los 171 bytes    los mismos 171 bytes
+
+VEREDICTO: el cruce es verde — 4 backends (sp1, openvm, zisk, pico), el mismo programa, el mismo journal.

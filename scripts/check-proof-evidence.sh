@@ -2,6 +2,7 @@
 # La evidencia de proving versionada, contra los ELF pineados y contra sí misma.
 #
 #   bash scripts/check-proof-evidence.sh
+#   bash scripts/check-proof-evidence.sh --manifiesto > evidence/proof/SHA256SUMS
 #
 # No prueba nada ni levanta contenedores: lee `evidence/proof/`. Exige que
 #   1. los pines de `prove-block.sh` y de `level3.rs` sean los mismos;
@@ -12,7 +13,13 @@
 #      journal cambiado; los rojos no pasen y digan ROJO;
 #   5. cada prueba de un log verde verifique, y no verifique con el journal alterado;
 #   6. un bloque de Amsterdam diga que la política de mainnet lo rechaza;
-#   7. cada prueba tenga su sha256 y ningún archivo quede sin declarar acá.
+#   7. cada prueba tenga su sha256, su paso de `box-run.sh` y el tamaño que dice su log;
+#   8. cada archivo tenga el sha256 del manifiesto, y ninguno quede sin declarar;
+#   9. los tiempos y memorias de las tablas de los README sean los de los logs.
+#
+# Comprueba COHERENCIA, no autenticidad: quien reescriba un log y también el
+# manifiesto pasa. Las pruebas no están versionadas, así que su sha256 no se puede
+# recalcular acá. La certeza está en volver a probar.
 set -euo pipefail
 
 ROOT=$(cd -- "$(dirname -- "$0")/.." && pwd)
@@ -20,7 +27,10 @@ cd "$ROOT"
 DIR=evidence/proof
 FX=cmd/conformance/fixtures
 LARGO_JOURNAL=342
+MANIFIESTO=$DIR/SHA256SUMS
 TODOS=sp1,openvm,zisk,pico
+# Las filas de la tabla del README de la raíz, que no trae el caso congelado.
+FILAS_README=9
 
 # log | verde o rojo | bloque | alcance | los que publican una prueba (- = nadie)
 # El bloque es `congelado`, `mainnet:<hash>` o `caso:<ruta que cita el log>=<fixture>`:
@@ -53,6 +63,32 @@ malo() { echo "  FAIL $*"; MAL=1; }
 sha_() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | awk '{print $1}'; }
 journals() { awk '$1 == "journal" && $2 ~ /^[0-9a-f]+$/ { print $2 }' "$1"; }
 declarado() { grep -qxF -- "$2" <<< "$1"; }
+# Todo lo versionado del directorio salvo su README y el propio manifiesto.
+archivos() { (cd "$DIR" && find . -type f ! -name README.md ! -name SHA256SUMS | sed 's,^\./,,' | LC_ALL=C sort); }
+manifiesto() { archivos | while IFS= read -r x; do echo "$(sha_ "$DIR/$x")  $x"; done; }
+
+if [[ $# -gt 0 ]]; then
+  [[ $# -eq 1 && "$1" == --manifiesto ]] || { echo "uso: check-proof-evidence.sh [--manifiesto]" >&2; exit 2; }
+  manifiesto
+  exit 0
+fi
+
+# Lo que una tabla tiene que decir de un backend: `<tiempo> s, <pico> GiB` si probó,
+# `executed`, `not run`, o `**` si falló y la celda lo cuenta en palabras.
+celda() { # $1=log $2=backend $3=1 si lleva la memoria
+  awk -v b="$2" -v mem="$3" '
+    $1 == "backend" { on = ($2 == b); if (on) hay = 1 }
+    on && $1 == "puntas" && /NO CORRIÓ/ { fallo = 1 }
+    on && $1 == "prove" { t = $2; if (t ~ /ms$/) t = t / 1000; probo = (t ~ /^[0-9]/); t = sprintf("%.1f", t) }
+    on && $1 == "memoria" && $2 == "prove" { m = $4 }
+    END {
+      if (!hay) { print "not run"; exit }
+      if (fallo) { print "**"; exit }
+      if (!probo) { print "executed"; exit }
+      if (length(t) > 5) t = substr(t, 1, length(t) - 5) " " substr(t, length(t) - 4)
+      print t " s" (mem ? ", " m " GiB" : "")
+    }' "$1"
+}
 
 echo "== los pines =="
 pin() { sed -n "s/^$1=\([0-9a-f]\{64\}\)$/\1/p" scripts/prove-block.sh; }
@@ -151,8 +187,15 @@ while IFS='|' read -r f color bloque alcance prueban; do
   if [[ "$prueban" != - ]]; then
     v="$DIR/verify/$f"
     for b in ${prueban//,/ }; do
-      s=$(grep -cE "^[0-9a-f]{64}  ${f%.txt}/proof-$b\.bin$" "$DIR/proofs.sha256" || true)
-      [[ $s -eq 1 ]] || malo "$b: la prueba no tiene su sha256"
+      s=$(awk -v f="$f" -v b="$b" '$4 == f && $5 == b { print $1, $2, $3 }' "$DIR/proofs.sha256")
+      read -r p_sha p_bytes p_paso p_resto <<< "$s" || true
+      en_log=$(awk -v b="$b" '$1 == "backend" { on = ($2 == b) } on && $1 == "prove" { print $4 }' "$log")
+      if [[ "$p_sha" =~ ^[0-9a-f]{64}$ && ! "$p_sha" =~ ^0+$ && -z "$p_resto" && "$p_bytes" == "$en_log" ]] \
+        && grep -qE "^  paso ${p_paso##*/} " scripts/box-run.sh; then
+        bien "$b: prueba de $p_bytes B, del paso $p_paso"
+      else
+        malo "$b: la línea de su prueba no cuadra ('$s'; el log dice $en_log B)"
+      fi
       if [[ "$color" == rojo ]]; then
         [[ ! -e "$v" ]] || malo "un log rojo no tiene re-verificación"
         continue
@@ -176,7 +219,7 @@ while IFS='|' read -r f color bloque alcance prueban; do
 done <<< "$VIGENTES"
 
 echo "== los archivos =="
-nombres=$(cut -d'|' -f1 <<< "$VIGENTES")
+nombres=$(cut -d'|' -f1 <<< "$VIGENTES" | grep .)
 for p in "$DIR"/*.txt "$DIR"/verify/*.txt "$DIR"/failures/*.txt; do
   f=$(basename "$p")
   if declarado "$nombres" "$f"; then
@@ -191,11 +234,53 @@ for p in "$DIR"/*.txt "$DIR"/verify/*.txt "$DIR"/failures/*.txt; do
   fi
 done
 esperadas=$(awk -F'|' '$5 != "" && $5 != "-" { n += split($5, x, ",") } END { print n + 0 }' <<< "$VIGENTES")
-if [[ $(grep -cE '^[0-9a-f]{64}  ' "$DIR/proofs.sha256") -eq $esperadas ]]; then
-  bien "$esperadas pruebas con sha256"
+if [[ $(awk '!/^#/ { n++; if (!($1 in v)) d++; v[$1] } END { print n + 0, d + 0 }' "$DIR/proofs.sha256") == "$esperadas $esperadas" ]]; then
+  bien "$esperadas pruebas, cada una con su sha256"
 else
   malo "proofs.sha256 no trae exactamente $esperadas pruebas"
 fi
+if [[ -s "$MANIFIESTO" ]] && difs=$(diff "$MANIFIESTO" <(manifiesto)); then
+  bien "$(grep -c . "$MANIFIESTO") archivos = el manifiesto"
+else
+  malo "el manifiesto no coincide: $(awk '/^[<>]/ { print $3 }' <<< "${difs:-falta}" | sort -u | tr '\n' ' ')"
+fi
+
+echo "== las tablas de los README =="
+# Una fila es de un log si lo nombra; las columnas salen del encabezado de su tabla.
+tabla() { # $1=README $2=1 si lleva la memoria $3=filas que tiene que haber
+  local linea log campos i x v b filas=0 cols=()
+  while IFS= read -r linea; do
+    [[ "$linea" == '|'* ]] || { cols=(); continue; }
+    IFS='|' read -r -a campos <<< "${linea#|}"
+    for i in "${!campos[@]}"; do
+      x=${campos[i]}; x=${x#"${x%%[! ]*}"}; campos[i]=${x%"${x##*[! ]}"}
+    done
+    if [[ ${#cols[@]} -eq 0 ]]; then cols=("${campos[@]}"); continue; fi
+    [[ " ${cols[*]} " == *" SP1 "* ]] || continue
+    log=$(grep -oE 'multiproof[-0-9a-z]*\.txt' <<< "$linea" | head -1 || true)
+    [[ -n "$log" ]] || { [[ "$linea" == '|---'* ]] || malo "$1: una fila no nombra su log: $linea"; continue; }
+    declarado "$nombres" "$log" || { malo "$1: $log no es un log vigente"; continue; }
+    filas=$((filas + 1))
+    for i in "${!cols[@]}"; do
+      case "${cols[i]}" in SP1) b=sp1 ;; ZisK) b=zisk ;; OpenVM) b=openvm ;; Pico) b=pico ;;
+        Hardware)
+          x=CPU; ! grep -q '^recurso  *: gpu' "$DIR/$log" || x=GPU
+          [[ "${campos[i]}" == "$x"* ]] || malo "$1: $log corrió en $x y dice '${campos[i]}'"
+          continue ;;
+        *) continue ;;
+      esac
+      v=$(celda "$DIR/$log" "$b" "$2")
+      x=${campos[i]% (1)}
+      # Lo que probó en una corrida roja lleva la marca de que no se verificó aparte.
+      if [[ "$v" == *" s"* ]] && grep -q "^$log|rojo|" <<< "$VIGENTES"; then v="$v (2)"; fi
+      if [[ "$x" == "$v" || ( "$v" == '**' && "$x" == '**'* ) ]]; then :
+      else malo "$1: $log, $b dice '${campos[i]}' y el log '$v'"; fi
+    done
+  done < "$1"
+  if [[ $filas -eq $3 ]]; then bien "$1: $filas filas = los logs"; else malo "$1: $filas filas, se esperaban $3"; fi
+}
+tabla "$DIR/README.md" 1 "$(grep -c . <<< "$nombres")"
+tabla README.md 0 "$FILAS_README"
 # Nada que identifique a la máquina o a quien la corrió.
 if grep -rnE '/Users/|/home/|\.internal|[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[a-z]{2,}|(^|[^0-9.])10\.[0-9]+\.[0-9]+\.[0-9]+' "$DIR"; then
   malo "las líneas de arriba traen una ruta personal, un host o un correo"

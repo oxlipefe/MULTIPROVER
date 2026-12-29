@@ -6,11 +6,12 @@
 
 | | |
 |---|---|
-| **EEST conformance** | **48,138 / 48,138** `state_test` + **56,191 / 56,191** `blockchain_test` (Paris..Osaka) — `ethereum/execution-specs` `tests@v21.0.3` |
-| **Differential vs `revm`** | **249 / 249** cases, **0 divergences**, byte-for-byte |
-| **Precompiles** | `0x01..=0x11` — the full reserved range, no gaps, pure Rust |
-| **Transaction types** | All four Prague types: legacy, 2930, 1559, 4844, 7702 |
-| **`unsafe` in first-party code** | **0** — `#![forbid(unsafe_code)]` across all five crates |
+| **EEST conformance** | **65,045 / 65,045** `state_test` + **83,181 / 83,181** `blockchain_test`, Paris to Amsterdam, `ethereum/execution-specs` `tests@v21.0.3` |
+| **Differential vs `revm` 43.0.3** | **517** cases in 25 sets, **0 divergences** |
+| **Precompiles** | `0x01..=0x11` and `P256VERIFY` at `0x100`, pure Rust |
+| **Transaction types** | Legacy, 2930, 1559, 4844, 7702 |
+| **`unsafe`** | None in the engine crates. Two declared exceptions outside them: the guest's allocator and entry point, and the calls to OpenVM's accelerators |
+| **Proving** | SP1, OpenVM, ZisK and Pico prove an Amsterdam test block; SP1 and ZisK prove two mainnet blocks. [Limits](#what-has-been-proved) |
 
 ---
 
@@ -48,16 +49,20 @@ crates/
   evm/          # Vm/State seams, journal, frame stack, precompiles
   witness/      # stateless recorder
   prover/       # Prover seam + zkVM backends
+  block/        # headers, bodies, roots and block validation
   guest/        # the program that runs inside the zkVM
+  guest-*/      # one entry crate per backend, plus the EF stateless format
 cmd/
   conformance/  # EF test runner, EEST harness, revm differential — the gate
+  zkvm/         # driver that runs and proves the guest
 ```
 
-Three seams carry the design:
+Four seams carry the design:
 
 - **`Vm`** — the engine behind an interface, so it can be swapped and compared against another implementation.
 - **`State`** — the world as data. The engine reads a witness and emits a diff; it never performs I/O. Statelessness comes from *wrapping* `State` with a recorder, not from contaminating the engine.
 - **`Prover`** — the zkVM as an interchangeable backend. We do not build a prover: the engine is written in `no_std` Rust, compiled to `riscv64`, and proved by general-purpose zkVMs. Multiproof means supporting several backends rather than marrying one.
+- **`Crypto`** — the cryptographic primitives behind one interface, so a zkVM's accelerated version can replace the reference one. Which one a build uses is declared and checked.
 
 Inside the engine, the interpreter is a plain `match` dispatch over opcodes — legibility and verifiability over raw throughput. The `Journal` owns balances, nonces, storage and the code overlay, with an explicit checkpoint stack so a reverted sub-call unwinds exactly what it touched. Nested calls do **not** recurse in Rust: the interpreter returns an `InterpreterAction` and suspends with its stack, memory, program counter and gas intact, and an executor with an explicit frame stack resumes it. A chain of 1024 calls cannot blow the native stack — a hard requirement for a RISC-V guest.
 
@@ -67,41 +72,50 @@ Passing tests is not evidence. These are the oracles, in increasing order of str
 
 **1. Adversarial unit tests per opcode.** Every opcode and precompile that consumes external input has negative tests — malformed input, overflow, stack/gas/memory limits, EIP edge cases — not just a happy path.
 
-**2. Byte-for-byte differential against `revm`.** The same transaction runs in both engines and every observable is compared: state root, gas used, refunds, logs hash, return data, halt reason. On divergence, the harness prints the **first diverging execution step** on both sides (EIP-3155 traces) — never a bare "the root differs".
+**2. Byte-for-byte differential against `revm`.** The same transaction runs in both engines and these are compared: status, gas used, refunds, logs, return data and post-state. The reason of a halt is not: both sides report only that it halted. On divergence, the harness prints the **first diverging execution step** on both sides (EIP-3155 traces) — never a bare "the root differs".
 
 **3. Mutation testing on the differential suite.** A test suite that has never failed is not known to work. Deliberate bugs are injected into the engine and the suite must catch them, with the *expected signal* recorded. Over 100 deliberate mutations have been run to date. Several found real coverage holes; one found a bug in the fixture generator that both engines agreed on — which is exactly the failure mode differential testing is blind to.
 
 **4. Post-state audit.** `[SAME]` is not evidence until the post-state is read. In one case, 33 of 33 fixtures passed while 6 of them tested nothing at all — the caller died of out-of-gas before ever reaching the code under test.
 
-**5. The full Ethereum Foundation test suite.** `ethereum/execution-specs` `tests@v21.0.3`, pinned and `sha256`-verified, with a real recomputed MPT state root. Progress is a **ratchet**: the harness exits non-zero if the number of passing cases ever regresses.
+**5. The full Ethereum Foundation test suite.** `ethereum/execution-specs` `tests@v21.0.3`, pinned and `sha256`-verified, with a real recomputed MPT state root. The counts are pinned per fork and exactly: the harness exits non-zero if any of them moves, in either direction.
 
 The differential oracle has repeatedly corrected the specification rather than the other way around — for example, that a high `s` value in `ECRECOVER` is *not* rejected, that the EIP-7702 authorization refund survives both revert and halt, and that one `InvalidTransaction` variant in `revm` is unreachable dead code.
 
 ## What has been proved
 
-The engine runs as a zkVM guest on four backends. With the guests pinned today, on 2026-12-29:
+The engine runs as a zkVM guest on four backends. These runs of 2026-12-29 used the guests pinned today, one run each. A time means the backend proved the block.
 
-| Block | Proved by | Executed only |
-|---|---|---|
-| Mainnet 26 235 156 (5.44 M gas) | SP1 in 126.3 s, ZisK in 148.1 s | n/a |
-| Mainnet 26 235 168 (29.1 M gas) | SP1 in 609.9 s, ZisK in 401.7 s | OpenVM, Pico |
-| Amsterdam test block, 1 tx (0.13 M gas) | SP1, OpenVM, ZisK, Pico on CPU | n/a |
-| Amsterdam test block, 5 txs (0.52 M gas) | SP1 in 5.9 s, ZisK in 87.7 s; **Pico refused to prove it** | n/a |
-| Amsterdam test block, 8 txs (120.0 M gas) | SP1 in 50.6 s, ZisK in 110.9 s | n/a |
-| Amsterdam test block, 20 txs (212.4 M gas) | SP1 in 1 666.9 s; **ZisK ran out of memory at 75 GiB** | OpenVM |
+| Block | Gas | Hardware | SP1 | ZisK | OpenVM | Pico | Log |
+|---|---:|---|---|---|---|---|---|
+| Mainnet 26 235 156 | 5.44 M | GPU | 126.3 s | 148.1 s | not run | not run | [log](evidence/proof/multiproof-0xa953374498688824-gpu.txt) |
+| Mainnet 26 235 168 | 29.1 M | GPU | 609.9 s | 401.7 s | not run | not run | [log](evidence/proof/multiproof-0x07cddb3b33def263-gpu.txt) |
+| Mainnet 26 235 168 | 29.1 M | CPU | executed | executed | executed | executed | [log](evidence/proof/multiproof-0x07cddb3b33def263-execute.txt) |
+| Amsterdam test, 1 tx | 0.13 M | CPU | 107.9 s | 760.4 s | 5 137.2 s | 294.1 s | [log](evidence/proof/multiproof-0x774719ff2206a369.txt) |
+| Amsterdam test, 5 txs | 0.52 M | GPU | 5.9 s | 87.7 s | not run | not run | [log](evidence/proof/multiproof-0xcbbf46f8e7e22145-gpu.txt) |
+| Amsterdam test, 5 txs | 0.52 M | CPU | 128.3 s (2) | 824.6 s (2) | not run | **refused to prove** | [log](evidence/proof/multiproof-0xcbbf46f8e7e22145-pico-refused.txt) |
+| Amsterdam test, 8 txs | 120.0 M | GPU | 50.6 s | 110.9 s | not run | not run | [log](evidence/proof/multiproof-0x28878d4c8626267d-gpu.txt) |
+| Amsterdam test, 20 txs | 212.4 M | GPU | 1 666.9 s (2) | **out of memory at 75 GiB** | not run | not run | [log](evidence/proof/multiproof-0x8478160a9dc1ba67-gpu-zisk-oom.txt) |
+| Amsterdam test, 20 txs | 212.4 M | CPU | executed | executed | executed | not run | [log](evidence/proof/multiproof-0x8478160a9dc1ba67-execute.txt) |
 
-Times are for one NVIDIA A100 40 GB, one run each. In every run without a failure, the backends publish the same journal as the native execution, and a proof with an altered journal is rejected.
+GPU is one NVIDIA A100 40 GB with 83 GiB of RAM. CPU is a machine with 32 vCPU and 251 GiB of RAM.
 
-The Amsterdam blocks come from the official test suite. Mainnet does not accept them, and the evidence says so. These numbers show that the backends agree, not that this engine is cheap to prove. [`evidence/proof`](evidence/proof/README.md) has the logs, the CPU runs, the two failed runs and the limits of each claim.
+(2) Verified inside the run only, with no separate verification, because another backend failed in it.
+
+In every run without a failure, the backends publish the same journal as the native execution, and a proof with an altered journal is rejected.
+
+The Amsterdam blocks come from the official test suite. Mainnet does not accept them: they are block 1 of a test chain. These numbers show that the backends agree, not that this engine is cheap to prove. [`evidence/proof`](evidence/proof/README.md) has the logs, the memory figures and the limits of each claim.
 
 ## What is not done yet
 
 Stated plainly, because credibility is worth more than a good-looking table:
 
-- **380 conformance failures remain**, and they are the hard ones — 354 are pure consensus divergences where both engines succeed and the state root differs. Root causes are mapped: fork-gating of the precompile set and the opcode set, EIP-3860 charged pre-Shanghai, EIP-6780 applied unconditionally, and EIP-7610 never implemented.
-- **The fork target is Prague.** Mainnet is ahead: `P256VERIFY` (EIP-7951) and the Osaka MODEXP repricing are not implemented.
-- **"Formally verifiable" is a design constraint, not an achieved property.** There is no formal artifact yet. The engine was written to be verifiable — no `unsafe`, no floats, explicit arithmetic — which is a precondition, not a proof.
-- **Blockchain tests have no baseline.** Multi-transaction blocks, withdrawals, header validation and `blockHashes` need a block driver.
+- **Passing the official tests is not a proof of correctness.** The counts above cover Paris to Amsterdam, the blob-parameter forks and the transitions mainnet crosses. Forks before Paris are out of scope.
+- **Amsterdam is not live on mainnet.** It activates on 2027-01-26. Until then there is no mainnet block of that fork to test against.
+- **Some edges are known and not covered by any official test.** During a system call, `GASPRICE` returns 0, as in `revm`, while the executable spec returns the base fee. Gas prices from 2^128 up are rejected when the transaction is decoded. A blob base fee that does not fit in 128 bits stops with an internal error.
+- **`revm` is not the judge everywhere.** In three rules it departs from the specification, and this engine follows the specification. The differential prints them with every verdict.
+- **"Formally verifiable" is mostly a design constraint.** Nine Kani proofs cover the gas and memory-expansion arithmetic of the interpreter. They do not run in CI, and nothing else is formally verified.
+- **The mainnet schedule expires on purpose.** It was reviewed up to 2027-01-31; after that date the consumer policy refuses every block until someone reviews it again.
 - **Proving is demonstrated on a handful of blocks, not in production.** See [What has been proved](#what-has-been-proved) for what failed and what was never run.
 
 ## Building
@@ -115,9 +129,13 @@ cargo build -p repo-b-common -p repo-b-evm -p repo-b-interpreter \
     --target riscv64imac-unknown-none-elf     # no_std / bare-metal RISC-V gate
 
 cargo run -p conformance                       # vendored EF fixtures
-cargo run -p conformance --features diff-revm -- --diff fixtures/diff
-bash scripts/fetch-eest.sh                     # pinned, sha256-verified (~515 MB)
-cargo run -p conformance --release -- --eest   # the full EF suite, ~6s
+for d in cmd/conformance/fixtures/diff/*/; do  # differential vs revm, set by set
+    cargo run -p conformance --features diff-revm -- --diff "$d" || break
+done
+bash scripts/fetch-eest.sh                     # pinned, sha256-verified (~945 MB)
+cargo run -p conformance --release -- --eest              # state tests
+cargo run -p conformance --release -- --eest-blockchain   # blockchain tests, several minutes
+bash scripts/check-proof-evidence.sh           # the proof evidence
 ```
 
 Supply chain is gated with `cargo deny` and `cargo audit` in CI.

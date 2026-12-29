@@ -38,6 +38,11 @@
 #   3. PATCH EN LA RAÍZ — el manifiesto del workspace del motor no lleva
 #      patches. Ahí, un patch cambia el grafo del motor según qué prover se
 #      piense usar, que es exactamente lo que la cuarentena prohíbe.
+#   4. VERSIÓN PROHIBIDA — ningún lock, ni el del motor ni el de un guest,
+#      resuelve `ruint` 1.19.x. Esa versión recorta a 32 bits el tamaño de un
+#      desplazamiento, y el intérprete le delega los que entran en `usize`:
+#      `1 SHL 2^32` da 1 en vez de 0. Los tests del workspace solo ven el lock
+#      de la raíz; un guest compila con el suyo.
 #
 # Si todos dieran el mismo mensaje, serían una regla disfrazada de varias, y
 # nadie podría saber cuál se rompió.
@@ -396,8 +401,31 @@ for f in "$RAIZ" ".cargo/config.toml" ".cargo/config"; do
   fi
 done
 
+# --- 4. Ningún lock resuelve una versión que cambia un byte de consenso ------
+echo "== 4. ningún lock resuelve ruint 1.19.x =="
+for m in "$RAIZ" crates/*/Cargo.toml; do
+  # Solo un workspace tiene lock propio; los demás crates usan el de la raíz.
+  grep -qE '^\[workspace\]' "$m" || continue
+  lock="$(dirname "$m")/Cargo.lock"
+  if [[ ! -s "$lock" ]]; then
+    echo "  FAIL VERSIÓN PROHIBIDA: $m no tiene un \`Cargo.lock\` que revisar." >&2
+    fail=1
+    continue
+  fi
+  versiones=$(awk '/^\[\[package\]\]/ { on = 0 } $0 == "name = \"ruint\"" { on = 1 } on && /^version = / { gsub(/"/, "", $3); print $3 }' "$lock")
+  if [[ -z "$versiones" ]]; then
+    echo "  FAIL VERSIÓN PROHIBIDA: $lock no resuelve \`ruint\`: no se puede afirmar nada." >&2
+    fail=1
+  elif grep -qE '^1\.19\.' <<<"$versiones"; then
+    echo "  FAIL VERSIÓN PROHIBIDA: $lock resuelve \`ruint\` $(tr '\n' ' ' <<<"$versiones")(1.19.x recorta los desplazamientos)." >&2
+    fail=1
+  else
+    echo "  ok   $lock: ruint $(paste -sd' ' - <<<"$versiones")"
+  fi
+done
+
 if [[ $fail -ne 0 ]]; then
-  echo "RESULTADO: hay configuración criptográfica sin gate." >&2
+  echo "RESULTADO: hay configuración criptográfica sin gate, o un lock con una versión prohibida." >&2
   exit 1
 fi
 echo "RESULTADO: toda configuración criptográfica está enumerada, tiene evidencia, y el motor sigue agnóstico."

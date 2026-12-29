@@ -80,7 +80,7 @@ Passing tests is not evidence. These are the oracles, in increasing order of str
 
 **5. The full Ethereum Foundation test suite.** `ethereum/execution-specs` `tests@v21.0.3`, pinned and `sha256`-verified, with a real recomputed MPT state root. The counts are pinned per fork and exactly: the harness exits non-zero if any of them moves, in either direction.
 
-The differential oracle has repeatedly corrected the specification rather than the other way around — for example, that a high `s` value in `ECRECOVER` is *not* rejected, that the EIP-7702 authorization refund survives both revert and halt, and that one `InvalidTransaction` variant in `revm` is unreachable dead code.
+The differential oracle has repeatedly corrected our own reading of the specification rather than the other way around — for example, that a high `s` value in `ECRECOVER` is *not* rejected, that the EIP-7702 authorization refund survives both revert and halt, and that one `InvalidTransaction` variant in `revm` is unreachable dead code.
 
 ## What has been proved
 
@@ -144,7 +144,7 @@ Supply chain is gated with `cargo deny` and `cargo audit` in CI.
 
 This engine was written in collaboration with **Claude** (Anthropic), used as an implementation and review partner throughout.
 
-That collaboration is not a substitute for the oracle, and the project is structured so that it cannot be. "Done" is never a judgment call: it is an exit code against `revm` and against the Ethereum Foundation's test suite. Every consensus rule in this repository was verified against the reference implementation's source rather than recalled from memory; every differential suite was mutation-tested before being trusted; and the conformance number only moves in one direction, because the harness refuses to let it regress. Where the specification and the oracle disagreed, the oracle won and the specification was corrected.
+That collaboration is not a substitute for the oracle, and the project is structured so that it cannot be. "Done" is never a judgment call: it is an exit code against `revm` and against the Ethereum Foundation's test suite. Every consensus rule in this repository was verified against the reference implementation's source rather than recalled from memory; every differential suite was mutation-tested before being trusted; and the conformance counts are pinned, so the harness fails if one of them moves. Where our own notes and the oracle disagreed, the oracle won and the notes were corrected. Where `revm` departs from the Ethereum specification, the specification wins.
 
 ## License
 

@@ -46,8 +46,9 @@ crates/
   common/       # no_std primitives and shared types
   interpreter/  # the stack machine: opcodes, memory, gas
   evm/          # Vm/State seams, journal, frame stack, precompiles
-  witness/      # stateless recorder (not started)
-  prover/       # Prover seam + zkVM backends (not started)
+  witness/      # stateless recorder
+  prover/       # Prover seam + zkVM backends
+  guest/        # the program that runs inside the zkVM
 cmd/
   conformance/  # EF test runner, EEST harness, revm differential — the gate
 ```
@@ -76,6 +77,23 @@ Passing tests is not evidence. These are the oracles, in increasing order of str
 
 The differential oracle has repeatedly corrected the specification rather than the other way around — for example, that a high `s` value in `ECRECOVER` is *not* rejected, that the EIP-7702 authorization refund survives both revert and halt, and that one `InvalidTransaction` variant in `revm` is unreachable dead code.
 
+## What has been proved
+
+The engine runs as a zkVM guest on four backends. With the guests pinned today, on 2026-12-29:
+
+| Block | Proved by | Executed only |
+|---|---|---|
+| Mainnet 26 235 156 (5.44 M gas) | SP1 in 126.3 s, ZisK in 148.1 s | n/a |
+| Mainnet 26 235 168 (29.1 M gas) | SP1 in 609.9 s, ZisK in 401.7 s | OpenVM, Pico |
+| Amsterdam test block, 1 tx (0.13 M gas) | SP1, OpenVM, ZisK, Pico on CPU | n/a |
+| Amsterdam test block, 5 txs (0.52 M gas) | SP1 in 5.9 s, ZisK in 87.7 s; **Pico refused to prove it** | n/a |
+| Amsterdam test block, 8 txs (120.0 M gas) | SP1 in 50.6 s, ZisK in 110.9 s | n/a |
+| Amsterdam test block, 20 txs (212.4 M gas) | SP1 in 1 666.9 s; **ZisK ran out of memory at 75 GiB** | OpenVM |
+
+Times are for one NVIDIA A100 40 GB, one run each. In every run without a failure, the backends publish the same journal as the native execution, and a proof with an altered journal is rejected.
+
+The Amsterdam blocks come from the official test suite. Mainnet does not accept them, and the evidence says so. These numbers show that the backends agree, not that this engine is cheap to prove. [`evidence/proof`](evidence/proof/README.md) has the logs, the CPU runs, the two failed runs and the limits of each claim.
+
 ## What is not done yet
 
 Stated plainly, because credibility is worth more than a good-looking table:
@@ -84,7 +102,7 @@ Stated plainly, because credibility is worth more than a good-looking table:
 - **The fork target is Prague.** Mainnet is ahead: `P256VERIFY` (EIP-7951) and the Osaka MODEXP repricing are not implemented.
 - **"Formally verifiable" is a design constraint, not an achieved property.** There is no formal artifact yet. The engine was written to be verifiable — no `unsafe`, no floats, explicit arithmetic — which is a precondition, not a proof.
 - **Blockchain tests have no baseline.** Multi-transaction blocks, withdrawals, header validation and `blockHashes` need a block driver.
-- **This is not yet a zkVM guest program.** Compiling to bare-metal RISC-V is gated in CI; the standardized guest interface is not started.
+- **Proving is demonstrated on a handful of blocks, not in production.** See [What has been proved](#what-has-been-proved) for what failed and what was never run.
 
 ## Building
 

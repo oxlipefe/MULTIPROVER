@@ -146,6 +146,8 @@ arbol() {
   mkdir -p "$ARBOL/target"
   cp "$PAQUETE"/elf/guest-*.elf "$ARBOL/target/"
   cp -R "$PAQUETE/blk" "$ARBOL/blk"
+  # `box-run.sh` borra cosas del árbol: solo corre en el que esta marca nombra.
+  (cd "$ARBOL" && pwd) > "$BASE/caja-descartable"
 }
 rust() {
   if [[ $ENSAYO -eq 0 ]] && ! command -v cargo >/dev/null 2>&1; then

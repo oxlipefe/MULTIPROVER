@@ -33,6 +33,14 @@ export HOME="${HOME:-/root}"
 export PATH="$HOME/.cargo/bin:$PATH"
 BASE="${MULTIPROVER_BASE:-/opt/multiprover}"
 RES="$BASE/resultados"
+# De acá en más se borran resultados a medias, contenedores `ere-server-*` y
+# cambios sin commitear de `evidence/proof`. Solo en una caja descartable: la marca
+# la escribe `scripts/box-provision.sh`, y nombra el árbol que armó.
+MARCA="$BASE/caja-descartable"
+if [[ "$(cat "$MARCA" 2>/dev/null || true)" != "$ROOT" ]]; then
+  echo "error: $ROOT no es el árbol de una caja descartable ($MARCA); lo prepara scripts/box-provision.sh." >&2
+  exit 1
+fi
 SAL="$RES/$CAJA"
 mkdir -p "$SAL"
 exec >> "$SAL/log" 2>&1

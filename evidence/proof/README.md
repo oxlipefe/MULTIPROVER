@@ -65,7 +65,8 @@ follow a green run, so they were not done for them.
 - **Mainnet does not accept the Amsterdam blocks.** They are cases of the official
   test suite. The mainnet policy refuses them, and each log says so. Each block is
   judged against its own journal, computed with the full state.
-- No mainnet block has been proved with OpenVM or Pico; they only executed one.
+- No mainnet block has been proved with OpenVM or Pico; they only
+  executed them.
 - Gas does not predict proving time: the 120 M block proves faster than the
   mainnet block with 5.44 M. These are test blocks, not typical load.
 - Times belong to one program on one box, one run each. They do not rank the

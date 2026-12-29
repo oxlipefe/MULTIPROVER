@@ -305,8 +305,8 @@ else
   verde ams-1tx-sp1-zisk || EXENTOS="zisk"
   verde ams-1tx-sp1-pico || EXENTOS="${EXENTOS:+$EXENTOS,}pico"
   paso ams-1tx-cuatro  8700 18000 "$AMS_1TX" cpu "$TODOS" "${EXENTOS:--}"
-  # Sin Pico: la memoria de su estimador crece con la ejecución (55 GiB con el
-  # bloque de 5,4 M de gas, más de 75 con el de 29 M).
+  # Sin Pico: la memoria de su estimador crece con la ejecución (41 GiB con el
+  # bloque de 5,4 M de gas, 152 con el de 29 M).
   paso ejec-ams-cargado-sin-pico 1500 5400 "$AMS_CARGADO" cpu sp1,openvm,zisk todos
   paso ejec-26235168-sin-pico    1500 5400 26235168     cpu sp1,openvm,zisk todos
   paso ams-5tx-sin-openvm 3500 7200 "$AMS_5TX" cpu sp1,zisk,pico -

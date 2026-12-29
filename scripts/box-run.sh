@@ -11,6 +11,9 @@
 # El plazo de la caja manda: un paso cuyo tiempo esperado no entra en lo que
 # queda no arranca, y `resumen.tsv` lo dice. Ningún paso pasa de su tope.
 #
+# `LISTO` dice que terminó, no que salió bien: el script sale con 1 si algún paso
+# no quedó verde.
+#
 #   --ensayo   nadie prueba (`--sin-prueba`), en CPU y con los backends de
 #              `BACKENDS_ENSAYO`; recorre los mismos pasos y los mismos chequeos.
 set -euo pipefail
@@ -253,7 +256,11 @@ corrida() {
 }
 verde() { [[ "$(cat "$SAL/$1/estado" 2>/dev/null || true)" == verde ]]; }
 # Un error del propio script en un paso no se lleva a los demás.
-paso() { corrida "$@" || anotar "$1" "error del script" "ver log"; }
+NO_VERDES=""
+paso() {
+  corrida "$@" || anotar "$1" "error del script" "ver log"
+  verde "$1" || NO_VERDES="$NO_VERDES $1"
+}
 
 otra=$(cat "$SAL/pid" 2>/dev/null || true)
 if [[ -n "$otra" && "$(ps -o args= -p "$otra" 2>/dev/null || true)" == *box-run.sh* ]]; then
@@ -311,3 +318,7 @@ fi
 rm -f "$SAL/paso-actual"
 date -u +%FT%TZ > "$SAL/LISTO"
 echo "== $(cat "$SAL/LISTO") terminado"
+if [[ -n "$NO_VERDES" ]]; then
+  echo "pasos sin verde:$NO_VERDES"
+  exit 1
+fi

@@ -51,15 +51,19 @@ for f in "$P"/blk/journal-*.hex; do
   [[ ${#j} -eq 342 && "$j" =~ ^[0-9a-f]+$ ]] || no "$(basename "$f") no son 171 bytes en hexa."
 done
 
-ajenos=$(git log --format='%ae%n%ce' HEAD | sort -u | grep -v '@users\.noreply\.github\.com$' | grep -vx 'noreply@github.com' || true)
+correos=$(git log --format='%ae%n%ce' HEAD | sort -u)
+[[ -n "$correos" ]] || no "no pude leer los correos de la historia."
+ajenos=$(grep -vE '@users\.noreply\.github\.com$|^noreply@github\.com$' <<< "$correos" || true)
 [[ -z "$ajenos" ]] || no "la historia trae un correo que no es noreply."
 git bundle create -q "$P/repo.bundle" HEAD
 git rev-parse HEAD > "$P/COMMIT"
 cp scripts/box-provision.sh "$P/provision.sh"
 
-if grep -rIlE '/Users/|/home/[a-z]|[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[a-z]{2,}' "$P" --exclude=repo.bundle; then
-  no "los archivos de arriba traen una ruta personal o un correo."
-fi
+# `grep` da 1 si no encuentra; 0 es un hallazgo y otra cosa, que no pudo mirar.
+rc=0
+grep -rIlE '/Users/|/home/[a-z]|[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[a-z]{2,}' "$P" --exclude=repo.bundle || rc=$?
+[[ $rc -ne 0 ]] || no "los archivos de arriba traen una ruta personal o un correo."
+[[ $rc -eq 1 ]] || no "no pude revisar el paquete (grep rc=$rc)."
 
 (cd "$P" && find . -type f ! -name SHA256SUMS | LC_ALL=C sort | while IFS= read -r f; do sha_ "$f"; done > SHA256SUMS)
 if [[ "$(tar --version 2>/dev/null)" == *bsdtar* ]]; then

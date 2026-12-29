@@ -16,6 +16,9 @@ estado global se mide contra el set completo de EEST (`--eest`).
 - `guest-amsterdam-1tx/`, `guest-amsterdam-medio/`, `guest-amsterdam-cargado/`
   - Tres bloques de Amsterdam que se probaron en zkVM (`evidence/proof/`): el input del
     guest y el journal esperado, computado con el estado completo.
+  - Fuente: `ethereum/execution-specs`, release `tests@v21.0.3` (`fixtures.tar.gz`).
+    Licencia: CC0 1.0 Universal (`LICENSE.md` del repo en ese tag). Los archivos no
+    son los del release: el input y el journal los deriva el harness del fixture.
   - Origen: `tests@v21.0.3`, bloque 1 de cada test:
     - `1tx` (127 349 gas): `tests/amsterdam/eip7928_block_level_access_lists/test_block_access_lists_opcodes.py::test_bal_storage_write_read_cross_frame[fork_Amsterdam-blockchain_test-call]`
     - `medio` (119 999 636 gas): `tests/amsterdam/eip8282_builder_execution_requests/test_request_predeploys.py::test_requests_exhaust_block_gas[fork_Amsterdam-request_class_WithdrawalRequest-blockchain_test-full_block]`

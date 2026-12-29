@@ -95,6 +95,9 @@
 #        [--sin-prueba | --sin-prueba-de <backend>[,<backend>…]]
 #        [--backends sp1,openvm,zisk --motivo-excluidos "<por qué pico queda afuera>"]
 #   bash scripts/prove-block.sh --verificar-log <log> [--backends <lista>]
+#   bash scripts/prove-block.sh --multiproof … --caso <directorio del repo>
+#        (otro caso congelado: `block-input.bin` + `block-journal.txt`. Con
+#        --verificar-log hay que nombrar el mismo caso)
 #        [--elf-sp1 <elf>] [--elf-openvm <elf>] [--elf-zisk <elf>] [--elf-pico <elf>]
 set -euo pipefail
 
@@ -276,6 +279,7 @@ HASH_NOMBRADO=""
 # Con qué prueban los backends del cruce: `cpu` (default) o `gpu` (solo los de
 # `BACKENDS_CON_GPU`; los demás ejecutan en CPU). Solo con `--multiproof`.
 RECURSO="cpu"
+CASO_NOMBRADO=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --elf) ELF="$2"; shift 2 ;;
@@ -297,6 +301,8 @@ while [[ $# -gt 0 ]]; do
     --apagar-al-terminar) APAGAR=1; shift ;;
     --input) INPUT="${2:-}"; shift 2 ;;
     --expect-block-hash) HASH_NOMBRADO="${2:-}"; shift 2 ;;
+    --caso) [[ -z "$CASO_NOMBRADO" ]] || { echo "error: --caso aparece más de una vez." >&2; exit 2; }
+            CASO_NOMBRADO="${2:-}"; [[ -n "$CASO_NOMBRADO" ]] || { echo "error: --caso necesita un directorio." >&2; exit 2; }; shift 2 ;;
     --recurso) RECURSO="${2:-}"; shift 2 ;;
     *) echo "uso: prove-block.sh [--elf <elf>] [--mode N] [--memory <GiB>]" >&2
        echo "     prove-block.sh --verificar-log <log>" >&2
@@ -304,6 +310,7 @@ while [[ $# -gt 0 ]]; do
        echo "     prove-block.sh --multiproof [--mode N] [--sin-prueba | --sin-prueba-de <backend>[,<backend>…]]" >&2
        echo "          [--backends sp1,openvm --motivo-excluidos \"<texto>\"]" >&2
        echo "     prove-block.sh --multiproof … --input <importado.bin> --expect-block-hash 0x…" >&2
+       echo "     prove-block.sh --multiproof … --caso <directorio del repo>" >&2
        echo "     prove-block.sh --multiproof … --recurso cpu|gpu" >&2
        echo "     … [--apagar-al-terminar]   (apaga ESTA caja al salir; para una VM efímera)" >&2
        exit 2 ;;
@@ -392,6 +399,33 @@ if [[ -n "$INPUT" || -n "$HASH_NOMBRADO" ]]; then
   EVIDENCIA_MP="evidence/proof/multiproof-${HASH_NOMBRADO:0:18}.txt"
 fi
 
+# Otro caso congelado. Se juzga contra su propio journal: la cadena y el fork son
+# los que el caso declara, así que lo que se afirma es más débil que con un
+# bloque importado, y la evidencia lo dice (`NO_AFIRMA_MAINNET`). No es una
+# puerta para mainnet: el driver rechaza un caso que su calendario reconoce.
+NO_AFIRMA_MAINNET="NO AFIRMA que mainnet acepte este bloque: es un caso de red de pruebas y la política de mainnet lo RECHAZA."
+if [[ -n "$CASO_NOMBRADO" ]]; then
+  if [[ -n "$INPUT" || -n "$HASH_NOMBRADO" ]]; then
+    echo "error: --caso no va con --input ni con --expect-block-hash." >&2
+    exit 2
+  fi
+  if [[ $MULTI -eq 0 && -z "$SOLO_LOG" ]]; then
+    echo "error: --caso se corre con --multiproof." >&2
+    exit 2
+  fi
+  if [[ "$CASO_NOMBRADO" == [/-]* || "$CASO_NOMBRADO" == *..* || "$CASO_NOMBRADO" == *[[:space:]:]* ]]; then
+    echo "error: --caso es un directorio relativo a la raíz del repo, sin \`..\`, espacios ni dos puntos." >&2
+    exit 2
+  fi
+  CASO="${CASO_NOMBRADO%/}"
+  for x in block-input.bin block-journal.txt; do
+    [[ -f "$CASO/$x" ]] || { echo "error: falta $CASO/$x" >&2; exit 1; }
+  done
+  HASH_CASO=$(awk '$1 == "block_hash" { print $2; exit }' "$CASO/block-journal.txt")
+  [[ "$HASH_CASO" =~ ^0x[0-9a-f]{64}$ ]] || { echo "error: $CASO/block-journal.txt no trae un block_hash." >&2; exit 1; }
+  EVIDENCIA_MP="evidence/proof/multiproof-${HASH_CASO:0:18}.txt"
+fi
+
 # Qué se le corre a cada backend, derivado de los flags de ESTA corrida. Es la
 # fuente independiente contra la que se contrasta lo que el driver reportó: si
 # saliera del log del driver, el chequeo miraría la marca que escribió el mismo
@@ -410,6 +444,16 @@ recurso_de() { # $1=backend
     echo gpu
   else
     echo cpu
+  fi
+}
+
+# El `sha256` de un archivo: `sha256sum` en Linux, `shasum -a 256` en macOS.
+# Vacío si ninguno está o falla, y el que lo compara lo trata como distinto.
+sha256_de() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" 2>/dev/null | awk '{print $1}'
+  else
+    shasum -a 256 "$1" 2>/dev/null | awk '{print $1}'
   fi
 }
 
@@ -968,8 +1012,10 @@ verificar_multiproof() {
     else
       malo "se pidió el bloque $HASH_NOMBRADO y el archivo dice \"${ent:-sin fila entrada}\"."
     fi
-  elif [[ -z "$ent" || "$ent" == "congelada "* ]]; then
-    bien "el caso congelado"
+  elif [[ ( -z "$ent" && -z "$CASO_NOMBRADO" ) || "$ent" == "congelada $CASO" ]]; then
+    bien "el caso congelado $CASO"
+  elif [[ "$ent" == "congelada "* ]]; then
+    malo "el archivo es de otro caso (\"$ent\") y se contrasta contra $CASO: nombralo con --caso."
   else
     malo "el archivo es de un bloque importado (\"$ent\"): verificalo con --expect-block-hash."
   fi
@@ -982,6 +1028,20 @@ verificar_multiproof() {
   # `Full`, cadena, fork, block_hash y parent_hash del caso, roots y digest no
   # nulos. Una fila `ok` editada a mano, o escrita por un driver que se salteó
   # el chequeo, no alcanza para pasar.
+  if [[ -n "$CASO_NOMBRADO" ]]; then
+    local in_fila; in_fila=$(awk -F' *: *' '$1 == "input" { print $2; exit }' "$f")
+    if [[ "$in_fila" == "$CASO/block-input.bin ("*", sha256 $(sha256_de "$CASO/block-input.bin"))" ]]; then
+      bien "el input es el del caso: $in_fila"
+    else
+      malo "la fila \`input\` no es la de $CASO/block-input.bin (dice \"${in_fila:-nada}\")."
+    fi
+    if grep -qxF "$NO_AFIRMA_MAINNET" "$f"; then
+      bien "el archivo dice que mainnet no acepta este bloque"
+    else
+      malo "el archivo no dice que la política de mainnet rechaza este bloque."
+    fi
+  fi
+
   echo
   echo "== cada journal, decodificado acá, contra el caso congelado =="
   local peldano_fx cero="0x0000000000000000000000000000000000000000000000000000000000000000"
@@ -1447,16 +1507,6 @@ observar_contenedores() { # $1 = directorio donde dejar lo observado
   OBSERVADOR=$!
 }
 
-# El `sha256` de un archivo: `sha256sum` en Linux, `shasum -a 256` en macOS.
-# Vacío si ninguno está o falla, y el que lo compara lo trata como distinto.
-sha256_de() {
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$1" 2>/dev/null | awk '{print $1}'
-  else
-    shasum -a 256 "$1" 2>/dev/null | awk '{print $1}'
-  fi
-}
-
 # El segmento con el que corrió cada backend. Es una palanca de OpenVM: para SP1
 # la fila dice que no aplica, en vez de repetir un número que no lo toca —lo
 # midió `docker inspect`, que muestra la variable en el contenedor de OpenVM y
@@ -1636,6 +1686,7 @@ if [[ $MULTI -eq 1 ]]; then
   ARGS_MP=(multiproof --elf-sp1 "$ELF_SP1" --elf-openvm "$ELF_OPENVM" --elf-zisk "$ELF_ZISK" --elf-pico "$ELF_PICO" --mode "$MODO" --costo)
   ARGS_MP+=(--backends "${BACKENDS_CRUCE// /,}")
   [[ -n "$INPUT" ]] && ARGS_MP+=(--input "$INPUT" --expect-block-hash "$HASH_NOMBRADO")
+  [[ -n "$CASO_NOMBRADO" ]] && ARGS_MP+=(--caso "$CASO")
   [[ $SIN_PRUEBA -eq 1 ]] && ARGS_MP+=(--sin-prueba)
   [[ -n "$SIN_PRUEBA_DE" ]] && ARGS_MP+=(--sin-prueba-de "${SIN_PRUEBA_DE// /,}")
   ARGS_MP+=(--recurso "$RECURSO")
@@ -1692,6 +1743,12 @@ if [[ $MULTI -eq 1 ]]; then
         echo "($HASH_NOMBRADO), y la cadena y el fork que exige la política son los del"
         echo "calendario de mainnet, no los que declara el input. El oráculo de cada campo"
         echo "es la corrida NATIVA del mismo input: de este bloque no hay journal congelado."
+      fi
+      if [[ -n "$CASO_NOMBRADO" ]]; then
+        echo
+        echo "$NO_AFIRMA_MAINNET"
+        echo "Lo aceptado es el bloque de $CASO: la cadena y el fork que exige la"
+        echo "política son los que el caso declara, no los de un calendario ajeno a él."
       fi
     else
       echo
@@ -1778,6 +1835,7 @@ if [[ $MULTI -eq 1 ]]; then
     [[ -n "$INPUT" ]] && ENTRADA="${ENTRADA//"$INPUT"/$(ruta_publicable "$INPUT")}"
     echo "entrada       : $ENTRADA"
     [[ -n "$INPUT" ]] && echo "input         : $(ruta_publicable "$INPUT") ($(wc -c < "$INPUT" | tr -d ' ') B, sha256 $(sha256_de "$INPUT"))"
+    [[ -n "$CASO_NOMBRADO" ]] && echo "input         : $CASO/block-input.bin ($(wc -c < "$CASO/block-input.bin" | tr -d ' ') B, sha256 $(sha256_de "$CASO/block-input.bin"))"
     echo "backends      : $BACKENDS_CRUCE"
     for x in $EXCLUIDOS; do
       echo "excluido      : $x — $MOTIVO_EXCLUIDOS"

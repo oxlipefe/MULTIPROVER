@@ -1,0 +1,15 @@
+# El bloque real que el guest ejecuta adentro del zkVM.
+# Lo escribió `--witness-blocks` con REPO_B_GUEST_DUMP_DIR; el journal
+# esperado lo computó el driver CON EL ESTADO COMPLETO, no por el
+# camino del witness que el guest recorre.
+case Amsterdam bloque 1 · 8 txs · 0 withdrawals · 4 system calls de cierre
+input_bytes 27296
+version 2
+mode 0
+chain_id 1
+fork 8 (Amsterdam)
+block_hash 0x28878d4c8626267d12283fce4ce96284983a6af17de8f37f2ede6e6cecbe6758
+parent_hash 0x53cb192117b23c5c7433f81d6b8f978d473d8bcd5c4de49b99fa639225db4bbd
+pre_state_root 0xecee02f3da976a94e655adbb3c9de628590a0798abc536967968bf81b87cb9d6
+post_state_root 0x25443d74608853d2b4d9c65d88a24d4aaf9fe605fbdf5ad98c4cad0e2676aff4
+output_digest 0x970c1bbab925c398f579abd1af0ca47409cae416337e5e50699f173585f8f12d

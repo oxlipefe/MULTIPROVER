@@ -1,0 +1,109 @@
+==> chequeos.txt <==
+ok   4 journals = el nativo
+ok   la evidencia pasa el chequeo
+ok   la evidencia mutada se rechaza por su journal
+ok   sp1 verify limpia
+ok   sp1 verify --mutar-journal
+ok   sp1 la prueba publica el journal nativo
+ok   openvm verify limpia
+ok   openvm verify --mutar-journal
+ok   openvm la prueba publica el journal nativo
+ok   zisk verify limpia
+ok   zisk verify --mutar-journal
+ok   zisk la prueba publica el journal nativo
+ok   pico verify limpia
+ok   pico verify --mutar-journal
+ok   pico la prueba publica el journal nativo
+
+==> verify-openvm-mutada.txt <==
+[zkvm] camino de Docker: imágenes de ghcr.io/eth-act/ere (amd64, nativas acá)
+driver|commit|9b13d0f
+[zkvm] backend: openvm
+entrada|congelada|cmd/conformance/fixtures/guest
+[zkvm] segmento de OpenVM: ERE_OPENVM_SEGMENT_MEMORY SIN SETEAR ⇒ corre el default de `ere` (14,5 GiB), que en la caja de 31 GiB murió por OOM a los
+       33 min. El valor medido que entra es 4294967296, y lo exporta `scripts/prove-block.sh`; el driver no puede exportarlo solo.
+[zkvm] levantando el zkVM…
+[zkvm] arriba — openvm v2.1.0-preview
+  ok   la prueba intacta verifica en 26.274349ms (315607 B de prueba, 256 B públicos)
+  ok   journal 0200000000000000000108774719ff2206a3695cfbbe9d45b277fe7fc0eb1edd6565a8da04a49ab099b96cf4e75395a97bdf44d4bca07ab1629f01135dc9f4f91dbc9f0afcc906ca277315af54f14c51a04d5ff2effd93b80e34cb1697061070bce1e1d6e2d68084435f79eb4f6688c31fc7a1046289f86101834c4a1c9881c984e67c162eae58eeb5c44ab309d3b9cff30b0f2e853c43a368744343cc237f96bb7f173605c0abcda8f103
+  --   el journal aparece 1 vez en la prueba como celdas u16 como u32 canónicos (OpenVM); se invierte un bit de su post_state_root
+  ok   la prueba con el journal alterado NO verifica: zkVM method error: Verification failed: User public value proof verification failed with error: user public values do not match commitment
+
+==> verify-openvm.txt <==
+[zkvm] camino de Docker: imágenes de ghcr.io/eth-act/ere (amd64, nativas acá)
+driver|commit|9b13d0f
+[zkvm] backend: openvm
+entrada|congelada|cmd/conformance/fixtures/guest
+[zkvm] segmento de OpenVM: ERE_OPENVM_SEGMENT_MEMORY SIN SETEAR ⇒ corre el default de `ere` (14,5 GiB), que en la caja de 31 GiB murió por OOM a los
+       33 min. El valor medido que entra es 4294967296, y lo exporta `scripts/prove-block.sh`; el driver no puede exportarlo solo.
+[zkvm] levantando el zkVM…
+[zkvm] arriba — openvm v2.1.0-preview
+  ok   la prueba intacta verifica en 26.253941ms (315607 B de prueba, 256 B públicos)
+  ok   journal 0200000000000000000108774719ff2206a3695cfbbe9d45b277fe7fc0eb1edd6565a8da04a49ab099b96cf4e75395a97bdf44d4bca07ab1629f01135dc9f4f91dbc9f0afcc906ca277315af54f14c51a04d5ff2effd93b80e34cb1697061070bce1e1d6e2d68084435f79eb4f6688c31fc7a1046289f86101834c4a1c9881c984e67c162eae58eeb5c44ab309d3b9cff30b0f2e853c43a368744343cc237f96bb7f173605c0abcda8f103
+
+==> verify-pico-mutada.txt <==
+[zkvm] camino de Docker: imágenes de ghcr.io/eth-act/ere (amd64, nativas acá)
+driver|commit|9b13d0f
+[zkvm] backend: pico
+entrada|congelada|cmd/conformance/fixtures/guest
+[zkvm] levantando el zkVM…
+[zkvm] arriba — pico v3.1.5
+  ok   la prueba intacta verifica en 34.930584ms (274295 B de prueba, 171 B públicos)
+  ok   journal 0200000000000000000108774719ff2206a3695cfbbe9d45b277fe7fc0eb1edd6565a8da04a49ab099b96cf4e75395a97bdf44d4bca07ab1629f01135dc9f4f91dbc9f0afcc906ca277315af54f14c51a04d5ff2effd93b80e34cb1697061070bce1e1d6e2d68084435f79eb4f6688c31fc7a1046289f86101834c4a1c9881c984e67c162eae58eeb5c44ab309d3b9cff30b0f2e853c43a368744343cc237f96bb7f173605c0abcda8f103
+  --   el journal aparece 1 vez en la prueba como los bytes públicos en claro; se invierte un bit de su post_state_root
+  ok   la prueba con el journal alterado NO verifica: zkVM method error: Verification failed: the committed values do not match the proof's committed_value_digest
+
+==> verify-pico.txt <==
+[zkvm] camino de Docker: imágenes de ghcr.io/eth-act/ere (amd64, nativas acá)
+driver|commit|9b13d0f
+[zkvm] backend: pico
+entrada|congelada|cmd/conformance/fixtures/guest
+[zkvm] levantando el zkVM…
+[zkvm] arriba — pico v3.1.5
+  ok   la prueba intacta verifica en 34.855437ms (274295 B de prueba, 171 B públicos)
+  ok   journal 0200000000000000000108774719ff2206a3695cfbbe9d45b277fe7fc0eb1edd6565a8da04a49ab099b96cf4e75395a97bdf44d4bca07ab1629f01135dc9f4f91dbc9f0afcc906ca277315af54f14c51a04d5ff2effd93b80e34cb1697061070bce1e1d6e2d68084435f79eb4f6688c31fc7a1046289f86101834c4a1c9881c984e67c162eae58eeb5c44ab309d3b9cff30b0f2e853c43a368744343cc237f96bb7f173605c0abcda8f103
+
+==> verify-sp1-mutada.txt <==
+[zkvm] camino de Docker: imágenes de ghcr.io/eth-act/ere (amd64, nativas acá)
+driver|commit|9b13d0f
+[zkvm] backend: sp1
+entrada|congelada|cmd/conformance/fixtures/guest
+[zkvm] levantando el zkVM…
+[zkvm] arriba — sp1 v6.9.0
+  ok   la prueba intacta verifica en 54.531893ms (1272739 B de prueba, 171 B públicos)
+  ok   journal 0200000000000000000108774719ff2206a3695cfbbe9d45b277fe7fc0eb1edd6565a8da04a49ab099b96cf4e75395a97bdf44d4bca07ab1629f01135dc9f4f91dbc9f0afcc906ca277315af54f14c51a04d5ff2effd93b80e34cb1697061070bce1e1d6e2d68084435f79eb4f6688c31fc7a1046289f86101834c4a1c9881c984e67c162eae58eeb5c44ab309d3b9cff30b0f2e853c43a368744343cc237f96bb7f173605c0abcda8f103
+  --   el journal aparece 1 vez en la prueba como los bytes públicos en claro; se invierte un bit de su post_state_root
+  ok   la prueba con el journal alterado NO verifica: zkVM method error: Failed to verify: given public values do not match the commitment in the proof
+
+==> verify-sp1.txt <==
+[zkvm] camino de Docker: imágenes de ghcr.io/eth-act/ere (amd64, nativas acá)
+driver|commit|9b13d0f
+[zkvm] backend: sp1
+entrada|congelada|cmd/conformance/fixtures/guest
+[zkvm] levantando el zkVM…
+[zkvm] arriba — sp1 v6.9.0
+  ok   la prueba intacta verifica en 53.900484ms (1272739 B de prueba, 171 B públicos)
+  ok   journal 0200000000000000000108774719ff2206a3695cfbbe9d45b277fe7fc0eb1edd6565a8da04a49ab099b96cf4e75395a97bdf44d4bca07ab1629f01135dc9f4f91dbc9f0afcc906ca277315af54f14c51a04d5ff2effd93b80e34cb1697061070bce1e1d6e2d68084435f79eb4f6688c31fc7a1046289f86101834c4a1c9881c984e67c162eae58eeb5c44ab309d3b9cff30b0f2e853c43a368744343cc237f96bb7f173605c0abcda8f103
+
+==> verify-zisk-mutada.txt <==
+[zkvm] camino de Docker: imágenes de ghcr.io/eth-act/ere (amd64, nativas acá)
+driver|commit|9b13d0f
+[zkvm] backend: zisk
+entrada|congelada|cmd/conformance/fixtures/guest
+[zkvm] levantando el zkVM…
+[zkvm] arriba — zisk v1.4.0-alpha
+  ok   la prueba intacta verifica en 4.936127ms (251927 B de prueba, 256 B públicos)
+  ok   journal 0200000000000000000108774719ff2206a3695cfbbe9d45b277fe7fc0eb1edd6565a8da04a49ab099b96cf4e75395a97bdf44d4bca07ab1629f01135dc9f4f91dbc9f0afcc906ca277315af54f14c51a04d5ff2effd93b80e34cb1697061070bce1e1d6e2d68084435f79eb4f6688c31fc7a1046289f86101834c4a1c9881c984e67c162eae58eeb5c44ab309d3b9cff30b0f2e853c43a368744343cc237f96bb7f173605c0abcda8f103
+  --   el journal aparece 1 vez en la prueba como palabras u32 como u64 (ZisK); se invierte un bit de su post_state_root
+  ok   la prueba con el journal alterado NO verifica: zkVM method error: Invalid proof
+
+==> verify-zisk.txt <==
+[zkvm] camino de Docker: imágenes de ghcr.io/eth-act/ere (amd64, nativas acá)
+driver|commit|9b13d0f
+[zkvm] backend: zisk
+entrada|congelada|cmd/conformance/fixtures/guest
+[zkvm] levantando el zkVM…
+[zkvm] arriba — zisk v1.4.0-alpha
+  ok   la prueba intacta verifica en 4.843487ms (251927 B de prueba, 256 B públicos)
+  ok   journal 0200000000000000000108774719ff2206a3695cfbbe9d45b277fe7fc0eb1edd6565a8da04a49ab099b96cf4e75395a97bdf44d4bca07ab1629f01135dc9f4f91dbc9f0afcc906ca277315af54f14c51a04d5ff2effd93b80e34cb1697061070bce1e1d6e2d68084435f79eb4f6688c31fc7a1046289f86101834c4a1c9881c984e67c162eae58eeb5c44ab309d3b9cff30b0f2e853c43a368744343cc237f96bb7f173605c0abcda8f103
+

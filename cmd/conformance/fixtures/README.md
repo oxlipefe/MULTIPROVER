@@ -13,6 +13,26 @@ estado global se mide contra el set completo de EEST (`--eest`).
     test EF más simple que ejercita validación de tx, gas
     intrínseco, transfer y post-state root real, sin arrastrar SSTORE/Host.
 
+- `guest-amsterdam-1tx/`, `guest-amsterdam-medio/`, `guest-amsterdam-cargado/`
+  - Tres bloques de Amsterdam que se probaron en zkVM (`evidence/proof/`): el input del
+    guest y el journal esperado, computado con el estado completo.
+  - Fuente: `ethereum/execution-specs`, release `tests@v21.0.3` (`fixtures.tar.gz`).
+    Licencia: CC0 1.0 Universal (`LICENSE.md` del repo en ese tag). Los archivos no
+    son los del release: el input y el journal los deriva el harness del fixture.
+  - Origen: `tests@v21.0.3`, bloque 1 de cada test:
+    - `1tx` (127 349 gas): `tests/amsterdam/eip7928_block_level_access_lists/test_block_access_lists_opcodes.py::test_bal_storage_write_read_cross_frame[fork_Amsterdam-blockchain_test-call]`
+    - `medio` (119 999 636 gas): `tests/amsterdam/eip8282_builder_execution_requests/test_request_predeploys.py::test_requests_exhaust_block_gas[fork_Amsterdam-request_class_WithdrawalRequest-blockchain_test-full_block]`
+    - `cargado` (212 415 105 gas): `tests/prague/eip6110_deposits/test_deposits.py::test_deposit_high_count[fork_Amsterdam-blockchain_test-over_consensus_layer_payload_maximum]`
+  - Se vuelven a extraer, byte a byte, con el corpus de `scripts/fetch-eest.sh`:
+    ```sh
+    REPO_B_GUEST_DUMP_DIR=<salida> REPO_B_GUEST_DUMP_CASE="<test> #1" \
+      cargo run --release -p conformance -- --witness-blocks
+    ```
+  - `sha256` de cada `block-input.bin`:
+    - `1tx` `c2a4b97777e6e31154cc10faeb973108923dcdfa7ee0e9eeb2f419e9fb4b85c7`
+    - `medio` `fda1e352b2e7f5a9798ad171fb4052c441f1e353e281646f614d50f2f024c23f`
+    - `cargado` `51bbb3094042de7b24bed312c4c29b1231532fcc3a47e6c960e18089163ed359`
+
 ## Regla
 El set completo NO se vendorea: el runner lo consume desde un release externo
 pineado por `sha256` (`scripts/fetch-eest.sh`, cache gitignoreado). Acá solo

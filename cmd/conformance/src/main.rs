@@ -17,6 +17,8 @@ mod fuzz;
 #[cfg(test)]
 mod guest_digest_tests;
 mod import;
+#[cfg(test)]
+mod later_fixtures_tests;
 mod level3;
 mod level3_known;
 mod oracle;

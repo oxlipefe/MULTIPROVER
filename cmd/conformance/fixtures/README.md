@@ -33,6 +33,25 @@ estado global se mide contra el set completo de EEST (`--eest`).
     - `medio` `fda1e352b2e7f5a9798ad171fb4052c441f1e353e281646f614d50f2f024c23f`
     - `cargado` `51bbb3094042de7b24bed312c4c29b1231532fcc3a47e6c960e18089163ed359`
 
+- `amsterdam-after-v21.0.3/` (`state_tests.json`, `blockchain_tests.json`)
+  - Casos oficiales de Amsterdam que la spec sumó después del release que corre el gate:
+    11 `state_test` y 6 `blockchain_test`, una muestra por regla nueva. Los corre
+    `cargo test -p conformance` (`later_fixtures_tests.rs`).
+  - Fuente: `ethereum/execution-specs`, commit
+    `2ccb54390c175759e09c505dadf5d4c64ad0a43f` (2026-12-29). Licencia: CC0 1.0 Universal
+    (`LICENSE.md` del repo en ese commit). Ningún release los trae todavía: se generaron
+    con el `fill` del repo, con las versiones de su `uv.lock`.
+  - Se vuelven a generar así (la fecha de `.meta` cambia; los casos no):
+    ```sh
+    uv run --frozen fill --fork Amsterdam --output=<salida> tests/amsterdam \
+      tests/prague/eip7685_general_purpose_el_requests \
+      tests/prague/eip7702_set_code_tx
+    python3 scripts/pick-later-amsterdam-fixtures.py <salida>
+    ```
+  - `sha256`:
+    - `state_tests.json` `1dd47ca03147ff19a59860de96d5dbae62f27cefc65dd5390c9b614ef483218a`
+    - `blockchain_tests.json` `38375b34a8eb6e9e012793027d3a7bb9922acea94e74607b389252675a025b52`
+
 ## Regla
 El set completo NO se vendorea: el runner lo consume desde un release externo
 pineado por `sha256` (`scripts/fetch-eest.sh`, cache gitignoreado). Acá solo

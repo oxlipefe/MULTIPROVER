@@ -548,9 +548,23 @@ impl<'a> Journal<'a> {
     /// y se ejecutan literalmente, lo que haltea de inmediato (`0xEF` no es un
     /// opcode válido — EIP-3541/EIP-3540). Verificado contra revm
     /// (`load_account_delegated` y `create_init_frame` resuelven un nivel).
+    ///
+    /// **Una delegación a una precompile corre código vacío**, tenga lo que tenga en
+    /// el estado esa cuenta: ni la precompile ni lo guardado ahí. El código se lee
+    /// igual, porque la especificación lo lee antes de decidirlo y un witness que no
+    /// lo traiga tiene que fallar.
     pub fn code_to_execute(&mut self, addr: Address) -> Bytecode {
         match self.delegation_of(addr) {
-            Some(target) => self.bytecode_of(target),
+            Some(target) => {
+                let code = self.bytecode_of(target);
+                let is_precompile = crate::precompiles::active_addresses(self.spec)
+                    .any(|address| address == target);
+                if is_precompile {
+                    Bytecode::default()
+                } else {
+                    code
+                }
+            }
             None => self.bytecode_of(addr),
         }
     }

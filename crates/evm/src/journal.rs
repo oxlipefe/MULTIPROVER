@@ -548,10 +548,12 @@ impl<'a> Journal<'a> {
     /// una precompile no tiene código; un estado inicial sí puede ponérselo.
     pub fn precompile_to_run(&mut self, addr: Address) -> Option<u8> {
         let id = crate::precompiles::precompile_for(addr, self.spec)?;
-        match self.delegation_of(addr) {
-            Some(_) => None,
-            None => Some(id),
+        if self.delegation_of(addr).is_some() {
+            return None;
         }
+        #[cfg(feature = "observe-precompiles")]
+        crate::precompiles::observe::anotar(id);
+        Some(id)
     }
 
     /// El bytecode que un frame sobre `addr` tiene que EJECUTAR: el código de

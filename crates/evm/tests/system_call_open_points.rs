@@ -4,9 +4,10 @@
 //!
 //! Ningún contrato de sistema canónico lo ejercita: su código no tiene `GASPRICE`,
 //! `ORIGIN`, `BALANCE`, calls, creaciones ni `SELFDESTRUCT`. Solo una red que ponga
-//! otro código en esas direcciones podría notarlo, y los clientes no coinciden entre sí
-//! ni con la spec ejecutable. Acá queda escrito qué hace este motor, y un cambio —para
-//! seguir a la spec cuando se decida— tiene que tocar estos tests.
+//! otro código en esas direcciones podría notarlo. Acá queda escrito qué hace este
+//! motor, y un cambio —para seguir a la spec cuando se decida— tiene que tocar estos
+//! tests. En dos puntos no hace lo que la spec ejecutable: las preguntas están abiertas
+//! en `ethereum/execution-specs`, issues 4096 y 4273.
 
 mod support;
 
@@ -35,7 +36,7 @@ fn stored(outcome: &ExecutionOutcome) -> Option<U256> {
         .and_then(|update| update.storage.get(&U256::from(1)).copied())
 }
 
-/// `GASPRICE` es 0, como en los demás clientes: nadie cobra este gas. **La spec
+/// `GASPRICE` es 0: nadie paga este gas. **La spec
 /// ejecutable da el base fee del bloque** (acá sería 11 y no 1).
 #[test]
 fn gasprice_is_zero_where_the_spec_gives_the_base_fee() {
@@ -82,8 +83,8 @@ fn precompiles_are_cold_until_osaka_and_warm_since_amsterdam() {
 }
 
 /// Un contrato que nace y se destruye dentro de la llamada desaparece, como al final de
-/// una tx (EIP-6780) y como en los demás clientes. **La spec ejecutable no aplica esas
-/// destrucciones a una system call**: deja la cuenta con nonce 1.
+/// una tx (EIP-6780). **La spec ejecutable no aplica esas destrucciones a una system
+/// call**: deja la cuenta con nonce 1.
 #[test]
 fn a_contract_born_and_destroyed_inside_does_not_survive_though_the_spec_keeps_it() {
     // PUSH3 6000ff PUSH0 MSTORE; CREATE(0, 29, 3) de `PUSH1 0 SELFDESTRUCT`; al slot 1.

@@ -52,6 +52,27 @@ estado global se mide contra el set completo de EEST (`--eest`).
     - `state_tests.json` `1dd47ca03147ff19a59860de96d5dbae62f27cefc65dd5390c9b614ef483218a`
     - `blockchain_tests.json` `38375b34a8eb6e9e012793027d3a7bb9922acea94e74607b389252675a025b52`
 
+- `spec-judged/` (`cases.json`, `next-fork-as-amsterdam.json`)
+  - Casos que ningún release trae y que juzgó la spec ejecutable: el fixture es lo que ella
+    computa. Los corre `cargo test -p conformance` (`spec_divergences.rs`).
+  - `cases.json`: 12 bloques propios, de `test_spec_judged.py` en ese directorio: lo que ve
+    una system call donde los EIPs no dicen nada, y una precompile cuya propia cuenta delega.
+    En cuatro el motor no da lo que la spec, y el test exige que sean exactamente esos.
+  - `next-fork-as-amsterdam.json`: 2 bloques oficiales y válidos de EIP-8483, con el nombre
+    del fork cambiado a Amsterdam. **No son bloques de Amsterdam**: tienen que rechazarse.
+  - Fuente y licencia: el mismo commit de `ethereum/execution-specs` que el set anterior.
+    Se vuelven a generar así, en ese repo:
+    ```sh
+    mkdir tests/amsterdam/spec_judged && touch tests/amsterdam/spec_judged/__init__.py
+    cp <este repo>/cmd/conformance/fixtures/spec-judged/test_spec_judged.py tests/amsterdam/spec_judged/
+    uv run --frozen fill --from Prague --until Amsterdam --output=<propios> tests/amsterdam/spec_judged
+    uv run --frozen fill --fork Bogota --output=<8483> tests/bogota/eip8483_pq_material_registration
+    python3 scripts/pick-spec-judged-fixtures.py <propios> <8483>
+    ```
+  - `sha256`:
+    - `cases.json` `88152a8f8bf34f82b43433788b8326faf8f948aea0d118045ee693b95a4305be`
+    - `next-fork-as-amsterdam.json` `02bec674995e46b821b871a641d680b3594304f09ad6a581df670c3926ad23bb`
+
 ## Regla
 El set completo NO se vendorea: el runner lo consume desde un release externo
 pineado por `sha256` (`scripts/fetch-eest.sh`, cache gitignoreado). Acá solo

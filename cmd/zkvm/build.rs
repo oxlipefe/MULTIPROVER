@@ -59,8 +59,11 @@ fn git(args: &[&str]) -> Option<String> {
 fn es_su_repositorio() -> bool {
     let paquete = Path::new(env!("CARGO_MANIFEST_DIR"));
     let raiz = paquete.join("..").join("..").canonicalize().ok();
-    let de_git = git(&["rev-parse", "--show-toplevel"])
-        .and_then(|t| Path::new(t.trim_end_matches(['\r', '\n'])).canonicalize().ok());
+    let de_git = git(&["rev-parse", "--show-toplevel"]).and_then(|t| {
+        Path::new(t.trim_end_matches(['\r', '\n']))
+            .canonicalize()
+            .ok()
+    });
     raiz.is_some() && raiz == de_git
 }
 

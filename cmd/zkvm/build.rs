@@ -3,11 +3,13 @@
 //! La evidencia tiene que nombrar el código que CORRIÓ, no el `HEAD` del árbol
 //! en el momento de escribir el archivo: un binario viejo sobre un árbol nuevo
 //! (un `target/` que no se reconstruyó) firmaría con un commit que no es el
-//! suyo. Si no hay git, o el árbol no es un repositorio, el valor dice que no
-//! se sabe en vez de inventar uno. Si las fuentes tienen cambios sin commitear,
-//! lleva `-sucio`: ese commit no es lo que se compiló, y la receta lo rechaza.
+//! suyo. Si no hay git, o este árbol no es la raíz de un repositorio, el valor
+//! dice que no se sabe en vez de inventar uno: una copia descomprimida adentro de
+//! otro proyecto llevaría el commit de ese proyecto. Si las fuentes tienen cambios
+//! sin commitear, lleva `-sucio`: ese commit no es lo que se compiló.
 //!
-//! `scripts/check-driver-commit.sh` lo comprueba en un clon y en un worktree.
+//! `scripts/prove-block.sh` no escribe evidencia con ninguno de los dos.
+//! `scripts/check-driver-commit.sh` comprueba las dos cosas.
 
 use std::path::Path;
 use std::process::Command;
@@ -26,9 +28,22 @@ const FUENTES: [&str; 6] = [
     ":(top).cargo",
 ];
 
+/// Lo que un hook de git exporta y que haría mirar a otro repositorio.
+const ENTORNO_DE_GIT: [&str; 5] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_PREFIX",
+];
+
 /// La salida de git, o `None` si falla. Sin tomar locks: esto corre en cada build.
 fn git(args: &[&str]) -> Option<String> {
-    let salida = Command::new("git")
+    let mut comando = Command::new("git");
+    for variable in ENTORNO_DE_GIT {
+        comando.env_remove(variable);
+    }
+    let salida = comando
         .arg("--no-optional-locks")
         .args(args)
         .output()
@@ -37,6 +52,16 @@ fn git(args: &[&str]) -> Option<String> {
         return None;
     }
     String::from_utf8(salida.stdout).ok()
+}
+
+/// La raíz del repositorio que ve git es la de ESTE árbol. Si algo no se puede
+/// resolver, no lo es.
+fn es_su_repositorio() -> bool {
+    let paquete = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let raiz = paquete.join("..").join("..").canonicalize().ok();
+    let de_git = git(&["rev-parse", "--show-toplevel"])
+        .and_then(|t| Path::new(t.trim_end_matches(['\r', '\n'])).canonicalize().ok());
+    raiz.is_some() && raiz == de_git
 }
 
 fn commit_corto() -> Option<String> {
@@ -109,6 +134,11 @@ fn vigilar_fuentes() {
 }
 
 fn main() {
+    vigilar("build.rs");
+    if !es_su_repositorio() {
+        println!("cargo:rustc-env=ZKVM_COMMIT={SIN_COMMIT}");
+        return;
+    }
     let commit = match commit_corto() {
         Some(commit) if sucio() => format!("{commit}{SUCIO}"),
         Some(commit) => commit,
@@ -117,5 +147,4 @@ fn main() {
     println!("cargo:rustc-env=ZKVM_COMMIT={commit}");
     vigilar_head();
     vigilar_fuentes();
-    vigilar("build.rs");
 }

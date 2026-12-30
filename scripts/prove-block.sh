@@ -1310,6 +1310,43 @@ if [[ -n "$SOLO_LOG" ]]; then
   exit 0
 fi
 
+# --- el driver ---------------------------------------------------------------
+#
+# **La evidencia nombra el commit que corrió, y tiene que ser uno solo y limpio.**
+# El driver lo lleva embebido: `-sucio` si se compiló con cambios sin commitear,
+# «desconocido» si el árbol no era un repositorio. Con cualquiera de los dos el
+# archivo citaría un código que nadie puede volver a mirar. Se pregunta antes de
+# levantar nada, porque una prueba tarda horas. Sin argumentos el driver imprime la
+# fila y sale con error, sin tocar Docker.
+#
+# No alcanza a un log ya escrito: `--verificar-log` salió más arriba. Tampoco a un modo
+# ablacionado de un solo backend, que no escribe evidencia y se usa mientras se edita.
+
+commit_del_log() { awk -F'|' '$1 == "driver" && $2 == "commit" { print $3; exit }' "$1"; }
+COMMIT_DRIVER=""
+if [[ $MULTI -eq 1 || $PISO -eq 1 || "$MODO" == "0" ]]; then
+  SALIDA_DRIVER=$(mktemp -t driver-XXXXXX)
+  TEMPORALES+=("$SALIDA_DRIVER")
+  cargo run --release -p zkvm > "$SALIDA_DRIVER" || true
+  COMMIT_DRIVER=$(commit_del_log "$SALIDA_DRIVER")
+  if [[ ! "$COMMIT_DRIVER" =~ ^[0-9a-f]{7}$ ]]; then
+    echo "error: el driver no declara un commit limpio (dice \"$COMMIT_DRIVER\"): la evidencia no podría" >&2
+    echo "       nombrar el código que corrió. Commiteá los cambios y corré desde un clon o un worktree." >&2
+    exit 1
+  fi
+  echo "[nivel 4] commit del driver: $COMMIT_DRIVER"
+fi
+# El que corrió es el que se miró: `cargo run` recompila si algo cambió en el medio.
+mismo_driver() { # $1=log
+  [[ -n "$COMMIT_DRIVER" ]] || return 0
+  local dice; dice=$(commit_del_log "$1")
+  if [[ "$dice" == "$COMMIT_DRIVER" ]]; then
+    bien "el driver que corrió es el de $COMMIT_DRIVER"
+  else
+    malo "el driver que corrió dice \"$dice\" y al empezar era \"$COMMIT_DRIVER\"."
+  fi
+}
+
 # --- el entorno --------------------------------------------------------------
 #
 # x86_64 **nativo**. No "una VM de un proveedor": eso fue una elección y resultó
@@ -1912,6 +1949,7 @@ if [[ $MULTI -eq 1 ]]; then
   } > "$EVIDENCIA_MP"
 
   [[ $DRIVER -eq 0 ]] || malo "el driver salió con $DRIVER"
+  mismo_driver "$LOG_MP"
   verificar_multiproof "$EVIDENCIA_MP" nueva
 
   echo
@@ -2123,7 +2161,7 @@ sonda_memoria() {
   fi
   # Salir con cero no alcanza: se le aplican las MISMAS aserciones que a la
   # corrida que firma evidencia.
-  verificar "$dir/log" 0 > "$dir/chequeo" 2>&1
+  { verificar "$dir/log" 0; mismo_driver "$dir/log"; } > "$dir/chequeo" 2>&1
   local v=$fail
   fail=$viejo_fail
   if [[ $v -ne 0 ]]; then
@@ -2185,7 +2223,7 @@ piso_memoria() {
     echo "caso          : $CASO_LINEA"
     echo "backend       : sp1 por ere, imágenes de $ERE_IMAGE_REGISTRY"
     echo "fecha         : $(date -u +%Y-%m-%d)"
-    echo "commit        : $(git rev-parse --short HEAD)"
+    echo "commit        : $COMMIT_DRIVER (del binario zkvm, embebido al compilar)"
     echo
     echo "bracket       : [$lo0, $hi0] GiB, con los DOS extremos verificados antes de bisecar"
     echo
@@ -2252,6 +2290,7 @@ fi
 [[ $DRIVER -eq 0 ]] || malo "el driver salió con $DRIVER"
 
 verificar "$LOG" "$MODO"
+mismo_driver "$LOG"
 
 # --- los números de la corrida ----------------------------------------------
 
@@ -2304,7 +2343,7 @@ if [[ $fail -eq 0 && "$MODO" == "0" ]]; then
     echo "input         : $(wc -c < "$CASO/block-input.bin" | tr -d ' ') bytes"
     echo "entorno       : $SO $ARCH nativo, $(nproc 2>/dev/null || echo '?') cpus, límite de memoria del contenedor: ${LIMITE:+${LIMITE} GiB}${LIMITE:-$(en_gib "$ERE_DOCKER_MEMORY") (ERE_DOCKER_MEMORY, sin swap)}"
     echo "fecha         : $(date -u +%Y-%m-%d)"
-    echo "commit        : $(git rev-parse --short HEAD)"
+    echo "commit        : $COMMIT_DRIVER (del binario zkvm, embebido al compilar)"
     echo "toolchain     : $(rustc -V)"
     echo
     echo "execute       : ${COSTO:-<no estimado>}"

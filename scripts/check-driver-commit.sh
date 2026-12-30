@@ -6,7 +6,10 @@
 # Corre `cmd/zkvm/build.rs` con un `main` mínimo en un repositorio temporal, en el
 # clon y en un worktree (donde `.git` es un archivo y las ramas viven en otro
 # directorio), y exige después de cada cambio que el binario recompilado diga la
-# verdad. No toca este repositorio ni baja nada.
+# verdad. También en una copia sin `.git`, suelta o adentro de OTRO repositorio, que
+# no puede tomar el commit ajeno. Y exige que `prove-block.sh` no empiece una corrida
+# con un driver sin commit o con cambios, con un `cargo` y un `docker` de mentira.
+# No toca este repositorio ni baja nada.
 set -euo pipefail
 
 ROOT=$(cd -- "$(dirname -- "$0")/.." && pwd)
@@ -71,10 +74,62 @@ for d in repo wt; do
   else echo "  FAIL recompila sin cambios"; MAL=1; fi
 done
 
-echo "== sin git =="
-mkdir "$TMP/suelto"; cp -R "$TMP/repo/Cargo.toml" "$TMP/repo/Cargo.lock" "$TMP/repo/cmd" "$TMP/suelto/"; cd "$TMP/suelto"
-cargo build --offline
-hay=$(GIT_CEILING_DIRECTORIES="$TMP" ./target/debug/zkvm)
-if [[ "$hay" == "desconocido (compilado sin git)" ]]; then echo "  ok   $hay"; else echo "  FAIL dice '$hay'"; MAL=1; fi
+SIN_COMMIT="desconocido (compilado sin git)"
+exige() { # $1 = qué, $2 = esperado, $3 = lo que dijo
+  if [[ "$3" == "$2" ]]; then echo "  ok   $1: $3"; else echo "  FAIL $1: dice '$3' y es '$2'"; MAL=1; fi
+}
+copia() { mkdir -p "$1"; cp -R "$TMP/repo/Cargo.toml" "$TMP/repo/Cargo.lock" "$TMP/repo/cmd" "$TMP/repo/crates" "$1/"; }
 
-if [[ $MAL -eq 0 ]]; then echo "RESULTADO: el driver declara el árbol que se compiló."; else echo "RESULTADO: ROJO."; exit 1; fi
+echo "== sin repositorio propio =="
+copia "$TMP/suelto"; cd "$TMP/suelto"
+GIT_CEILING_DIRECTORIES="$TMP" cargo build --offline
+exige "sin git" "$SIN_COMMIT" "$(./target/debug/zkvm)"
+# Una copia descomprimida adentro de otro proyecto que sí es un repositorio limpio.
+mkdir "$TMP/ajeno"; cd "$TMP/ajeno"; copia "$TMP/ajeno/vendor/copia"; echo target > .gitignore
+g init -q -b main; g add -A; g commit -q -m ajeno
+cd vendor/copia; cargo build --offline
+exige "adentro de otro repositorio" "$SIN_COMMIT" "$(./target/debug/zkvm)"
+# Y con el entorno apuntando a otro, como lo deja un hook de git.
+copia "$TMP/entorno"; cd "$TMP/entorno"
+GIT_CEILING_DIRECTORIES="$TMP" GIT_DIR="$TMP/ajeno/.git" GIT_WORK_TREE="$TMP/entorno" cargo build --offline
+exige "GIT_DIR de otro repositorio" "$SIN_COMMIT" "$(./target/debug/zkvm)"
+# El propio, entrando por un enlace: sigue siendo el suyo.
+ln -s "$TMP/repo" "$TMP/enlace"; cd "$TMP/enlace"
+CARGO_TARGET_DIR="$TMP/por-enlace" cargo build --offline
+exige "el propio, por un enlace" "$(g rev-parse --short=7 HEAD)" "$("$TMP/por-enlace/debug/zkvm")"
+
+echo "== la receta de las pruebas =="
+mkdir -p "$TMP/receta/cmd/conformance/fixtures" "$TMP/mentira"
+cp -R "$ROOT/scripts" "$TMP/receta/scripts"
+cp -R "$ROOT/cmd/conformance/fixtures/guest" "$TMP/receta/cmd/conformance/fixtures/guest"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\necho "driver|commit|$DICE"\nexit 2\n' > "$TMP/mentira/cargo"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$TMP/mentira/docker"
+# La receta de un solo backend se niega fuera de Linux x86_64 antes de otra cosa.
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\n[[ "$1" == -m ]] && echo x86_64 || echo Linux\n' > "$TMP/mentira/uname"
+chmod +x "$TMP"/mentira/*
+receta() { # $1 = commit que dice el driver, $2... = flags; deja la salida en $TMP/salida
+  local dice=$1; shift
+  (cd "$TMP/receta" && DICE="$dice" PATH="$TMP/mentira:$PATH" bash scripts/prove-block.sh "$@") > "$TMP/salida" 2>&1
+}
+for flags in "" "--multiproof" "--multiproof --mode 3" "--piso-memoria"; do
+  for dice in "abc1234-sucio" "$SIN_COMMIT" "" "abc1234" ; do
+    rc=0
+    # shellcheck disable=SC2086
+    receta "$dice" $flags || rc=$?
+    como="prove-block.sh ${flags:-(un backend)}, driver '$dice'"
+    if [[ "$dice" == abc1234 ]]; then
+      if grep -q "commit del driver: abc1234$" "$TMP/salida"; then echo "  ok   $como: sigue"; else echo "  FAIL $como: no lo acepta"; MAL=1; fi
+    elif [[ $rc -ne 0 ]] && grep -q "error: el driver no declara un commit limpio" "$TMP/salida"; then
+      echo "  ok   $como: se niega"
+    else
+      echo "  FAIL $como: no lo rechaza (rc=$rc)"; MAL=1
+    fi
+  done
+done
+receta "abc1234-sucio" --mode 3 || true
+if grep -q "driver no declara" "$TMP/salida"; then echo "  FAIL --mode 3 no escribe evidencia y se negó"; MAL=1; else echo "  ok   --mode 3, que no escribe evidencia, corre con cambios"; fi
+if [[ -e "$TMP/receta/evidence" ]]; then echo "  FAIL escribió evidencia"; MAL=1; else echo "  ok   ninguna escribió evidencia"; fi
+
+if [[ $MAL -eq 0 ]]; then echo "RESULTADO: el driver declara el árbol que se compiló, y la receta exige que esté limpio."; else echo "RESULTADO: ROJO."; exit 1; fi

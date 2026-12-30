@@ -1,0 +1,1136 @@
+{
+ "e_stops_and_d_stops": {
+  "_comment": "C llama a D y D a E; D y E crean slots y terminan bien, con REVERT o con halt. C guarda el gas que le quedo y crea uno mas. Un REVERT devuelve lo que el subarbol saco de `gas_left`; un halt, solo lo que saco del reservorio.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x6000600060006000600073d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1620927c0f16001016000555a600155600160025500",
+    "storage": {}
+   },
+   "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x60016000556000600060006000600073e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e16203d090f160010160015500",
+    "storage": {}
+   },
+   "0xe1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x600160005500",
+    "storage": {}
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0x2625a0",
+    "0x1000000",
+    "0x1017e7f",
+    "0x1017e80",
+    "0x102fd01",
+    "0x10f4240"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "gasPrice": "0x0a"
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 2,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 3,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 4,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 5,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ },
+ "e_stops_and_d_reverts": {
+  "_comment": "C llama a D y D a E; D y E crean slots y terminan bien, con REVERT o con halt. C guarda el gas que le quedo y crea uno mas. Un REVERT devuelve lo que el subarbol saco de `gas_left`; un halt, solo lo que saco del reservorio.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x6000600060006000600073d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1620927c0f16001016000555a600155600160025500",
+    "storage": {}
+   },
+   "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x60016000556000600060006000600073e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e16203d090f16001016001555f5ffd",
+    "storage": {}
+   },
+   "0xe1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x600160005500",
+    "storage": {}
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0x2625a0",
+    "0x1000000",
+    "0x1017e7f",
+    "0x1017e80",
+    "0x102fd01",
+    "0x10f4240"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "gasPrice": "0x0a"
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 2,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 3,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 4,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 5,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ },
+ "e_stops_and_d_halts": {
+  "_comment": "C llama a D y D a E; D y E crean slots y terminan bien, con REVERT o con halt. C guarda el gas que le quedo y crea uno mas. Un REVERT devuelve lo que el subarbol saco de `gas_left`; un halt, solo lo que saco del reservorio.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x6000600060006000600073d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1620927c0f16001016000555a600155600160025500",
+    "storage": {}
+   },
+   "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x60016000556000600060006000600073e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e16203d090f1600101600155fe",
+    "storage": {}
+   },
+   "0xe1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x600160005500",
+    "storage": {}
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0x2625a0",
+    "0x1000000",
+    "0x1017e7f",
+    "0x1017e80",
+    "0x102fd01",
+    "0x10f4240"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "gasPrice": "0x0a"
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 2,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 3,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 4,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 5,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ },
+ "e_reverts_and_d_stops": {
+  "_comment": "C llama a D y D a E; D y E crean slots y terminan bien, con REVERT o con halt. C guarda el gas que le quedo y crea uno mas. Un REVERT devuelve lo que el subarbol saco de `gas_left`; un halt, solo lo que saco del reservorio.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x6000600060006000600073d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1620927c0f16001016000555a600155600160025500",
+    "storage": {}
+   },
+   "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x60016000556000600060006000600073e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e16203d090f160010160015500",
+    "storage": {}
+   },
+   "0xe1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x60016000555f5ffd",
+    "storage": {}
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0x2625a0",
+    "0x1000000",
+    "0x1017e7f",
+    "0x1017e80",
+    "0x102fd01",
+    "0x10f4240"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "gasPrice": "0x0a"
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 2,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 3,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 4,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 5,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ },
+ "e_reverts_and_d_reverts": {
+  "_comment": "C llama a D y D a E; D y E crean slots y terminan bien, con REVERT o con halt. C guarda el gas que le quedo y crea uno mas. Un REVERT devuelve lo que el subarbol saco de `gas_left`; un halt, solo lo que saco del reservorio.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x6000600060006000600073d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1620927c0f16001016000555a600155600160025500",
+    "storage": {}
+   },
+   "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x60016000556000600060006000600073e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e16203d090f16001016001555f5ffd",
+    "storage": {}
+   },
+   "0xe1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x60016000555f5ffd",
+    "storage": {}
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0x2625a0",
+    "0x1000000",
+    "0x1017e7f",
+    "0x1017e80",
+    "0x102fd01",
+    "0x10f4240"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "gasPrice": "0x0a"
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 2,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 3,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 4,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 5,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ },
+ "e_reverts_and_d_halts": {
+  "_comment": "C llama a D y D a E; D y E crean slots y terminan bien, con REVERT o con halt. C guarda el gas que le quedo y crea uno mas. Un REVERT devuelve lo que el subarbol saco de `gas_left`; un halt, solo lo que saco del reservorio.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x6000600060006000600073d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1620927c0f16001016000555a600155600160025500",
+    "storage": {}
+   },
+   "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x60016000556000600060006000600073e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e16203d090f1600101600155fe",
+    "storage": {}
+   },
+   "0xe1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x60016000555f5ffd",
+    "storage": {}
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0x2625a0",
+    "0x1000000",
+    "0x1017e7f",
+    "0x1017e80",
+    "0x102fd01",
+    "0x10f4240"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "gasPrice": "0x0a"
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 2,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 3,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 4,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 5,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ },
+ "e_halts_and_d_stops": {
+  "_comment": "C llama a D y D a E; D y E crean slots y terminan bien, con REVERT o con halt. C guarda el gas que le quedo y crea uno mas. Un REVERT devuelve lo que el subarbol saco de `gas_left`; un halt, solo lo que saco del reservorio.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x6000600060006000600073d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1620927c0f16001016000555a600155600160025500",
+    "storage": {}
+   },
+   "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x60016000556000600060006000600073e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e16203d090f160010160015500",
+    "storage": {}
+   },
+   "0xe1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x6001600055fe",
+    "storage": {}
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0x2625a0",
+    "0x1000000",
+    "0x1017e7f",
+    "0x1017e80",
+    "0x102fd01",
+    "0x10f4240"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "gasPrice": "0x0a"
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 2,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 3,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 4,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 5,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ },
+ "e_halts_and_d_reverts": {
+  "_comment": "C llama a D y D a E; D y E crean slots y terminan bien, con REVERT o con halt. C guarda el gas que le quedo y crea uno mas. Un REVERT devuelve lo que el subarbol saco de `gas_left`; un halt, solo lo que saco del reservorio.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x6000600060006000600073d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1620927c0f16001016000555a600155600160025500",
+    "storage": {}
+   },
+   "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x60016000556000600060006000600073e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e16203d090f16001016001555f5ffd",
+    "storage": {}
+   },
+   "0xe1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x6001600055fe",
+    "storage": {}
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0x2625a0",
+    "0x1000000",
+    "0x1017e7f",
+    "0x1017e80",
+    "0x102fd01",
+    "0x10f4240"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "gasPrice": "0x0a"
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 2,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 3,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 4,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 5,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ },
+ "e_halts_and_d_halts": {
+  "_comment": "C llama a D y D a E; D y E crean slots y terminan bien, con REVERT o con halt. C guarda el gas que le quedo y crea uno mas. Un REVERT devuelve lo que el subarbol saco de `gas_left`; un halt, solo lo que saco del reservorio.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x6000600060006000600073d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1620927c0f16001016000555a600155600160025500",
+    "storage": {}
+   },
+   "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x60016000556000600060006000600073e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e16203d090f1600101600155fe",
+    "storage": {}
+   },
+   "0xe1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x6001600055fe",
+    "storage": {}
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0x2625a0",
+    "0x1000000",
+    "0x1017e7f",
+    "0x1017e80",
+    "0x102fd01",
+    "0x10f4240"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "gasPrice": "0x0a"
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 2,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 3,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 4,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 5,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ }
+}

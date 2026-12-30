@@ -116,17 +116,18 @@ const MAINNET_ACTIVATIONS: [ForkActivation; 7] = [
     },
 ];
 
-/// Hasta dónde se revisó la tabla de mainnet: 2027-01-31 23:59:59 UTC
+/// Hasta dónde se revisó la tabla de mainnet: 2027-01-27 00:00:00 UTC
 /// (inclusivo).
 ///
-/// Un fork de mainnet se anuncia con semanas de antelación, con su timestamp de
-/// activación fijado en la meta-EIP y en los chainspecs de los clientes. Al
-/// 2026-12-27 no hay ninguno anunciado después de Amsterdam, así que hasta esta
-/// fecha la tabla es completa. Pasada la fecha la tabla ya no puede afirmar
-/// eso: un fork nuevo se resolvería en silencio como Amsterdam. Por eso
-/// [`mainnet_spec`] rechaza todo bloque posterior, y el horizonte se corre a
-/// mano cada vez que alguien vuelve a verificar la tabla contra los anuncios.
-pub const MAINNET_SCHEDULE_REVIEWED_UNTIL: u64 = 1_801_439_999;
+/// Un fork de mainnet se anuncia con su timestamp de activación fijado en la
+/// meta-EIP y en los chainspecs de los clientes. Al 2026-12-29 no hay ninguno
+/// así después de Amsterdam, pero sí uno de la capa de ejecución con fecha
+/// tentativa, alrededor del 2027-01-27 y sin timestamp: la tabla solo puede
+/// afirmar que está completa hasta el comienzo de ese día. Pasada la fecha, ese
+/// fork se resolvería en silencio como Amsterdam. Por eso [`mainnet_spec`]
+/// rechaza todo bloque posterior, y el horizonte se corre a mano cada vez que
+/// alguien vuelve a verificar la tabla contra los anuncios.
+pub const MAINNET_SCHEDULE_REVIEWED_UNTIL: u64 = 1_801_008_000;
 
 /// Los forks post-Merge de mainnet, por timestamp.
 const MAINNET: ForkSchedule<'static> = ForkSchedule::new(Spec::Paris, &MAINNET_ACTIVATIONS);
@@ -195,7 +196,9 @@ mod tests {
     fn a_block_past_the_reviewed_horizon_has_no_spec() {
         let block = MAINNET_PARIS_BLOCK;
         let horizon = MAINNET_SCHEDULE_REVIEWED_UNTIL;
-        assert_eq!(horizon, 1_801_439_999, "2027-01-31 23:59:59 UTC");
+        assert_eq!(horizon, 1_801_008_000, "2027-01-27 00:00:00 UTC");
+        // Amsterdam rige las primeras nueve horas largas de su vida y nada más.
+        assert_eq!(horizon - MAINNET_AMSTERDAM_TIMESTAMP, 33_577);
         assert_eq!(mainnet_spec(block, horizon - 1), Some(Spec::Amsterdam));
         assert_eq!(mainnet_spec(block, horizon), Some(Spec::Amsterdam));
         assert_eq!(mainnet_spec(block, horizon + 1), None);

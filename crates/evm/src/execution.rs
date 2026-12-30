@@ -549,7 +549,7 @@ fn open_call_root(
     // commit/revert de ACÁ reemplaza al que `frames::run` le haría al frame
     // raíz si hubiera uno real (acá no lo hay: `RootStart::Resolved` salta
     // `frames::run` por completo).
-    if let Some(id) = crate::precompiles::precompile_for(to, request.env.spec) {
+    if let Some(id) = journal.precompile_to_run(to) {
         let available = meter.gas.remaining();
         let ran = frames::resolve_precompile_outcome(id, &tx.input, available, request.env.spec);
         let outcome = match ran {

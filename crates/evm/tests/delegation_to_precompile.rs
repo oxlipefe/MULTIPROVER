@@ -8,6 +8,7 @@
 
 mod support;
 
+use repo_b_common::access_list::AccessListItem;
 use repo_b_common::authorization::delegation_designator;
 use repo_b_common::primitives::{Address, Bytes, U256};
 use repo_b_common::transaction::{Transaction, TxType};
@@ -245,5 +246,132 @@ fn a_state_that_cannot_serve_the_code_of_the_precompile_fails_closed() {
             matches!(ran, Err(VmError::Internal(InternalError::StateAccess(_)))),
             "{to}: {ran:?}"
         );
+    }
+}
+
+/// La precompile delega en `target`; `main` es quien la llama.
+fn delegating(precompile: Address, target: Address, main: &[u8]) -> MemState {
+    MemState::new()
+        .with_eoa(SENDER, 1_000_000_000_000, 0)
+        .with_contract(CONTRACT, main, 0)
+        .with_contract(BEHIND, OBSERVABLE, 0)
+        .with_contract(DELEGATED, &delegation_designator(target), 0)
+        .with_contract(precompile, &delegation_designator(target), 0)
+}
+
+/// Como `caller`, a otra dirección.
+fn caller_of(opcode: u8, address: Address) -> Vec<u8> {
+    let mut code = caller(opcode);
+    let args = if matches!(opcode, 0xF1 | 0xF2) { 5 } else { 4 };
+    code[args + 1..args + 21].copy_from_slice(address.as_slice());
+    code
+}
+
+/// **El caso simétrico: la cuenta de la precompile tiene un designator.** La delegación
+/// se resuelve antes de decidir si corre una precompile, así que corre el delegado, con
+/// lo mismo que cualquier otra cuenta delegada: resultado, storage y gas. La única
+/// diferencia es la temperatura, y la access list la iguala.
+#[test]
+fn a_precompile_whose_own_account_delegates_is_any_other_delegated_account() {
+    for spec in FORKS {
+        for id in ids(spec) {
+            let precompile = precompile(id);
+            for target in [BEHIND, self::precompile(2), precompile, SENDER] {
+                let runs = |main: &[u8], to: Address| {
+                    let tx = Transaction {
+                        tx_type: TxType::Eip2930,
+                        access_list: vec![AccessListItem {
+                            address: DELEGATED,
+                            storage_keys: Vec::new(),
+                        }],
+                        input: Bytes::from_static(&[1; 70]),
+                        ..tx(to)
+                    };
+                    let state = delegating(precompile, target, main);
+                    match OwnVm::new().execute_tx(&tx, &env(spec), &state) {
+                        Ok(outcome) => outcome,
+                        Err(err) => panic!("{spec:?} {id:#x}: {err}"),
+                    }
+                };
+                for opcode in CALL_OPCODES {
+                    let label = format!("{spec:?} {id:#x} op {opcode:#x} a {target}");
+                    let direct = runs(&caller_of(opcode, precompile), CONTRACT);
+                    let ordinary = runs(&caller_of(opcode, DELEGATED), CONTRACT);
+                    assert_eq!(direct.result, ordinary.result, "{label}");
+                    for key in [0, 1] {
+                        let (ours, theirs) =
+                            (slot(&direct, CONTRACT, key), slot(&ordinary, CONTRACT, key));
+                        assert_eq!(ours, theirs, "{label} slot {key}");
+                    }
+                    if target == BEHIND {
+                        // `STATICCALL` no puede escribir: el delegado haltea.
+                        let status = if opcode == 0xFA { 1 } else { 2 };
+                        let seen = slot(&direct, CONTRACT, 0);
+                        let wrote = matches!(opcode, 0xF2 | 0xF4);
+                        let expected = if wrote {
+                            None
+                        } else {
+                            Some(U256::from(status))
+                        };
+                        assert!(wrote || seen == expected, "{label}: {seen:?}");
+                        let own = slot(&direct, precompile, 0);
+                        let expected = (opcode == 0xF1).then(|| U256::from(1));
+                        assert_eq!(own, expected, "{label}: el storage es de la precompile");
+                    }
+                }
+                let label = format!("{spec:?} {id:#x} tx a {target}");
+                let direct = runs(&[0], precompile);
+                let ordinary = runs(&[0], DELEGATED);
+                assert_eq!(direct.result, ordinary.result, "{label}");
+                assert_eq!(
+                    slot(&direct, precompile, 0),
+                    slot(&ordinary, DELEGATED, 0),
+                    "{label}"
+                );
+                let ran = slot(&direct, precompile, 0).is_some();
+                assert_eq!(ran, target == BEHIND, "{label}");
+            }
+        }
+    }
+}
+
+/// Antes de Prague un designator son 23 bytes cualquiera: la precompile corre.
+#[test]
+fn before_prague_the_designator_of_a_precompile_means_nothing() {
+    let identity = precompile(4);
+    let state = delegating(identity, BEHIND, &[0]);
+    let input = Bytes::from_static(b"eco");
+    let tx = Transaction {
+        input: input.clone(),
+        ..tx(identity)
+    };
+    match OwnVm::new().execute_tx(&tx, &env(Spec::Cancun), &state) {
+        Ok(outcome) => assert!(
+            matches!(&outcome.result, ExecutionResult::Success { output, .. } if *output == input),
+            "{:?}",
+            outcome.result
+        ),
+        Err(err) => panic!("{err}"),
+    }
+}
+
+/// Para decidir hay que leer la cuenta de la precompile, y para correr, al delegado. Un
+/// estado que no sirve cualquiera de los dos falla cerrado: sin eso, un witness al que
+/// le sacaran el designator haría correr la precompile.
+#[test]
+fn a_state_that_cannot_serve_the_designator_or_the_delegate_fails_closed() {
+    let identity = precompile(4);
+    let main = caller_of(0xF1, identity);
+    for unknown in [identity, BEHIND] {
+        for to in [CONTRACT, identity] {
+            for spec in FORKS {
+                let state = delegating(identity, BEHIND, &main).with_unknown_code(unknown);
+                let ran = OwnVm::new().execute_tx(&tx(to), &env(spec), &state);
+                assert!(
+                    matches!(ran, Err(VmError::Internal(InternalError::StateAccess(_)))),
+                    "{spec:?} sin {unknown}, a {to}: {ran:?}"
+                );
+            }
+        }
     }
 }

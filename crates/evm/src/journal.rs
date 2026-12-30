@@ -540,6 +540,20 @@ impl<'a> Journal<'a> {
         delegation_target(&self.code_of(addr), self.spec)
     }
 
+    /// La precompile que corre al llamar a `addr`, si corre alguna.
+    ///
+    /// Ninguna si la cuenta de esa dirección tiene un designator de EIP-7702: la
+    /// delegación se resuelve antes de decidir y, resuelta, no corre ninguna
+    /// precompile, ni la llamada ni la del delegado. En una red real la cuenta de
+    /// una precompile no tiene código; un estado inicial sí puede ponérselo.
+    pub fn precompile_to_run(&mut self, addr: Address) -> Option<u8> {
+        let id = crate::precompiles::precompile_for(addr, self.spec)?;
+        match self.delegation_of(addr) {
+            Some(_) => None,
+            None => Some(id),
+        }
+    }
+
     /// El bytecode que un frame sobre `addr` tiene que EJECUTAR: el código de
     /// la cuenta, o —si es un designator— el de la cuenta delegada.
     ///
@@ -556,13 +570,11 @@ impl<'a> Journal<'a> {
     pub fn code_to_execute(&mut self, addr: Address) -> Bytecode {
         match self.delegation_of(addr) {
             Some(target) => {
-                let code = self.bytecode_of(target);
-                let is_precompile = crate::precompiles::active_addresses(self.spec)
-                    .any(|address| address == target);
-                if is_precompile {
+                if crate::precompiles::precompile_for(target, self.spec).is_some() {
+                    self.code_of(target);
                     Bytecode::default()
                 } else {
-                    code
+                    self.bytecode_of(target)
                 }
             }
             None => self.bytecode_of(addr),

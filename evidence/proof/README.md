@@ -12,9 +12,26 @@ verified. For certainty, prove the blocks again with the same scripts.
 
 ## What these runs show
 
-The four guests are the ones pinned in `scripts/prove-block.sh` and
-`cmd/conformance/src/level3.rs`. They carry the engine with Amsterdam. Runs of
-2026-12-29, `ere` 0.20.2 images `4d21321`, SP1 v6.9.0, OpenVM v2.1.0-preview,
+**These runs used the guests pinned today.** They are the four in
+`scripts/prove-block.sh` and `cmd/conformance/src/level3.rs`, built from the sources
+of `b77c8e5` and pinned by `bf572a6`:
+
+| Guest | Bytes | sha256 |
+|---|---:|---|
+| sp1 | 1 699 816 | `1928d89961205ea0935c554a6bdbb0a9bd055167832cb1ac9bb76fe62581d72c` |
+| openvm | 9 226 760 | `b4b0270ca53ba03a4a06fb25d38801c8b61a64601a153e33ba8c83426affd542` |
+| zisk | 1 579 032 | `6f75a2d708ee61a90cf4a43f1fcffd8b3488892aa315e4618ba8748c7ddb237e` |
+| pico | 1 610 696 | `06c8037f8e25d2ff47e9d925b6ac12d8d6f68ee890d4150ef1014124fdf45e16` |
+
+They carry the engine with Amsterdam, but not the engine of this tree. Later it
+changed in what it does when the account of a precompile holds code or an EIP-7702
+delegation, and the mainnet schedule was reviewed only up to an earlier date. No
+account of a mainnet precompile holds code, so the first change is only reachable
+from a made-up initial state. `scripts/guest-sources-digest.sh` reports that the
+guests have to be built and pinned again. When they are, these logs stay as the
+record of the four ELFs above.
+
+Runs of 2026-12-29, `ere` 0.20.2 images `4d21321`, SP1 v6.9.0, OpenVM v2.1.0-preview,
 ZisK v1.4.0-alpha, Pico v3.1.5.
 
 - **GPU box:** one NVIDIA A100 40 GB, 12 vCPU, 83 GiB of RAM, 75 GiB per container.
@@ -111,8 +128,8 @@ extract them. The two mainnet inputs are not versioned; the logs give their sha2
 
 ## Logs of earlier guests
 
-These name at least one ELF that was replaced. They remain a record of what those
-binaries did and say nothing about the pinned guests. `--verificar-log` rejects
+These name at least one ELF older than the four above. They remain a record of what
+those binaries did and say nothing about later guests. `--verificar-log` rejects
 all of them.
 
 | File | ELFs cited | Replaced in |

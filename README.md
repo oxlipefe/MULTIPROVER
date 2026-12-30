@@ -84,7 +84,9 @@ The differential oracle has repeatedly corrected our own reading of the specific
 
 ## What has been proved
 
-The engine runs as a zkVM guest on four backends. These runs of 2026-12-29 used the guests pinned today, one run each. A time means the backend proved the block.
+The engine runs as a zkVM guest on four backends. These runs are of 2026-12-29, one each. A time means the backend proved the block.
+
+**These runs used the guests pinned today.** The engine in this tree changed after those guests were built, so they are due to be built again. [What changed](evidence/proof/README.md#what-these-runs-show)
 
 | Block | Gas | Hardware | SP1 | ZisK | OpenVM | Pico | Log |
 |---|---:|---|---|---|---|---|---|
@@ -112,10 +114,10 @@ Stated plainly, because credibility is worth more than a good-looking table:
 
 - **Passing the official tests is not a proof of correctness.** The counts above cover Paris to Amsterdam, the blob-parameter forks and the transitions mainnet crosses. Forks before Paris are out of scope.
 - **Amsterdam is not live on mainnet.** It activates on 2027-01-26. Until then there is no mainnet block of that fork to test against.
-- **Some edges are known and not covered by any official test.** During a system call, `GASPRICE` returns 0, as in `revm`, while the executable spec returns the base fee. Gas prices from 2^128 up are rejected when the transaction is decoded. A blob base fee that does not fit in 128 bits stops with an internal error.
-- **`revm` is not the judge everywhere.** In three rules it departs from the specification, and this engine follows the specification. The differential prints them with every verdict.
+- **Some edges are known and not covered by any official test.** During a system call, `GASPRICE` returns 0, as in `revm`, while the executable spec returns the base fee; and a contract created and destroyed there disappears, while the spec keeps it. A test lists both and fails if either changes. Gas prices from 2^128 up are rejected when the transaction is decoded. A blob base fee that does not fit in 128 bits stops with an internal error.
+- **`revm` is not the judge everywhere.** In five rules it departs from the specification, and this engine follows the specification. The differential prints them with every verdict.
 - **"Formally verifiable" is mostly a design constraint.** Nine Kani proofs cover the gas and memory-expansion arithmetic of the interpreter. They do not run in CI, and nothing else is formally verified.
-- **The mainnet schedule expires on purpose.** It was reviewed up to 2027-01-31; after that date the consumer policy refuses every block until someone reviews it again.
+- **The mainnet schedule expires on purpose.** It was reviewed up to 2027-01-27 00:00 UTC, nine hours after Amsterdam activates, because another execution fork has a tentative date around then. After that the consumer policy refuses every block until someone reviews it again.
 - **Proving is demonstrated on a handful of blocks, not in production.** See [What has been proved](#what-has-been-proved) for what failed and what was never run.
 
 ## Building

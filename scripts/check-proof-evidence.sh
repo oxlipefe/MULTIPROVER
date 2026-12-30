@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# La evidencia de proving versionada, contra los ELF pineados y contra sí misma.
+# La evidencia de proving versionada, contra los guests que dice haber probado y
+# contra sí misma.
 #
 #   bash scripts/check-proof-evidence.sh
 #   bash scripts/check-proof-evidence.sh --manifiesto > evidence/proof/SHA256SUMS
 #
 # No prueba nada ni levanta contenedores: lee `evidence/proof/`. Exige que
-#   1. los pines de `prove-block.sh` y de `level3.rs` sean los mismos;
-#   2. cada log vigente cite solo ELF pineados, y ningún log viejo los cite todos;
+#   1. los pines de `prove-block.sh` y de `level3.rs` sean los mismos, y los README
+#      digan si la evidencia es de los guests pineados o de unos ya reemplazados;
+#   2. cada log vigente cite solo los ELF de `GUESTS`, y ningún log viejo cite
+#      uno de esos ni uno pineado;
 #   3. los journals de un mismo bloque sean idénticos entre backends y entre
 #      logs, e iguales al caso congelado cuando lo hay;
 #   4. los logs verdes pasen `--verificar-log`, y dejen de pasar con un nibble del
@@ -31,6 +34,21 @@ MANIFIESTO=$DIR/SHA256SUMS
 TODOS=sp1,openvm,zisk,pico
 # Las filas de la tabla del README de la raíz, que no trae el caso congelado.
 FILAS_README=9
+
+# Los guests que corrieron los logs vigentes: backend | bytes | sha256. Los pineados
+# hoy pueden ser otros: re-pinear no edita los logs ni vuelve a probar nada, así que
+# estas filas se cambian solo junto con los logs de una corrida nueva.
+GUESTS_FUENTES=b77c8e5 # el commit de cuyas fuentes salieron
+GUESTS_PIN=bf572a6     # el commit que los pineó
+GUESTS="
+sp1|1699816|1928d89961205ea0935c554a6bdbb0a9bd055167832cb1ac9bb76fe62581d72c
+openvm|9226760|b4b0270ca53ba03a4a06fb25d38801c8b61a64601a153e33ba8c83426affd542
+zisk|1579032|6f75a2d708ee61a90cf4a43f1fcffd8b3488892aa315e4618ba8748c7ddb237e
+pico|1610696|06c8037f8e25d2ff47e9d925b6ac12d8d6f68ee890d4150ef1014124fdf45e16
+"
+# Lo que los dos README tienen que decir según los pineados sean esos o no.
+SON_LOS_PINEADOS="These runs used the guests pinned today."
+YA_REEMPLAZADOS="None of these runs used a guest pinned today."
 
 # log | verde o rojo | bloque | alcance | los que publican una prueba (- = nadie)
 # El bloque es `congelado`, `mainnet:<hash>` o `caso:<ruta que cita el log>=<fixture>`:
@@ -93,7 +111,11 @@ celda() { # $1=log $2=backend $3=1 si lleva la memoria
 echo "== los pines =="
 pin() { sed -n "s/^$1=\([0-9a-f]\{64\}\)$/\1/p" scripts/prove-block.sh; }
 pin_rs() { grep -A1 "^pub const $1: &str" cmd/conformance/src/level3.rs | grep -oE '[0-9a-f]{64}' || true; }
-PINES=""
+PINES=""; DE_LOS_LOGS=""; TAMANOS=""; IGUALES=0
+while IFS='|' read -r b n h; do
+  [[ -n "$b" ]] || continue
+  DE_LOS_LOGS="$DE_LOS_LOGS $b=$h"; TAMANOS="$TAMANOS $b=$n"
+done <<< "$GUESTS"
 for par in \
   sp1:ELF_SHA256_ESPERADO:ELF_CON_PATCH_SHA256 \
   openvm:ELF_OPENVM_SHA256_ESPERADO:ELF_OPENVM_SHA256 \
@@ -103,6 +125,24 @@ for par in \
   a=$(pin "$sh"); c=$(pin_rs "$rs")
   if [[ ${#a} -eq 64 && "$a" == "$c" ]]; then bien "$b $a"; else malo "$b: receta '$a', level3 '$c'"; fi
   PINES="$PINES $b=$a"
+  [[ "$DE_LOS_LOGS " != *" $b=$a "* ]] || IGUALES=$((IGUALES + 1))
+done
+case $IGUALES in
+  4) dicen=$SON_LOS_PINEADOS; callan=$YA_REEMPLAZADOS ;;
+  0) dicen=$YA_REEMPLAZADOS; callan=$SON_LOS_PINEADOS ;;
+  *) dicen=""; callan=""; malo "$IGUALES de los 4 guests de los logs siguen pineados: se re-pinean juntos" ;;
+esac
+for x in "$DIR/README.md" README.md; do
+  # Una frase puede estar partida en dos líneas.
+  texto=$(tr '\n' ' ' < "$x")
+  if [[ -n "$dicen" && "$texto" == *"$dicen"* && "$texto" != *"$callan"* ]]; then
+    bien "$x: \"$dicen\""
+  else
+    malo "$x: no dice (o contradice) \"$dicen\""
+  fi
+done
+for x in "$GUESTS_FUENTES" "$GUESTS_PIN" $(tr ' ' '\n' <<< "$DE_LOS_LOGS" | sed -n 's/^.*=//p'); do
+  grep -qF -- "\`$x\`" "$DIR/README.md" || malo "$DIR/README.md no nombra \`$x\`"
 done
 
 # La receta contrasta el caso por la ruta que el log cita, así que corre sobre
@@ -112,6 +152,19 @@ trap 'rm -rf "${TMP:?}"' EXIT
 mkdir -p "$TMP/$DIR" "$TMP/blk" "$TMP/$FX"
 cp -R scripts "$TMP/scripts"
 cp -R "$FX"/guest* "$TMP/$FX/"
+# Y con los pines de los guests que corrieron: contra los de hoy la receta rechaza
+# todo log de un guest reemplazado, que es lo que tiene que hacer.
+for par in sp1:ELF openvm:ELF_OPENVM zisk:ELF_ZISK pico:ELF_PICO; do
+  IFS=: read -r b v <<< "$par"
+  h=$(sed -n "s/^$b=//p" <<< "${DE_LOS_LOGS// /$'\n'}"); n=$(sed -n "s/^$b=//p" <<< "${TAMANOS// /$'\n'}")
+  sed "s/^${v}_SHA256_ESPERADO=.*/${v}_SHA256_ESPERADO=$h/; s/^${v}_BYTES_ESPERADOS=.*/${v}_BYTES_ESPERADOS=$n/" \
+    "$TMP/scripts/prove-block.sh" > "$TMP/receta.sh"
+  mv "$TMP/receta.sh" "$TMP/scripts/prove-block.sh"
+  if ! grep -qx "${v}_SHA256_ESPERADO=$h" "$TMP/scripts/prove-block.sh" \
+    || ! grep -qx "${v}_BYTES_ESPERADOS=$n" "$TMP/scripts/prove-block.sh"; then
+    malo "$b: la receta no tomó el ELF de los logs"
+  fi
+done
 for x in 1tx medio cargado; do cp -R "$FX/guest-amsterdam-$x" "$TMP/blk/ams-$x"; done
 receta() { (cd "$TMP" && bash scripts/prove-block.sh --verificar-log "$@") > "$TMP/salida" 2>&1; }
 
@@ -127,9 +180,9 @@ while IFS='|' read -r f color bloque alcance prueban; do
   malos=0; filas=0
   while read -r b sha; do
     filas=$((filas + 1))
-    [[ " $PINES " == *" $b=$sha "* ]] || malos=$((malos + 1))
+    [[ "$DE_LOS_LOGS " == *" $b=$sha "* ]] || malos=$((malos + 1))
   done < <(awk '$1 == "backend" { b = $2 } $1 == "elf" { s = $NF; sub(/\)$/, "", s); print b, s }' "$log")
-  if [[ $filas -eq $n && $malos -eq 0 ]]; then bien "$n ELF, los pineados"; else malo "ELF: $filas filas, $malos sin pin, se esperaban $n"; fi
+  if [[ $filas -eq $n && $malos -eq 0 ]]; then bien "$n ELF, los de \`GUESTS\`"; else malo "ELF: $filas filas, $malos de otro guest, se esperaban $n"; fi
 
   # Un backend que falló no publica journal: en un log rojo son los que probaron.
   nj=$n; [[ "$color" == verde ]] || nj=$np
@@ -226,8 +279,8 @@ for p in "$DIR"/*.txt "$DIR"/verify/*.txt "$DIR"/failures/*.txt; do
     grep -qF "\`$f\`" "$DIR/README.md" || malo "$f no está en el README"
   elif [[ "$p" == "$DIR/$f" ]] && declarado "$VIEJOS" "$f"; then
     grep -qF "\`$f\`" "$DIR/README.md" || malo "$f no está en el README"
-    for par in $PINES; do
-      ! grep -qF "${par#*=}" "$p" || malo "$f está declarado viejo y cita un ELF pineado"
+    for par in $PINES $DE_LOS_LOGS; do
+      ! grep -qF "${par#*=}" "$p" || malo "$f está declarado viejo y cita un ELF pineado o de los logs vigentes"
     done
   else
     malo "$p no está declarado"
@@ -289,4 +342,4 @@ else
 fi
 
 echo
-if [[ $MAL -eq 0 ]]; then echo "RESULTADO: la evidencia es coherente."; else echo "RESULTADO: ROJO."; exit 1; fi
+if [[ $MAL -eq 0 ]]; then echo "RESULTADO: la evidencia es coherente. $dicen"; else echo "RESULTADO: ROJO."; exit 1; fi

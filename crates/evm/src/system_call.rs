@@ -140,7 +140,7 @@ fn run_system_call(
     //   de una tx (`execution-specs`, `process_message_call`): si el código
     //   crudo es un designador, corre el código del delegado, en el contexto
     //   del destino. Las precompiles no se despachan en este frame: delegar a
-    //   una precompile ejecuta el código de su cuenta (vacío) y termina en
+    //   una precompile corre código vacío (`Journal::code_to_execute`) y termina en
     //   éxito sin efecto. Si el delegado también es un designador, sus 23
     //   bytes se ejecutan crudos y haltean.
     if journal.code_of(to).is_empty() {

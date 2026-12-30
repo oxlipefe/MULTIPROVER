@@ -142,6 +142,10 @@ guest-pico keccak 0.1.6 crates.io
 EOF
 )}"
 
+# ¿`$1` tiene `$2` como línea entera? Sin tubería: `grep -q` corta al encontrarla, y con
+# `pipefail` el SIGPIPE del que le escribe haría falsa una respuesta que es cierta.
+tiene_linea() { grep -qxF -- "$2" <<<"$1"; }
+
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -245,13 +249,13 @@ for lock in "$ROOT"/crates/guest-*/Cargo.lock; do
       fi
       en_raiz="$(awk -v n="$nombre" '$1 == n { printf "%s(%s) ", $2, $3 }' "$TMP/raiz")"
       tc="${fuente#*\?tag=}"
-      if [ "$tc" != "$fuente" ] && printf '%s\n' "$pins" | grep -qxF "$nombre=$tc"; then
+      if [ "$tc" != "$fuente" ] && tiene_linea "$pins" "$nombre=$tc"; then
         echo "DIVERGENCIA DECLARADA (crypto-configs.toml): $guest resuelve $nombre $version de $fuente (motor en la raíz: ${en_raiz:-ausente})"
         aceptadas+=("$guest $nombre $version (patch pineado)")
         por_config=$((por_config + 1))
         continue
       fi
-      if printf '%s\n' "$DECLARADAS" | grep -qxF "$guest $nombre $version $fuente"; then
+      if tiene_linea "$DECLARADAS" "$guest $nombre $version $fuente"; then
         echo "DIVERGENCIA DECLARADA: $guest resuelve $nombre $version de $fuente (motor en la raíz: ${en_raiz:-ausente})"
         aceptadas+=("$guest $nombre $version")
         usadas="$usadas$guest $nombre $version $fuente"$'\n'
@@ -264,7 +268,7 @@ for lock in "$ROOT"/crates/guest-*/Cargo.lock; do
   # Los paquetes de consenso del lock que el motor de este guest NO consume.
   while read -r nombre version fuente; do
     [ -n "$nombre" ] || continue
-    if printf '%s\n' "$FORKS_DE_PLATAFORMA" | grep -qxF "$guest $nombre $version $fuente"; then
+    if tiene_linea "$FORKS_DE_PLATAFORMA" "$guest $nombre $version $fuente"; then
       echo "FORK DE PLATAFORMA DECLARADO: $guest $nombre $version de $fuente (fuera del cierre del motor)"
       forks_vistos="$forks_vistos$guest $nombre $version $fuente"$'\n'
       continue
@@ -291,7 +295,7 @@ fi
 
 while read -r linea; do
   [ -n "$linea" ] || continue
-  if ! printf '%s' "$usadas" | grep -qxF "$linea"; then
+  if ! tiene_linea "$usadas" "$linea"; then
     echo "FAIL DECLARACIÓN HUÉRFANA: '$linea' no corresponde a ninguna divergencia; borrala"
     fallas=$((fallas + 1))
   fi
@@ -299,7 +303,7 @@ done <<<"$DECLARADAS"
 
 while read -r linea; do
   [ -n "$linea" ] || continue
-  if ! printf '%s' "$forks_vistos" | grep -qxF "$linea"; then
+  if ! tiene_linea "$forks_vistos" "$linea"; then
     echo "FAIL FORK HUÉRFANO: '$linea' no aparece fuera del cierre del motor de su guest; borralo"
     fallas=$((fallas + 1))
   fi

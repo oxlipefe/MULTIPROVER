@@ -99,6 +99,25 @@ pub const DELIBERATE_DIVERGENCES: &[DeliberateDivergence] = &[
                     (`scripts/spec-oracle.sh`): ejecuta `0xEF`, haltea, y rechaza a todo \
                     remitente con código. EEST no lo cubre en esos forks",
     },
+    DeliberateDivergence {
+        rule: "delegación de EIP-7702 a una precompile cuya cuenta tiene código: corre \
+               código vacío, ni la precompile ni lo guardado ahí",
+        revm_behaviour: "revm (43.0.3) ejecuta el código guardado en la cuenta de la precompile. \
+                         Solo se ve con un estado inicial que se lo ponga: en una red real \
+                         esa cuenta no tiene código",
+        judged_by: "los fixtures oficiales posteriores a `tests@v21.0.3` \
+                    (`test_set_code_to_precompile`, con código y con designator en la \
+                    precompile): 288 `state_test` de Amsterdam en que revm no da el root",
+    },
+    DeliberateDivergence {
+        rule: "una precompile cuya propia cuenta delega (EIP-7702): corre el código del \
+               delegado y no la precompile",
+        revm_behaviour: "revm (43.0.3) corre la precompile sin mirar el código de su cuenta. \
+                         Solo se ve con un estado inicial que se lo ponga",
+        judged_by: "la spec ejecutable de Prague, Osaka y Amsterdam: resuelve la delegación \
+                    antes de decidir si corre una precompile. Ningún fixture oficial lo \
+                    cubre; `fixtures/spec-judged/` tiene casos que ella juzgó",
+    },
 ];
 
 /// Lo que el diferencial no puede ver, con quién lo cubre.

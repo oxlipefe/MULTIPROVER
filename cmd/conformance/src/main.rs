@@ -17,6 +17,8 @@ mod fuzz;
 #[cfg(test)]
 mod guest_digest_tests;
 mod import;
+#[cfg(test)]
+mod later_fixtures_tests;
 mod level3;
 mod level3_known;
 mod oracle;
@@ -24,6 +26,7 @@ mod ratchet;
 mod record;
 mod revision;
 mod runner;
+mod spec_divergences;
 mod stateless;
 mod trace_diff;
 mod witness_build;
@@ -732,6 +735,7 @@ fn run_eest_blockchain() -> ExitCode {
         }
     };
     blockchain::eest::print_report(&report);
+    spec_divergences::print_spec_divergences();
     if let Err(e) = eest::write_failures(&report.failures) {
         eprintln!("[FAIL] {e}");
         return ExitCode::FAILURE;

@@ -1561,7 +1561,8 @@ mod tests {
         };
         assert_eq!(commit, super::COMMIT_DEL_DRIVER);
         // Compilado adentro del repo hay git: el valor es un commit corto, no
-        // el texto de "sin git".
+        // el texto de "sin git". Con cambios sin commitear lleva la marca.
+        let commit = commit.strip_suffix("-sucio").unwrap_or(commit);
         assert_eq!(commit.len(), 7, "{commit}");
         assert!(commit.chars().all(|c| c.is_ascii_hexdigit()), "{commit}");
     }

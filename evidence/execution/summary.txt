@@ -1,0 +1,43 @@
+EXECUTION ONLY: none of these runs produced or verified a proof.
+
+# Runs of 2026-12-30 on an ARM Mac. The README next to this file explains the columns.
+# guest | backend | bytes | sha256
+guest | sp1 | 1700560 | 68c49aaafcfd126f9d0179576836b86aa06a101e838957962cd87c02709c3289
+guest | openvm | 9227688 | 3f25fa09254a5a5af01296993196b8e54e2ee9d48a01e593e70e8027112deb31
+guest | zisk | 1579216 | 5bd445efed56de85f0f39890cdac8f96a5ed9e992f9836b58fb17e0abc0a3697
+guest | pico | 1610840 | f2cf38e28fca7f655ce4a0d2fe9520ba23e2102020376a69abf78a69643506c0
+
+# mainnet | number | block hash (three of the 12 blocks)
+mainnet | 26235156 | 0xa9533744986888244d786721fc0506984585de242dc3d4e0db6d8337abe75bc4
+mainnet | 26235168 | 0x07cddb3b33def263e86256977358a0313899e16a31aaae2e3444368e68da60c9
+mainnet | 24628611 | 0x7eefb29f956090fd9736cc4d601dce87d6bab3d0c91ef75419867c023ac65526
+
+# run | backend | step | agree | cases | log | sha256 of the log | command
+# refused | backend | what | refused | inputs | log | sha256 of the log | command
+run | sp1 | kat | 22 | 22 | sp1-kat.log | beb2b8b31881c8df5acea39bff4af0956b8c829ffba0c82b68407e9e5cdc3ec5 | zkvm kat --backend sp1 --elf target/guest-sp1.elf
+run | sp1 | blocks | 12 | 12 | sp1-bloques.log | bd8b0cc7a14a36a695173f1d1b5257bc099e57a0ec017796a4d4580dcf44756a | lote sp1 target/guest-sp1.elf <12 blocks>
+run | sp1 | newer-cases | 3496 | 3496 | sp1-l3nuevos.log | 0a945218ca566de02aa68bd4da6f587b0f028e1b9f6d0a1f2c3062ce0113a425 | lote sp1 target/guest-sp1.elf <3496 cases>
+run | sp1 | level3 | 13869 | 13869 | sp1-l3.log | f6de334a503e4e158b24834642bca340f60f1c99da24ec7da98e58b9ba7411ff | conformance --level3 --backend sp1
+run | sp1 | level3-outside | 233 | 233 | sp1-l233.log | 2d5ab38329e1a45523ee342d37dbd2cb7e831c5c02deb318e2a17c9405758aae | lote sp1 target/guest-sp1.elf <233 cases>
+refused | sp1 | forged-signature | 1 | 1 | sp1-negfirma.log | 85a7559aa15dd540b6ef5a8ccf40f74753002a4f71541bb7671d25be769c7da9 | zkvm run --backend sp1 --elf target/guest-sp1.elf --mode 0 --mutar-firma
+refused | sp1 | test-chain-block-by-the-mainnet-policy | 1 | 1 | sp1-ams.log | 586fea3c91a555804af6c78f841da6898d5633dffcb927cc63688116c885e35d | zkvm run --backend sp1 --elf target/guest-sp1.elf --mode 0 --input <guest-amsterdam> --expect-block-hash 0xcbbf46f8e7e22145…
+run | openvm | kat | 22 | 22 | openvm-kat.log | ca2ecb3b97a668518819f2088c44f69db29c2293f54421b23ab06f49eb26ad53 | zkvm kat --backend openvm --elf target/guest-openvm.elf
+run | openvm | blocks | 12 | 12 | openvm-bloques.log | b9087b5b7b4a809e73143b8a9e646a9c6accfe4d88c5fbc96609acddafc0dce4 | lote openvm target/guest-openvm.elf <12 blocks>
+run | openvm | newer-cases | 3496 | 3496 | openvm-l3nuevos.log | 9028141a965ee164d04a10d240836b9b9a83a25e0efb87aa18088aa7cc310334 | lote openvm target/guest-openvm.elf <3496 cases>
+run | openvm | level3 | 13869 | 13869 | openvm-l3.log | b7dd023743187608b89704d87f3b60e8a090956b84c8627f761a1bda4595db68 | conformance --level3 --backend openvm
+run | openvm | level3-outside | 233 | 233 | openvm-l233.log | 9c04d33d9ad476507c48015efb7a9dd6539d42dc138e51f0f35a619b4c2f8a6a | lote openvm target/guest-openvm.elf <233 cases>
+refused | openvm | forged-signature | 1 | 1 | openvm-negfirma.log | 4e8d0329d244edf84a8ec09cdd3b9012ef18ccef629b7a75daffdab6d4657e73 | zkvm run --backend openvm --elf target/guest-openvm.elf --mode 0 --mutar-firma
+refused | openvm | test-chain-block-by-the-mainnet-policy | 1 | 1 | openvm-ams.log | 272c9221a8daa215a42fda54cd7a1ddf86c683708bb7e71341d00ae9c5d28584 | zkvm run --backend openvm --elf target/guest-openvm.elf --mode 0 --input <guest-amsterdam> --expect-block-hash 0xcbbf46f8e7e22145…
+run | pico | kat | 22 | 22 | pico-kat.log | ca402aa463b6d8f1667445c7d351886e8e1c1426fab987d9fe85ce5022b34480 | zkvm kat --backend pico --elf target/guest-pico.elf
+run | pico | blocks | 12 | 12 | pico-bloques.log | 6f18f45396bd1d8025fcabca9b6fe06744aa7628797fbbf505d0037668a3d419 | lote pico target/guest-pico.elf <12 blocks>
+run | pico | newer-cases | 3496 | 3496 | pico-l3nuevos.log | 513fbef310528dd994613f60ba7aed0808ce4289acba975a9efaf63af6900b73 | lote pico target/guest-pico.elf <3496 cases>
+run | pico | level3 | 13869 | 13869 | pico-l3.log | 6300a4eb0c69ccaf7e2b53ca23046c8ea73b5a9aa31605de684f934389e141f9 | conformance --level3 --backend pico
+run | pico | level3-outside | 233 | 233 | pico-l233.log | 97a94130a7ddfb47a5793a9304060b5b1751d8c0d4ad8f5ebbcc623018e324b6 | lote pico target/guest-pico.elf <233 cases>
+refused | pico | forged-signature | 1 | 1 | pico-negfirma.log | c054f0c4d5ca3634c57ef7547513246d29a40d30758155099a109a3ac9aedf13 | zkvm run --backend pico --elf target/guest-pico.elf --mode 0 --mutar-firma
+refused | pico | test-chain-block-by-the-mainnet-policy | 1 | 1 | pico-ams.log | 8c5fd2077b9b34bbeae2d0734c152b3e92ebcd536982ea53e7ff5899bc0e501e | zkvm run --backend pico --elf target/guest-pico.elf --mode 0 --input <guest-amsterdam> --expect-block-hash 0xcbbf46f8e7e22145…
+run | zisk | blocks | 12 | 12 | zisk-bloques.log | bb7f8194c7e53b3d293e3bccb959f17158efbdfd1094cac552fe5f65754b199f | zisk-lote target/guest-zisk.elf <12 blocks>
+run | zisk | newer-cases | 2118 | 2118 | zisk-st.log | d49a73058b0080c3c9c9677ba716049e785fea07c5910ae356fad3989c94e361 | zisk-lote target/guest-zisk.elf <2118 cases>
+run | zisk | newer-cases | 1378 | 1378 | zisk-other.log | 94f88b0df3bf793e37aef533bdaf242a7cd5a2fbe5bf80fb7f6fb78c2ae2b7ad | zisk-lote target/guest-zisk.elf <1378 cases>
+run | zisk | level3 | 13869 | 13869 | zisk-l3.log | 78d28e167bb5b7dc9141c4f8caaed47b92e5e72746730dd586abef03e93e1448 | zisk-lote target/guest-zisk.elf <14102 cases>
+run | zisk | level3-outside | 233 | 233 | zisk-l3.log | 78d28e167bb5b7dc9141c4f8caaed47b92e5e72746730dd586abef03e93e1448 | zisk-lote target/guest-zisk.elf <14102 cases>
+refused | zisk | forged-signature-truncated-or-empty | 4 | 4 | zisk-neg.log | 02ae4b72b8f7215c24a279a4fe0b19063e569e96c79c468e26f4e2874408129d | zisk-lote target/guest-zisk.elf <4 broken inputs and 2 controls>

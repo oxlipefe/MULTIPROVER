@@ -321,3 +321,27 @@ misma fracción que usa el motor, así que una fila equivocada daría el mismo
 resultado en los dos lados. El juez de esos números es el `blobSchedule` que
 declaran los `blockchain_test` de EEST, contra el que el harness contrasta la
 tabla del motor en cada caso.
+
+## `amsterdam-state-gas/`
+
+El gas de estado de Amsterdam (EIP-8037) cuando algo falla: de qué bolsa salió, a cuál
+vuelve y qué alcanza a pagar después el que sigue corriendo. Los genera
+`scripts/gen-amsterdam-state-gas-fixtures.py`; 177 corridas:
+
+- `reservoir`: el gas que pasa el tope de 2^24 es reservorio y `GAS` no lo ve. Con 0, uno
+  menos que un slot, un slot justo, uno más y varios.
+- `nested-failures`: C llama a D y D a E; cada uno escribe un slot, y D o E terminan
+  bien, con `REVERT` o con un halt.
+- `failed-create`: un `CREATE` que falla (sin fondos, por el nonce, revert, halt, código
+  inválido) y lo que queda para el que lo pidió.
+- `delegation-out-of-gas`: una tx tipo 4 cuyas autorizaciones no se pueden pagar enteras,
+  y una autoridad que solo tiene storage.
+- `signed-division`: `SDIV` y `SMOD` de MIN y sus vecinos entre −1 y divisores chicos. No es gas: está acá
+  porque un host que no trate ese caso aparte aborta.
+
+El otro juez es la spec ejecutable (`scripts/spec-oracle.sh`), que coincide en todos.
+
+**Auditoría de los `[SAME]`:** cada caso guarda en storage el `GAS` que ve y el resultado
+de cada llamada, así que un error de bolsa cambia el estado y no solo el total. En los
+`CREATE` que terminan en halt con 3 M de gas muere también el que llama; con los otros
+límites sobrevive y se ve qué le queda.

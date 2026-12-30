@@ -11,9 +11,9 @@
 //! El corpus de regresión es la **unión** de tres orígenes, y ninguno de los
 //! tres cubre a los otros dos:
 //!
-//! 1. `fixtures/diff/` — los 22 sets diferenciales, un caso por regla de
+//! 1. `fixtures/diff/` — los 25 sets diferenciales, un caso por regla de
 //!    consenso que alguna vez se rompió o se puso a prueba. `--diff` ya los
-//!    corre, pero los corre en 22 procesos y **sin clasificar contra el
+//!    corre, pero los corre en 25 procesos y **sin clasificar contra el
 //!    inventario**;
 //! 2. `fixtures/fuzz-seeds/` — el corpus dirigido, que hoy **no está
 //!    en el gate por ningún camino**: solo lo toca `--fuzz --directed`;
@@ -40,7 +40,7 @@ use std::path::{Path, PathBuf};
 use crate::fixture::spec_for_fork;
 use crate::fuzz::seeds::{SeedCase, normalize_seed};
 
-/// Los 24 sets diferenciales, enumerados a mano y **contrastados contra el
+/// Los 25 sets diferenciales, enumerados a mano y **contrastados contra el
 /// disco**.
 ///
 /// Enumerarlos parece redundante con leer el directorio, y no lo es: leerlo
@@ -50,6 +50,7 @@ use crate::fuzz::seeds::{SeedCase, normalize_seed};
 /// enumera en vez de usar un glob: `diff::run_dir` no recursa.
 pub const HISTORICAL_DIFF_SETS: &[&str] = &[
     "access-list",
+    "amsterdam-state-gas",
     "arithmetic",
     "blake2f",
     "blob-schedule",
@@ -82,14 +83,14 @@ pub const HISTORICAL_DIFF_SETS: &[&str] = &[
 /// listas es un error, no un descubrimiento.
 pub const NON_ENGINE_DIFF_SETS: &[&str] = &["tx-signature"];
 
-/// El piso de corridas del corpus de regresión: **417** del diferencial + **84**
+/// El piso de corridas del corpus de regresión: **594** del diferencial + **84**
 /// del corpus dirigido, los dos medidos.
 ///
 /// Es un piso y no una igualdad porque el trinquete solo crece. Que sea un piso
 /// **medido** es lo que le da sentido: sin él, "el corpus de regresión está
 /// sembrado" sería una afirmación que nadie puede falsificar, y un corpus vacío
 /// pasaría el barrido en 0 s con toda tranquilidad.
-pub const MIN_REGRESSION_CASES: usize = 501;
+pub const MIN_REGRESSION_CASES: usize = 678;
 
 /// Un caso del corpus de regresión, con **de dónde salió**. El origen no es
 /// adorno: cuando un caso vuelve a divergir, lo primero que hace falta saber es
@@ -318,7 +319,7 @@ mod tests {
     const EARLY_DELEGATION_CASES: usize = 32;
 
     /// El corpus de regresión está SEMBRADO: los
-    /// 22 sets históricos, el corpus dirigido y el trinquete, por encima del
+    /// 25 sets históricos, el corpus dirigido y el trinquete, por encima del
     /// piso medido. Un loop de regresión con corpus vacío corre en 0 s, sale
     /// verde y deja volver a pasar cualquier bug ya cazado.
     #[test]

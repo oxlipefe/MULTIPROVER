@@ -356,8 +356,9 @@ fn open_frame(
     // Las precompiles ACTIVAS EN ESTE FORK arrancan WARM desde el inicio de la
     // tx (`Journal::prewarm_tx`, EIP-2929) — acá solo se resuelve, sin tocar el
     // accessed set de nuevo. Una dirección del rango que todavía no se activó
-    // no entra por acá: es una cuenta vacía normal y cae al camino de abajo.
-    if let Some(id) = crate::precompiles::precompile_for(inputs.code_address, spec) {
+    // no entra por acá: es una cuenta vacía normal y cae al camino de abajo. Una
+    // cuya cuenta tiene un designator tampoco: corre el código del delegado.
+    if let Some(id) = journal.precompile_to_run(inputs.code_address) {
         return Ok(FrameOpening::Resolved(resolve_precompile(
             journal, checkpoint, id, inputs, spec,
         )));

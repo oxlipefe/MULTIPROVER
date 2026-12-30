@@ -540,6 +540,22 @@ impl<'a> Journal<'a> {
         delegation_target(&self.code_of(addr), self.spec)
     }
 
+    /// La precompile que corre al llamar a `addr`, si corre alguna.
+    ///
+    /// Ninguna si la cuenta de esa dirección tiene un designator de EIP-7702: la
+    /// delegación se resuelve antes de decidir y, resuelta, no corre ninguna
+    /// precompile, ni la llamada ni la del delegado. En una red real la cuenta de
+    /// una precompile no tiene código; un estado inicial sí puede ponérselo.
+    pub fn precompile_to_run(&mut self, addr: Address) -> Option<u8> {
+        let id = crate::precompiles::precompile_for(addr, self.spec)?;
+        if self.delegation_of(addr).is_some() {
+            return None;
+        }
+        #[cfg(feature = "observe-precompiles")]
+        crate::precompiles::observe::anotar(id);
+        Some(id)
+    }
+
     /// El bytecode que un frame sobre `addr` tiene que EJECUTAR: el código de
     /// la cuenta, o —si es un designator— el de la cuenta delegada.
     ///
@@ -548,9 +564,21 @@ impl<'a> Journal<'a> {
     /// y se ejecutan literalmente, lo que haltea de inmediato (`0xEF` no es un
     /// opcode válido — EIP-3541/EIP-3540). Verificado contra revm
     /// (`load_account_delegated` y `create_init_frame` resuelven un nivel).
+    ///
+    /// **Una delegación a una precompile corre código vacío**, tenga lo que tenga en
+    /// el estado esa cuenta: ni la precompile ni lo guardado ahí. El código se lee
+    /// igual, porque la especificación lo lee antes de decidirlo y un witness que no
+    /// lo traiga tiene que fallar.
     pub fn code_to_execute(&mut self, addr: Address) -> Bytecode {
         match self.delegation_of(addr) {
-            Some(target) => self.bytecode_of(target),
+            Some(target) => {
+                if crate::precompiles::precompile_for(target, self.spec).is_some() {
+                    self.code_of(target);
+                    Bytecode::default()
+                } else {
+                    self.bytecode_of(target)
+                }
+            }
             None => self.bytecode_of(addr),
         }
     }

@@ -1,0 +1,912 @@
+{
+ "a_fresh_authority_runs_out_of_gas": {
+  "_comment": "La cuenta nueva se cobra al aplicar la tupla. Sin gas la tx se incluye igual, haltea, y ni la delegacion ni el nonce del que autoriza quedan.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x00",
+    "storage": {}
+   },
+   "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x00",
+    "storage": {}
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0x5920",
+    "0x3264f",
+    "0x32650",
+    "0x34978",
+    "0x3d2ed",
+    "0x3d2ee",
+    "0x1000001",
+    "0x10356a6"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "maxFeePerGas": "0x0a",
+   "maxPriorityFeePerGas": "0x00",
+   "authorizationList": [
+    {
+     "chainId": "0x01",
+     "address": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+     "nonce": "0x0",
+     "authority": "0x7777777777777777777777777777777777777777"
+    }
+   ]
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 2,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 3,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 4,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 5,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 6,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 7,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ },
+ "the_second_authorization_runs_out_of_gas": {
+  "_comment": "Alcanza para la primera tupla y no para la segunda: se deshacen las dos.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x00",
+    "storage": {}
+   },
+   "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x00",
+    "storage": {}
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0x12446",
+    "0x3f176",
+    "0x49e13",
+    "0x49e14"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "maxFeePerGas": "0x0a",
+   "maxPriorityFeePerGas": "0x00",
+   "authorizationList": [
+    {
+     "chainId": "0x01",
+     "address": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+     "nonce": "0x0",
+     "authority": "0x8888888888888888888888888888888888888888"
+    },
+    {
+     "chainId": "0x01",
+     "address": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+     "nonce": "0x0",
+     "authority": "0x7777777777777777777777777777777777777777"
+    }
+   ]
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 2,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 3,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ },
+ "a_delegation_survives_a_destination_that_stops": {
+  "_comment": "Ya aplicada, la delegacion queda aunque el destino falle, y su gas de estado no se devuelve.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x600160005500",
+    "storage": {}
+   },
+   "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x00",
+    "storage": {}
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0xf4240",
+    "0x1000000",
+    "0x10356a6",
+    "0x10f4240"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "maxFeePerGas": "0x0a",
+   "maxPriorityFeePerGas": "0x00",
+   "authorizationList": [
+    {
+     "chainId": "0x01",
+     "address": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+     "nonce": "0x0",
+     "authority": "0x7777777777777777777777777777777777777777"
+    }
+   ]
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 2,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 3,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ },
+ "a_delegation_survives_a_destination_that_reverts": {
+  "_comment": "Ya aplicada, la delegacion queda aunque el destino falle, y su gas de estado no se devuelve.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x60016000555f5ffd",
+    "storage": {}
+   },
+   "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x00",
+    "storage": {}
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0xf4240",
+    "0x1000000",
+    "0x10356a6",
+    "0x10f4240"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "maxFeePerGas": "0x0a",
+   "maxPriorityFeePerGas": "0x00",
+   "authorizationList": [
+    {
+     "chainId": "0x01",
+     "address": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+     "nonce": "0x0",
+     "authority": "0x7777777777777777777777777777777777777777"
+    }
+   ]
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 2,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 3,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ },
+ "a_delegation_survives_a_destination_that_halts": {
+  "_comment": "Ya aplicada, la delegacion queda aunque el destino falle, y su gas de estado no se devuelve.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x6001600055fe",
+    "storage": {}
+   },
+   "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x00",
+    "storage": {}
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0xf4240",
+    "0x1000000",
+    "0x10356a6",
+    "0x10f4240"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "maxFeePerGas": "0x0a",
+   "maxPriorityFeePerGas": "0x00",
+   "authorizationList": [
+    {
+     "chainId": "0x01",
+     "address": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+     "nonce": "0x0",
+     "authority": "0x7777777777777777777777777777777777777777"
+    }
+   ]
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 2,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 3,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ },
+ "the_sender_authorizes_itself_and_runs_out_of_gas": {
+  "_comment": "El nonce del sender ya subio por la tx y eso no se deshace; el que subia por la autorizacion, si.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x00",
+    "storage": {}
+   },
+   "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x00",
+    "storage": {}
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0x5920",
+    "0xe295",
+    "0xe296"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "maxFeePerGas": "0x0a",
+   "maxPriorityFeePerGas": "0x00",
+   "authorizationList": [
+    {
+     "chainId": "0x01",
+     "address": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+     "nonce": "0x1",
+     "authority": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+    }
+   ]
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 2,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ },
+ "the_destination_is_the_account_being_delegated": {
+  "_comment": "El codigo de D corre en la cuenta recien delegada.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x600160005500",
+    "storage": {}
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0x7777777777777777777777777777777777777777",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0x3d2ee",
+    "0x3dea5",
+    "0x3dea6",
+    "0xf4240",
+    "0x104d526"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "maxFeePerGas": "0x0a",
+   "maxPriorityFeePerGas": "0x00",
+   "authorizationList": [
+    {
+     "chainId": "0x01",
+     "address": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+     "nonce": "0x0",
+     "authority": "0x7777777777777777777777777777777777777777"
+    }
+   ]
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 2,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 3,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 4,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ },
+ "an_authority_with_only_storage": {
+  "_comment": "Nonce 0, balance 0, sin codigo y con un slot. La spec no le cobra la cuenta nueva: mira si la cuenta esta en el estado, no si esta vacia.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x00",
+    "storage": {}
+   },
+   "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x00",
+    "storage": {}
+   },
+   "0x7777777777777777777777777777777777777777": {
+    "nonce": "0x0",
+    "balance": "0x0",
+    "code": "0x",
+    "storage": {
+     "0x0": "0x1"
+    }
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0x105bd",
+    "0x105be",
+    "0x3d2ee"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "maxFeePerGas": "0x0a",
+   "maxPriorityFeePerGas": "0x00",
+   "authorizationList": [
+    {
+     "chainId": "0x01",
+     "address": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+     "nonce": "0x0",
+     "authority": "0x7777777777777777777777777777777777777777"
+    }
+   ]
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 2,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,1116 @@
+{
+ "create_whose_initcode_succeeds": {
+  "_comment": "La cuenta nueva se paga antes de repartir el gas del hijo y se devuelve entera si no nace; el que crea sigue y escribe.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x68600160005560205ff35f52600960175ff015156001016000555a600155600160025500",
+    "storage": {}
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0x2dc6c0",
+    "0x1000000",
+    "0x102cd2f",
+    "0x102cd30",
+    "0x10f4240"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "gasPrice": "0x0a"
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 2,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 3,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 4,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ },
+ "create2_whose_initcode_succeeds": {
+  "_comment": "La cuenta nueva se paga antes de repartir el gas del hijo y se devuelve entera si no nace; el que crea sigue y escribe.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x68600160005560205ff35f525f600960175ff515156001016000555a600155600160025500",
+    "storage": {}
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0x2dc6c0",
+    "0x1000000",
+    "0x102cd2f",
+    "0x102cd30",
+    "0x10f4240"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "gasPrice": "0x0a"
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 2,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 3,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 4,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ },
+ "create_whose_initcode_reverts": {
+  "_comment": "La cuenta nueva se paga antes de repartir el gas del hijo y se devuelve entera si no nace; el que crea sigue y escribe.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x6760016000555f5ffd5f52600860185ff015156001016000555a600155600160025500",
+    "storage": {}
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0x2dc6c0",
+    "0x1000000",
+    "0x102cd2f",
+    "0x102cd30",
+    "0x10f4240"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "gasPrice": "0x0a"
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 2,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 3,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 4,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ },
+ "create2_whose_initcode_reverts": {
+  "_comment": "La cuenta nueva se paga antes de repartir el gas del hijo y se devuelve entera si no nace; el que crea sigue y escribe.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x6760016000555f5ffd5f525f600860185ff515156001016000555a600155600160025500",
+    "storage": {}
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0x2dc6c0",
+    "0x1000000",
+    "0x102cd2f",
+    "0x102cd30",
+    "0x10f4240"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "gasPrice": "0x0a"
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 2,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 3,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 4,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ },
+ "create_whose_initcode_halts": {
+  "_comment": "La cuenta nueva se paga antes de repartir el gas del hijo y se devuelve entera si no nace; el que crea sigue y escribe.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x656001600055fe5f526006601a5ff015156001016000555a600155600160025500",
+    "storage": {}
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0x2dc6c0",
+    "0x1000000",
+    "0x102cd2f",
+    "0x102cd30",
+    "0x10f4240"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "gasPrice": "0x0a"
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 2,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 3,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 4,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ },
+ "create2_whose_initcode_halts": {
+  "_comment": "La cuenta nueva se paga antes de repartir el gas del hijo y se devuelve entera si no nace; el que crea sigue y escribe.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x656001600055fe5f525f6006601a5ff515156001016000555a600155600160025500",
+    "storage": {}
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0x2dc6c0",
+    "0x1000000",
+    "0x102cd2f",
+    "0x102cd30",
+    "0x10f4240"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "gasPrice": "0x0a"
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 2,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 3,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 4,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ },
+ "create_whose_initcode_deposits_ef": {
+  "_comment": "La cuenta nueva se paga antes de repartir el gas del hijo y se devuelve entera si no nace; el que crea sigue y escribe.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x6c600160005560ef5f5360015ff35f52600d60135ff015156001016000555a600155600160025500",
+    "storage": {}
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0x2dc6c0",
+    "0x1000000",
+    "0x102cd2f",
+    "0x102cd30",
+    "0x10f4240"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "gasPrice": "0x0a"
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 2,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 3,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 4,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ },
+ "create2_whose_initcode_deposits_ef": {
+  "_comment": "La cuenta nueva se paga antes de repartir el gas del hijo y se devuelve entera si no nace; el que crea sigue y escribe.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x6c600160005560ef5f5360015ff35f525f600d60135ff515156001016000555a600155600160025500",
+    "storage": {}
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0x2dc6c0",
+    "0x1000000",
+    "0x102cd2f",
+    "0x102cd30",
+    "0x10f4240"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "gasPrice": "0x0a"
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 2,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 3,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 4,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ },
+ "create_whose_initcode_deposits_too_much": {
+  "_comment": "La cuenta nueva se paga antes de repartir el gas del hijo y se devuelve entera si no nace; el que crea sigue y escribe.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x6a6001600055620100015ff35f52600b60155ff015156001016000555a600155600160025500",
+    "storage": {}
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0x2dc6c0",
+    "0x1000000",
+    "0x102cd2f",
+    "0x102cd30",
+    "0x10f4240"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "gasPrice": "0x0a"
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 2,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 3,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 4,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ },
+ "create2_whose_initcode_deposits_too_much": {
+  "_comment": "La cuenta nueva se paga antes de repartir el gas del hijo y se devuelve entera si no nace; el que crea sigue y escribe.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+    "nonce": "0x1",
+    "balance": "0x0",
+    "code": "0x6a6001600055620100015ff35f525f600b60155ff515156001016000555a600155600160025500",
+    "storage": {}
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0x2dc6c0",
+    "0x1000000",
+    "0x102cd2f",
+    "0x102cd30",
+    "0x10f4240"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "gasPrice": "0x0a"
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 2,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 3,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 4,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ },
+ "create_without_funds": {
+  "_comment": "CREATE con mas value que balance: cero y sin cobrar la cuenta.",
+  "env": {
+   "currentCoinbase": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+   "currentNumber": "0x01",
+   "currentTimestamp": "0x03e8",
+   "currentGasLimit": "0xbebc200",
+   "currentBaseFee": "0x0a",
+   "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "currentExcessBlobGas": "0x00",
+   "slotNumber": "0x01"
+  },
+  "config": {
+   "chainid": "0x01"
+  },
+  "pre": {
+   "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0": {
+    "nonce": "0x0",
+    "balance": "0x3635c9adc5dea00000",
+    "code": "0x",
+    "storage": {}
+   },
+   "0x8888888888888888888888888888888888888888": {
+    "nonce": "0x0",
+    "balance": "0x1",
+    "code": "0x",
+    "storage": {}
+   },
+   "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+    "nonce": "0x1",
+    "balance": "0x4",
+    "code": "0x5f5f6005f015156001016000555a60015500",
+    "storage": {}
+   }
+  },
+  "transaction": {
+   "sender": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+   "to": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+   "nonce": "0x00",
+   "data": [
+    "0x"
+   ],
+   "gasLimit": [
+    "0x7a120",
+    "0x102cd30"
+   ],
+   "value": [
+    "0x0"
+   ],
+   "gasPrice": "0x0a"
+  },
+  "post": {
+   "Amsterdam": [
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 0,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "indexes": {
+      "data": 0,
+      "gas": 1,
+      "value": 0
+     },
+     "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "logs": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   ]
+  }
+ }
+}

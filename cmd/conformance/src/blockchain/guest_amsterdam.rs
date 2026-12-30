@@ -8,6 +8,7 @@
 use repo_b_common::block_access_list::{AccountChanges, BlockAccessList};
 use repo_b_common::primitives::{Address, B256, U256};
 use repo_b_common::spec::Spec;
+use repo_b_guest::block::requests::requests_hash;
 use repo_b_guest::block::{BlockError, decode_block, encode_block, expected_base_fee};
 use repo_b_guest::codec::{BlockInput, decode_block_input};
 use repo_b_guest::journal::{Journal, Mode};
@@ -249,4 +250,45 @@ fn a_list_the_gas_limit_does_not_pay_for_is_refused() {
         }
         other => panic!("esperaba el tope de la lista: {other:?}"),
     }
+}
+
+/// **Un fork que hace más system calls y no conocemos falla cerrado en el guest.** Este
+/// bloque, publicado como lo publicaría un fork con dos predeploys más: si su cola trae
+/// algo lo delata el `requestsHash`; si está vacía, los requests y el estado son los
+/// mismos y lo delatan solo sus lecturas, por la lista de accesos.
+#[test]
+fn a_block_of_a_fork_with_more_system_calls_is_refused() {
+    let input = input();
+    let header = header_of(&input);
+    let list = built();
+    let mut longer = list.clone();
+    longer
+        .0
+        .extend([0x84, 0x85].map(|predeploy| AccountChanges {
+            address: Address::repeat_byte(predeploy),
+            storage_reads: vec![U256::ZERO, U256::from(2), U256::from(3)],
+            ..AccountChanges::default()
+        }));
+    longer.0.sort_by_key(|account| account.address);
+    assert_refused(
+        longer.hash(),
+        list.hash(),
+        "las lecturas de otros predeploys",
+    );
+
+    let unknown_type = 0x05;
+    let declared = requests_hash(&[vec![unknown_type, 0xaa]]);
+    let more = Header {
+        requests_hash: Some(declared),
+        ..header.clone()
+    };
+    let refused = run_block_input(Mode::Full, &with_header(&input, &more));
+    assert!(
+        matches!(
+            refused,
+            Err(GuestError::Block(BlockError::RequestsHash { declared: d, computed }))
+                if d == declared && Some(computed) == header.requests_hash
+        ),
+        "{refused:?}"
+    );
 }

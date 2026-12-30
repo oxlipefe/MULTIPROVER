@@ -135,19 +135,14 @@ const PRECOMPILES: &[([u8; 20], u8, Spec)] = &[
 /// `active_addresses`. Si el prewarm y el dispatch pudieran discrepar, el bug
 /// (una precompile activa en un lado e inexistente en el otro) volvería.
 pub(crate) fn precompile_for(address: Address, spec: Spec) -> Option<u8> {
-    let id = PRECOMPILES
+    PRECOMPILES
         .iter()
         .find(|(candidate, _, _)| candidate.as_slice() == address.as_slice())
         .filter(|(_, _, activated_in)| spec.is_enabled(*activated_in))
-        .map(|(_, id, _)| *id);
-    #[cfg(feature = "observe-precompiles")]
-    if let Some(id) = id {
-        observe::anotar(id);
-    }
-    id
+        .map(|(_, id, _)| *id)
 }
 
-/// **Quién pregunta qué precompile se resolvió, y por qué vive acá.**
+/// **Quién pregunta qué precompile corrió, y por qué vive acá.**
 ///
 /// El corte del nivel 3 del gate escalonado es una REGLA —*entra todo caso
 /// cuya ejecución toca una precompile criptográfica*— y una regla sobre lo que
@@ -156,8 +151,9 @@ pub(crate) fn precompile_for(address: Address, spec: Spec) -> Option<u8> {
 /// puede aparecer en el pre-state y no llamarse nunca, y un caso puede llamar
 /// a una precompile desde bytecode que ningún grep ve.
 ///
-/// `precompile_for` es el único chokepoint —las tres puertas del motor pasan
-/// por acá— así que anotarlo acá no puede quedarse corto.
+/// Anota `Journal::precompile_to_run`, por donde pasa toda llamada y toda tx, y no
+/// `precompile_for`: preguntar si una dirección es de una precompile no la corre, y
+/// una delegación a una lo pregunta justamente para no correrla.
 ///
 /// **Detrás de una feature que el guest NO activa.** Es estado global mutable
 /// en el motor: no cambia ningún resultado (nadie lo lee para decidir nada),
@@ -173,7 +169,7 @@ pub mod observe {
     /// *"¿tocó alguna?"*, no *"¿cuántas veces?"*.
     static RESUELTAS: AtomicU32 = AtomicU32::new(0);
 
-    /// Anota que se resolvió el precompile `id`. Lo llama `precompile_for`.
+    /// Anota que corre el precompile `id`. Lo llama `Journal::precompile_to_run`.
     pub fn anotar(id: u8) {
         // `checked_shl` y no `<<`: un `id` fuera de rango desbordaría el
         // corrimiento. Si algún día apareciera uno, se pierde el bit — nunca

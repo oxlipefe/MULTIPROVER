@@ -12,9 +12,12 @@ verified. For certainty, prove the blocks again with the same scripts.
 
 ## What these runs show
 
-**These runs used the guests pinned today.** They are the four in
-`scripts/prove-block.sh` and `cmd/conformance/src/level3.rs`, built from the sources
-of `b77c8e5` and pinned by `bf572a6`:
+**None of these runs used a guest pinned today.** The guest changed after them, and
+the guests that `scripts/prove-block.sh` and `cmd/conformance/src/level3.rs` pin now
+have no proof. They have only been executed, on an ARM Mac: each one published the
+journal of the native run for the 13 869 cases of level 3 and for three mainnet
+blocks. ZisK ran in its emulator and the other three in the `ere` server. What is below is about these four, built from the sources of
+`b77c8e5` and pinned by `bf572a6`:
 
 | Guest | Bytes | sha256 |
 |---|---:|---|
@@ -23,13 +26,13 @@ of `b77c8e5` and pinned by `bf572a6`:
 | zisk | 1 579 032 | `6f75a2d708ee61a90cf4a43f1fcffd8b3488892aa315e4618ba8748c7ddb237e` |
 | pico | 1 610 696 | `06c8037f8e25d2ff47e9d925b6ac12d8d6f68ee890d4150ef1014124fdf45e16` |
 
-They carry the engine with Amsterdam, but not the engine of this tree. Later it
-changed in what it does when the account of a precompile holds code or an EIP-7702
-delegation, and the mainnet schedule was reviewed only up to an earlier date. No
-account of a mainnet precompile holds code, so the first change is only reachable
-from a made-up initial state. `scripts/guest-sources-digest.sh` reports that the
-guests have to be built and pinned again. When they are, these logs stay as the
-record of the four ELFs above.
+They carry the engine with Amsterdam. Later the engine changed in what it does when
+the account of a precompile holds code or an EIP-7702 delegation, and the mainnet
+schedule was reviewed only up to an earlier date. No account of a mainnet precompile
+holds code, so the first change is only reachable from a made-up initial state.
+
+`prove-block.sh --verificar-log` compares with the guests of today, so on its own it
+rejects these logs. `check-proof-evidence.sh` runs it with the four ELFs above.
 
 Runs of 2026-12-29, `ere` 0.20.2 images `4d21321`, SP1 v6.9.0, OpenVM v2.1.0-preview,
 ZisK v1.4.0-alpha, Pico v3.1.5.
@@ -130,7 +133,7 @@ extract them. The two mainnet inputs are not versioned; the logs give their sha2
 
 These name at least one ELF older than the four above. They remain a record of what
 those binaries did and say nothing about later guests. `--verificar-log` rejects
-all of them.
+all of them, with the pins of today and with those of the logs above.
 
 | File | ELFs cited | Replaced in |
 |---|---|---|

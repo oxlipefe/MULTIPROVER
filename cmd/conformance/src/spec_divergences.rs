@@ -122,7 +122,7 @@ mod tests {
         for known in SPEC_DIVERGENCES {
             assert_eq!(seen.get(known.case), Some(&FORKS), "{}", known.rule);
         }
-        assert_eq!(agreed, 8);
+        assert_eq!(agreed, 13);
     }
 
     /// **Un bloque del fork siguiente corrido como Amsterdam se rechaza.** Los dos son

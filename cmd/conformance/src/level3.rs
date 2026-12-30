@@ -27,7 +27,7 @@
 //! una lista escrita a mano ni una búsqueda de la dirección en el JSON del
 //! caso: una dirección puede aparecer en el pre-state y no llamarse nunca, y un
 //! caso puede llamar a una precompile desde bytecode que ningún grep ve. Quien
-//! contesta es el motor, por el chokepoint de `precompiles::precompile_for`
+//! contesta es el motor, por el chokepoint de `Journal::precompile_to_run`
 //! (ver `repo_b_evm::precompiles::observe`).
 //!
 //! # Lo que un verde de acá NO dice

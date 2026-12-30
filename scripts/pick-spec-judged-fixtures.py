@@ -20,6 +20,11 @@ OWN = [
     ("[fork_Amsterdam-", "-name_"),
     ("[fork_Osaka-", IDENTITY + "blockchain_test-how_CALL-behind_code]"),
     ("[fork_Amsterdam-", IDENTITY + "blockchain_test-how_CALL-behind_code]"),
+    ("[fork_Prague-", IDENTITY + "blockchain_test-how_CALL-behind_code]"),
+    ("[fork_Amsterdam-", IDENTITY + "blockchain_test-how_CALLCODE-behind_code]"),
+    ("[fork_Amsterdam-", IDENTITY + "blockchain_test-how_DELEGATECALL-behind_code]"),
+    ("[fork_Amsterdam-", IDENTITY + "blockchain_test-how_STATICCALL-behind_code]"),
+    ("[fork_Amsterdam-", IDENTITY + "blockchain_test-how_CALL-behind_self]"),
     ("[fork_Amsterdam-", IDENTITY + "blockchain_test-how_tx_value-behind_code]"),
     ("[fork_Amsterdam-", IDENTITY + "blockchain_test-how_system-behind_precompile]"),
 ]

@@ -55,7 +55,7 @@ estado global se mide contra el set completo de EEST (`--eest`).
 - `spec-judged/` (`cases.json`, `next-fork-as-amsterdam.json`)
   - Casos que ningún release trae y que juzgó la spec ejecutable: el fixture es lo que ella
     computa. Los corre `cargo test -p conformance` (`spec_divergences.rs`).
-  - `cases.json`: 12 bloques propios, de `test_spec_judged.py` en ese directorio: lo que ve
+  - `cases.json`: 17 bloques propios, de `test_spec_judged.py` en ese directorio: lo que ve
     una system call donde los EIPs no dicen nada, y una precompile cuya propia cuenta delega.
     En cuatro el motor no da lo que la spec, y el test exige que sean exactamente esos.
   - `next-fork-as-amsterdam.json`: 2 bloques oficiales y válidos de EIP-8483, con el nombre
@@ -70,7 +70,7 @@ estado global se mide contra el set completo de EEST (`--eest`).
     python3 scripts/pick-spec-judged-fixtures.py <propios> <8483>
     ```
   - `sha256`:
-    - `cases.json` `88152a8f8bf34f82b43433788b8326faf8f948aea0d118045ee693b95a4305be`
+    - `cases.json` `997cc7fdc11f68127233ec999f4474f28bca2416037c700d2f19d157bd039340`
     - `next-fork-as-amsterdam.json` `02bec674995e46b821b871a641d680b3594304f09ad6a581df670c3926ad23bb`
 
 ## Regla

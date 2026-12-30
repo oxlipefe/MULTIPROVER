@@ -18,7 +18,10 @@
 #   6. un bloque de Amsterdam diga que la política de mainnet lo rechaza;
 #   7. cada prueba tenga su sha256, su paso de `box-run.sh` y el tamaño que dice su log;
 #   8. cada archivo tenga el sha256 del manifiesto, y ninguno quede sin declarar;
-#   9. los tiempos y memorias de las tablas de los README sean los de los logs.
+#   9. los tiempos y memorias de las tablas de los README sean los de los logs;
+#  10. `evidence/execution/summary.txt`, el resumen de haber EJECUTADO los guests
+#      pineados hoy, nombre esos guests, tenga las cifras que dicen los README y no
+#      se pueda leer como una prueba. Sus logs no están versionados.
 #
 # Comprueba COHERENCIA, no autenticidad: quien reescriba un log y también el
 # manifiesto pasa. Las pruebas no están versionadas, así que su sha256 no se puede
@@ -298,6 +301,112 @@ else
   malo "el manifiesto no coincide: $(awk '/^[<>]/ { print $3 }' <<< "${difs:-falta}" | sort -u | tr '\n' ' ')"
 fi
 
+echo "== lo que solo se ejecutó =="
+# Una falla por línea; nada si todo está bien. Es una función para poder correrla
+# también sobre copias alteradas y exigir que las rechace.
+SOLO_EJECUCION="EXECUTION ONLY: none of these runs produced or verified a proof."
+ejecucion() { # $1=dir con summary.txt y README.md $2=README de las pruebas $3=README de la raíz
+  local r="$1/summary.txt" b k h n x texto lista
+  [[ -f "$r" && -f "$1/README.md" ]] || { echo "falta $1/summary.txt o su README"; return 0; }
+  lista=$(cd "$1" && find . -type f | LC_ALL=C sort | tr '\n' ' ')
+  [[ "$lista" == "./README.md ./summary.txt " ]] || echo "sobran o faltan archivos: $lista"
+  [[ "$(head -1 "$r")" == "$SOLO_EJECUCION" ]] || echo "el resumen no empieza diciendo que no hay prueba"
+  if sed 1d "$r" | grep -v '^#' | grep -iE 'multiproof|prove|proof|verif'; then echo "la línea de arriba habla de una prueba"; fi
+
+  # Los guests son los pineados hoy, por tamaño y por sha256.
+  for x in sp1:ELF openvm:ELF_OPENVM zisk:ELF_ZISK pico:ELF_PICO; do
+    b=${x%%:*}; k=${x#*:}
+    h=$(pin "${k}_SHA256_ESPERADO"); n=$(sed -n "s/^${k}_BYTES_ESPERADOS=//p" scripts/prove-block.sh)
+    [[ "$(grep "^guest | $b |" "$r")" == "guest | $b | $n | $h" ]] || echo "$b: el guest del resumen no es el pineado"
+  done
+
+  # Las filas: la forma, los pasos de cada backend y los mismos casos en todos.
+  awk -F ' [|] ' '
+    NR == 1 || /^#/ || /^$/ { next }
+    $1 == "guest" && NF == 4 { guests++; next }
+    $1 == "mainnet" && NF == 3 && $3 ~ /^0x[0-9a-f]+$/ && length($3) == 66 { if (vistos[$3]++) print "bloque repetido: " $3; next }
+    ($1 == "run" || $1 == "refused") && NF == 8 && $2 ~ /^(sp1|openvm|zisk|pico)$/ {
+      if ($4 !~ /^[1-9][0-9]*$/ || $4 != $5) print $2 " " $3 ": " $4 " de " $5
+      if (length($7) != 64 || $7 !~ /^[0-9a-f]+$/ || $7 ~ /^0+$/) print $2 " " $3 ": sin el sha256 del log"
+      if (index($6, $2 "-") != 1) print $2 " " $3 ": el log es de otro (" $6 ")"
+      if (($6 in sha) && sha[$6] != $7) print $6 ": dos sha256"
+      if (($7 in log_de) && log_de[$7] != $6) print $6 ": el sha256 de otro log"
+      sha[$6] = $7; log_de[$7] = $6
+      if ($0 in fila) print "fila repetida: " $0
+      fila[$0]
+      if ($1 == "run") casos[$2, $3] += $5; else rechazos[$2]++
+      pasos[$3] = pasos[$3] || $1 == "run"
+      next
+    }
+    { print "línea que no se entiende: " $0 }
+    END {
+      if (guests != 4) print guests + 0 " guests, se esperaban 4"
+      split("sp1 openvm pico zisk", bs, " "); np = split("kat blocks newer-cases level3 level3-outside", ps, " ")
+      for (i = 1; i <= np; i++) conocido[ps[i]]
+      for (p in pasos) if (pasos[p] && !(p in conocido)) print "paso desconocido: " p
+      for (i = 1; i <= 4; i++) {
+        if (!rechazos[bs[i]]) print bs[i] ": ningún input rechazado"
+        for (j = 1; j <= np; j++) {
+          if (ps[j] == "kat" && bs[i] == "zisk") { if (casos["zisk", "kat"]) print "zisk kat: el README dice que no corrió"; continue }
+          if (!casos[bs[i], ps[j]]) print bs[i] ": falta " ps[j]
+          else if (casos[bs[i], ps[j]] != casos["sp1", ps[j]]) print bs[i] " " ps[j] ": otros casos que sp1"
+        }
+      }
+    }' "$r"
+
+  # Las cifras de los README, con el separador de miles de sus tablas.
+  miles() { awk -v n="$1" 'BEGIN { while (length(n) > 3) { s = " " substr(n, length(n) - 2) s; n = substr(n, 1, length(n) - 3) } print n s }'; }
+  suma() { awk -F ' [|] ' -v p="$1" '$1 == "run" && $2 == "sp1" && $3 == p { n += $5 } END { print n + 0 }' "$r"; }
+  local de_mainnet; de_mainnet=$(grep -c '^mainnet |' "$r" || true)
+  for x in kat blocks newer-cases level3 level3-outside; do
+    grep -qF "| \`$x\` | $(miles "$(suma "$x")") |" "$1/README.md" || echo "$1/README.md: la fila de $x no dice $(miles "$(suma "$x")")"
+  done
+  grep -qF "$de_mainnet of them from mainnet" "$1/README.md" || echo "$1/README.md: no dice $de_mainnet bloques de mainnet"
+  texto=$(tr '\n' ' ' < "$1/README.md")
+  [[ "$texto" == *"**$SOLO_EJECUCION**"* ]] || echo "$1/README.md: no dice que no hay prueba"
+  # Mientras los guests de hoy no tengan prueba, los otros README tienen que decirlo
+  # y mandar acá al que busque de dónde salen las cifras.
+  if [[ $IGUALES -eq 0 ]]; then
+    texto=$(tr '\n' ' ' < "$2")
+    [[ "$texto" == *"executed but not proved"* && "$texto" == *"(../execution/README.md)"* ]] || echo "$2: no dice que los de hoy solo se ejecutaron, o no enlaza el resumen"
+    [[ "$texto" == *" the $(miles "$(suma level3)") cases of level 3 and for $de_mainnet mainnet blocks"* ]] || echo "$2: sus cifras no son las del resumen"
+    texto=$(tr '\n' ' ' < "$3")
+    [[ "$texto" == *"executed but not proved ([summary of those runs](evidence/execution/README.md))"* ]] || echo "$3: no dice que los de hoy solo se ejecutaron, o no enlaza el resumen"
+  fi
+}
+EJ=evidence/execution
+fallas=$(ejecucion "$EJ" "$DIR/README.md" README.md)
+if [[ -z "$fallas" ]]; then bien "$EJ: los guests pineados, y las cifras de los README"; else while IFS= read -r x; do malo "$x"; done <<< "$fallas"; fi
+
+# Cada alteración tiene que dar SU falla: que el chequeo no pueda quedar mirando nada.
+altera() { # $1=qué $2=archivo (summary | execution | proof | root) $3=programa de sed $4=la falla
+  local m="$TMP/ej" f antes
+  rm -rf "$m"; mkdir -p "$m"
+  cp -R "$EJ" "$m/execution"; cp "$DIR/README.md" "$m/proof.md"; cp README.md "$m/root.md"
+  case "$2" in summary) f="$m/execution/summary.txt" ;; execution) f="$m/execution/README.md" ;; *) f="$m/$2.md" ;; esac
+  antes=$(sha_ "$f"); sed "$3" "$f" > "$m/nuevo"; mv "$m/nuevo" "$f"
+  if [[ "$antes" == "$(sha_ "$f")" ]]; then malo "alteración \"$1\": no cambió nada"
+  elif ejecucion "$m/execution" "$m/proof.md" "$m/root.md" | grep -F -- "$4" > /dev/null; then bien "se rechaza: $1"
+  else malo "alteración \"$1\": no da \"$4\""; fi
+}
+p1=$(pin ELF_SHA256_ESPERADO); otro=f; [[ "$p1" != f* ]] || otro=0
+viejo=$(awk -F'|' '$1 == "sp1" { print $2 " | " $3 }' <<< "$GUESTS")
+altera "el guest que sí se probó" summary "s/^guest | sp1 | .*/guest | sp1 | $viejo/" "sp1: el guest del resumen no es el pineado"
+altera "un nibble del sha256" summary "s/$p1/$otro${p1#?}/" "sp1: el guest del resumen no es el pineado"
+altera "un caso que no coincide" summary 's/^\(run | pico | level3 | \)[0-9]*/\11/' "pico level3: 1 de "
+altera "menos casos en un backend" summary '/^run | zisk | newer-cases | 1378/d' "zisk newer-cases: otros casos que sp1"
+altera "un paso que no corrió" summary '/^run | openvm | level3 |/d' "openvm: falta level3"
+altera "sin los negativos" summary '/^refused | pico/d' "pico: ningún input rechazado"
+altera "sin el sha256 de un log" summary '/^run | sp1 | kat/s/[0-9a-f]\{64\}/pendiente/' "sp1 kat: sin el sha256 del log"
+altera "sin la advertencia" summary '1s/.*/Runs of the pinned guests./' "no empieza diciendo que no hay prueba"
+altera "un comando que prueba" summary '/^run | sp1 | blocks/s/lote sp1/zkvm prove/' "habla de una prueba"
+altera "un bloque de mainnet menos" summary '/^mainnet | 24628611/d' "no dice 2 bloques de mainnet"
+altera "la cifra del README" proof 's/ [0-9 ]* cases of level 3/ 13 870 cases of level 3/' "sus cifras no son las del resumen"
+altera "probados en el README" proof 's/executed but not proved/executed and proved/' "no dice que los de hoy solo se ejecutaron"
+altera "probados en el README de la raíz" root 's/executed but not proved/proved/' "no dice que los de hoy solo se ejecutaron"
+altera "la cifra de la tabla" execution 's/| 3 496 |/| 3 497 |/' "la fila de newer-cases no dice"
+altera "la advertencia del README" execution 's/none of these runs/some of these runs/' "no dice que no hay prueba"
+
 echo "== las tablas de los README =="
 # Una fila es de un log si lo nombra; las columnas salen del encabezado de su tabla.
 tabla() { # $1=README $2=1 si lleva la memoria $3=filas que tiene que haber
@@ -335,7 +444,7 @@ tabla() { # $1=README $2=1 si lleva la memoria $3=filas que tiene que haber
 tabla "$DIR/README.md" 1 "$(grep -c . <<< "$nombres")"
 tabla README.md 0 "$FILAS_README"
 # Nada que identifique a la máquina o a quien la corrió.
-if grep -rnE '/Users/|/home/|\.internal|[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[a-z]{2,}|(^|[^0-9.])10\.[0-9]+\.[0-9]+\.[0-9]+' "$DIR"; then
+if grep -rnE '/Users/|/home/|\.internal|[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[a-z]{2,}|(^|[^0-9.])10\.[0-9]+\.[0-9]+\.[0-9]+' "$DIR" "$EJ"; then
   malo "las líneas de arriba traen una ruta personal, un host o un correo"
 else
   bien "sin rutas personales, hosts ni correos"

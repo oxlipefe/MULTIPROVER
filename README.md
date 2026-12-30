@@ -86,7 +86,7 @@ The differential oracle has repeatedly corrected our own reading of the specific
 
 The engine runs as a zkVM guest on four backends. These runs are of 2026-12-29, one each. A time means the backend proved the block.
 
-**None of these runs used a guest pinned today.** They used the guests pinned by `bf572a6`; the engine changed later, and the current guests have been executed but not proved. [What changed](evidence/proof/README.md#what-these-runs-show)
+**None of these runs used a guest pinned today.** They used the guests pinned by `bf572a6`; the engine changed later, and the current guests have been executed but not proved ([summary of those runs](evidence/execution/README.md)). [What changed](evidence/proof/README.md#what-these-runs-show)
 
 | Block | Gas | Hardware | SP1 | ZisK | OpenVM | Pico | Log |
 |---|---:|---|---|---|---|---|---|

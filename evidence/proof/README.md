@@ -14,10 +14,13 @@ verified. For certainty, prove the blocks again with the same scripts.
 
 **None of these runs used a guest pinned today.** The guest changed after them, and
 the guests that `scripts/prove-block.sh` and `cmd/conformance/src/level3.rs` pin now
-have no proof. They have only been executed, on an ARM Mac: each one published the
-journal of the native run for the 13 869 cases of level 3 and for three mainnet
-blocks. ZisK ran in its emulator and the other three in the `ere` server. What is below is about these four, built from the sources of
-`b77c8e5` and pinned by `bf572a6`:
+have no proof. They have been executed but not proved: each one published the
+journal of the native run for the 13 869 cases of level 3 and for 3 mainnet blocks.
+Those logs are not versioned; [`evidence/execution`](../execution/README.md) has a
+summary with the sha256 of each.
+
+Everything below is about the four guests that were proved, built from the sources
+of `b77c8e5` and pinned by `bf572a6`:
 
 | Guest | Bytes | sha256 |
 |---|---:|---|
